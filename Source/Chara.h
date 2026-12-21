@@ -266,6 +266,8 @@ struct Animation {
 	std::vector<MotionAnim> motionP{};
 	std::vector<MorphAnim> morphP{};
 
+	std::vector<MorphAnim> armAnimP{};
+
 	MotionAnim* GetMotionP(std::string Name) {
 		for (auto& mp : motionP) {
 			if (mp.Name == Name) {
@@ -278,6 +280,16 @@ struct Animation {
 
 	MorphAnim* GetMorphP(std::string Name) {
 		for (auto& mp : morphP) {
+			if (mp.Name == Name) {
+				return &mp;
+				break;
+			}
+		}
+		return nullptr;
+	}
+
+	MorphAnim* GetArmAnimP(std::string Name) {
+		for (auto& mp : armAnimP) {
 			if (mp.Name == Name) {
 				return &mp;
 				break;

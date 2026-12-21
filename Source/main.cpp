@@ -93,6 +93,51 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		}
 	}
 
+	{
+		std::ifstream in("data/anim.dat");
+		if (in.is_open()) {
+			anim.armAnimP.clear();
+			std::string line;
+			MorphAnim* pMorphP = nullptr;
+
+			while (std::getline(in, line)) {
+				// 改行コード(\r)が残っている場合の対策
+				if (!line.empty() && line.back() == '\r') {
+					line.pop_back();
+				}
+
+				// 空行はモーフの区切りなので、現在のポインタをリセットして次の行へ
+				if (line.empty()) {
+					pMorphP = nullptr;
+					continue;
+				}
+
+				// ':' の位置を検索して文字列を分割
+				size_t pos1 = line.find(':');
+				size_t pos2 = line.find(':', pos1 + 1);
+
+				if (pos1 != std::string::npos && pos2 != std::string::npos) {
+					std::string nameStr = line.substr(0, pos1);
+					std::string frameStr = line.substr(pos1 + 1, pos2 - pos1 - 1);
+					std::string weightStr = line.substr(pos2 + 1);
+
+					// 新しいモーフの開始、または名前が変わった場合に要素を追加
+					if (pMorphP == nullptr || pMorphP->Name != nameStr) {
+						anim.armAnimP.emplace_back();
+						pMorphP = &anim.armAnimP.back();
+						pMorphP->Name = nameStr;
+					}
+
+					// フレームとウェイトを追加
+					pMorphP->morph.emplace_back();
+					auto& mpp = pMorphP->morph.back();
+					mpp.frameNo = std::stoi(frameStr); // frameNoの型がunsigned long等の場合はstd::stoulに変更
+					mpp.weight = std::stof(weightStr);
+				}
+			}
+		}
+	}
+
 	int UIFont = CreateFontToHandle("MSゴシック", 16, 10, DX_FONTTYPE_EDGE);
 
 	int PrevMX, PrevMY;
@@ -162,9 +207,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			chara.modelRig.SetAnim(0).SetPer(1.f);
 
 			//モーフをぐーに
-			chara.modelRig.SetAnim(1).SetPer(anim.GetMorphP("右手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight * 0.5f);
-			chara.modelRig.SetAnim(2).SetPer(anim.GetMorphP("左手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight * 0.5f);
-			chara.modelRig.SetAnim(3).SetPer(anim.GetMorphP("右手パー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight * 0.5f);
+			chara.modelRig.SetAnim(1).SetPer(anim.GetMorphP("右手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight);
+			chara.modelRig.SetAnim(2).SetPer(anim.GetMorphP("左手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight);
+			chara.modelRig.SetAnim(3).SetPer(anim.GetMorphP("右手パー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight);
 
 			chara.modelv.SetAnim(13).SetPer(1.f);
 
@@ -195,8 +240,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					) *
 				chara.GetBaseLeftHandMat();
 
-			chara.SetRightArmMat(Util::Lerp(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::RightWrist)].FrameID)* Ofs,GunRMat,0.f));
-			chara.SetLeftArmMat(Util::Lerp(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::LeftWrist)].FrameID)* Ofs,GunLMat,0.f));
+			chara.SetRightArmMat(
+				Util::Lerp(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::RightWrist)].FrameID)* Ofs,GunRMat,
+					anim.GetArmAnimP("RightGun")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight
+				));
+			chara.SetLeftArmMat(
+				Util::Lerp(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::LeftWrist)].FrameID)* Ofs,GunLMat,
+					anim.GetArmAnimP("LeftGun")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight
+			));
 
 			for (int loop = static_cast<int>(CharaFrame::UpperBody); loop <= static_cast<int>(CharaFrame::RightLittle3); ++loop) {
 				if (chara.m_VFrames.at(loop).FrameID == -1) { continue; }
@@ -285,5 +336,22 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		}
 		manager.Flip();
 	}
+
+	{
+		std::ofstream out("data/anim.dat");
+		for (auto& mp : anim.armAnimP) {
+			for (auto& mpa : mp.morph) {
+				std::string Mes;
+				Mes += std::string(mp.Name).substr(0, 14);
+				Mes += ":";
+				Mes += std::to_string(mpa.frameNo);
+				Mes += ":";
+				Mes += std::to_string(mpa.weight);
+				out << Mes << "\n";
+			}
+			out << "\n";
+		}
+	}
+
 	return 0;
 }
