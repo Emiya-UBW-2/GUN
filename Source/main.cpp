@@ -1,0 +1,289 @@
+#define NOMINMAX
+#include <string>
+#include <vector>
+#include <array>
+#include <cmath>
+#include <algorithm>
+#include <fstream>
+#include <filesystem>
+#include "DxLib.h"
+
+#include "MV1.hpp"
+#include "Chara.h"
+
+int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
+	Manager manager;
+
+	Chara chara;
+	chara.Load();
+
+	Animation anim;
+	anim.Load("data/model_rig000.vmd");
+	anim.Perse(chara.modelRig);
+
+	{
+		std::ofstream out("out.dat");
+		for (auto& mp : anim.motionP) {
+			//break;
+
+			bool IsHit = true;
+			for (auto& mpa : mp.motion) {
+				if (!(std::abs(mpa.Matrix.pos().x) < 0.001f && std::abs(mpa.Matrix.pos().y) < 0.001f && std::abs(mpa.Matrix.pos().z) < 0.001f)) {
+					IsHit = false;
+					break;
+				}
+				if (IsMatrixRotationOverThreshold(mpa.Matrix.rotation().get(), Util::deg2rad(1))) {
+					IsHit = false;
+					break;
+				}
+			}
+			if (IsHit) { continue; }
+
+			for (auto& mpa : mp.motion) {
+				std::string Mes;
+				Mes += std::string(mp.Name).substr(0, 14);
+				Mes += ":   ";
+				Mes += std::to_string(mpa.frameNo);
+				Mes += ":   ";
+				Mes += std::to_string(mpa.Matrix.pos().x);
+				Mes += ",";
+				Mes += std::to_string(mpa.Matrix.pos().y);
+				Mes += ",";
+				Mes += std::to_string(mpa.Matrix.pos().z);
+				Mes += ":   ";
+				Mes += std::to_string(mpa.Matrix.rotation().get().m[0][0]);
+				Mes += ",";
+				Mes += std::to_string(mpa.Matrix.rotation().get().m[1][1]);
+				Mes += ",";
+				Mes += std::to_string(mpa.Matrix.rotation().get().m[2][2]);
+				out << Mes << "\n";
+			}
+			out << "\n";
+		}
+		for (auto& mp : anim.morphP) {
+			bool IsHit = true;
+			for (int loop = 0; loop < mp.morph.size(); ++loop) {
+				auto& mps = mp.morph.at(loop);
+				auto* pStartFrame = &mp.morph.at((loop) % mp.morph.size());
+				auto* pEndFrame = &mp.morph.at((1 + loop) % mp.morph.size());
+
+				if (pStartFrame->weight != 0.f) {
+					IsHit = false;
+					break;
+				}
+				continue;
+
+				if (std::abs(pStartFrame->weight - pEndFrame->weight) > 0.f || pStartFrame->weight > 0.f) {
+					IsHit = false;
+					break;
+				}
+			}
+			if (IsHit) { continue; }
+
+			for (auto& mpa : mp.morph) {
+				std::string Mes;
+				Mes += std::string(mp.Name).substr(0, 14);
+				Mes += ":   ";
+				Mes += std::to_string(mpa.frameNo);
+				Mes += ":   ";
+				Mes += std::to_string(mpa.weight);
+				out << Mes << "\n";
+			}
+			out << "\n";
+		}
+	}
+
+	int UIFont = CreateFontToHandle("MSゴシック", 16, 10, DX_FONTTYPE_EDGE);
+
+	int PrevMX, PrevMY;
+	DxLib::GetMousePoint(&PrevMX, &PrevMY);
+	float xrad = 0.f, yrad = 0.f;
+
+	float Timer = 0.f;
+	bool PrevLPress = false;
+	bool PrevRPress = false;
+	bool PrevSpacePress = false;
+
+	bool Play = false;
+
+	manager.Start();
+	while (DxLib::ProcessMessage() == 0) {
+		manager.UpdateStart();
+		for (int count = 0; count < manager.UpdateTickCount; ++count) {
+			{
+				int MouseX, MouseY;
+				DxLib::GetMousePoint(&MouseX, &MouseY);
+				yrad += Util::deg2rad(MouseX - PrevMX);
+				xrad += Util::deg2rad(MouseY - PrevMY);
+				PrevMX = MouseX;
+				PrevMY = MouseY;
+				xrad = std::clamp(xrad, Util::deg2rad(-45.f), Util::deg2rad(45.f));
+			}
+			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
+			manager.SetScreen(Util::VECTOR3D::vget(0, 10, 0) + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -20), CamMat), Util::VECTOR3D::vget(0, 10, 0));
+			/*
+			CamMat = chara.modelv.GetFrameLocalWorldMatrix(chara.m_VFrames[static_cast<size_t>(CharaFrame::RightEye)].FrameID);
+			manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
+			//*/
+
+			bool SpacePress = (DxLib::CheckHitKey(KEY_INPUT_SPACE) != 0);
+			bool SpaceTrigger = SpacePress && !PrevSpacePress;
+			PrevSpacePress = SpacePress;
+
+			bool LPress = (DxLib::CheckHitKey(KEY_INPUT_LEFT) != 0);
+			bool LTrigger = LPress && !PrevLPress;
+			PrevLPress = LPress;
+
+			bool RPress = (DxLib::CheckHitKey(KEY_INPUT_RIGHT) != 0);
+			bool RTrigger = RPress && !PrevRPress;
+			PrevRPress = RPress;
+
+			if (SpaceTrigger) {
+				Play ^= 1;
+			}
+
+			if (Play) {
+				Timer = std::clamp(Timer + 30.f/60.f, 0.f, chara.modelRig.GetAnim(0).GetTotalTime());
+			}
+			else {
+				if (LTrigger) {
+					Timer = std::clamp(Timer - 1.f, 0.f, chara.modelRig.GetAnim(0).GetTotalTime());
+				}
+				if (RTrigger) {
+					Timer = std::clamp(Timer + 1.f, 0.f, chara.modelRig.GetAnim(0).GetTotalTime());
+				}
+			}
+			if (DxLib::CheckHitKey(KEY_INPUT_B) != 0) {
+				Timer = 0.f;
+			}
+			chara.gun.SetAnim(0).SetTime(Timer);
+			chara.modelRig.SetAnim(0).SetTime(Timer);
+			chara.gun.SetAnim(0).SetPer(1.f);
+			chara.modelRig.SetAnim(0).SetPer(1.f);
+
+			//モーフをぐーに
+			chara.modelRig.SetAnim(1).SetPer(anim.GetMorphP("右手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight * 0.5f);
+			chara.modelRig.SetAnim(2).SetPer(anim.GetMorphP("左手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight * 0.5f);
+			chara.modelRig.SetAnim(3).SetPer(anim.GetMorphP("右手パー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight * 0.5f);
+
+			chara.modelv.SetAnim(13).SetPer(1.f);
+
+			chara.modelRig.FlipAnimAll();
+			chara.modelv.FlipAnimAll();
+			chara.gun.FlipAnimAll();
+
+			Util::Matrix4x4 Ofs = Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, -2.f, -1.05f));
+			chara.gun.SetFrameLocalMatrix(1, Util::Matrix4x4::identity());
+			chara.gun.SetMatrix(
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))
+				* chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::Dummy)].FrameID)
+				* Ofs
+			);
+			//こいつらを保存する
+			Util::Matrix4x4 GunRMat =
+				(
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45))
+					*
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))
+					) *
+				chara.GetBaseRightHandMat();
+			Util::Matrix4x4 GunLMat =
+				(
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45))
+					*
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))
+					) *
+				chara.GetBaseLeftHandMat();
+
+			chara.SetRightArmMat(Util::Lerp(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::RightWrist)].FrameID)* Ofs,GunRMat,0.f));
+			chara.SetLeftArmMat(Util::Lerp(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::LeftWrist)].FrameID)* Ofs,GunLMat,0.f));
+
+			for (int loop = static_cast<int>(CharaFrame::UpperBody); loop <= static_cast<int>(CharaFrame::RightLittle3); ++loop) {
+				if (chara.m_VFrames.at(loop).FrameID == -1) { continue; }
+				if (chara.m_RFrames.at(loop).FrameID == -1) { continue; }
+
+				chara.modelv.ResetFrameUserLocalMatrix(chara.m_VFrames.at(loop).FrameID);
+				chara.modelv.SetFrameLocalMatrix(chara.m_VFrames.at(loop).FrameID,
+					chara.modelRig.GetFrameLocalMatrix(chara.m_RFrames.at(loop).FrameID).rotation() * 
+					chara.modelv.GetFrameLocalMatrix(chara.m_VFrames.at(loop).FrameID)
+				);
+			}
+
+			for (int loop = static_cast<int>(CharaFrame::LeftThumb0); loop <= static_cast<int>(CharaFrame::RightLittle3); ++loop) {
+				chara.modelv.ResetFrameUserLocalMatrix(chara.m_VFrames.at(loop).FrameID);
+			}
+			{
+				struct FingerAnimInfo {
+					CharaFrame startFrame;
+					CharaFrame endFrame;
+					int animIndex;
+					VECTOR bendAxis; // その指が「曲がる」ときのローカル回転軸
+				};
+
+				// ※bendAxis はMMD標準ボーン（左手系）を想定した初期値です。
+				// もし曲げと反りが逆になる指があれば、該当する軸の符号（+1 / -1）を反転させてください。
+				const FingerAnimInfo fingerList[] = {
+					{ CharaFrame::RightThumb0,  CharaFrame::RightThumb2,  14,     VNorm(VGet(0.f, 0.5f, 1.f)) }, // 右親指
+					{ CharaFrame::RightIndex1,  CharaFrame::RightIndex3,  15,     VGet(0.f,  0.f,  1.f) },        // 右人指
+					{ CharaFrame::RightMiddle0, CharaFrame::RightMiddle3, 16,     VGet(0.f,  0.f,  1.f) },        // 右中指
+					{ CharaFrame::RightRing0,   CharaFrame::RightRing3,   17,     VGet(0.f,  0.f,  1.f) },        // 右薬指
+					{ CharaFrame::RightLittle0, CharaFrame::RightLittle3, 18,     VGet(0.f,  0.f,  1.f) },        // 右小指
+					{ CharaFrame::LeftThumb0,   CharaFrame::LeftThumb2,   14 + 5, VNorm(VGet(0.f,  -0.5f,  -1.f)) }, // 左親指
+					{ CharaFrame::LeftIndex0,   CharaFrame::LeftIndex3,   20,     VGet(0.f,  0.f,   -1.f) },        // 左人指
+					{ CharaFrame::LeftMiddle0,  CharaFrame::LeftMiddle3,  21,     VGet(0.f,  0.f,   -1.f) },        // 左中指
+					{ CharaFrame::LeftRing0,    CharaFrame::LeftRing3,    22,     VGet(0.f,  0.f,   -1.f) },        // 左薬指
+					{ CharaFrame::LeftLittle0,  CharaFrame::LeftLittle3,  23,     VGet(0.f,  0.f,   -1.f) },        // 左小指
+				};
+
+				constexpr float maxRad = Util::deg2rad(60);
+				constexpr float minPer = -0.5f; // 反り側の下限値（例: -0.5f で最大45度反りまで許容）
+				constexpr float maxPer = 1.0f; // 曲げ側の上限値
+
+				for (const auto& finger : fingerList) {
+					const int startIdx = static_cast<int>(finger.startFrame);
+					const int endIdx = static_cast<int>(finger.endFrame);
+					const int maxCount = endIdx - startIdx + 1;
+
+					float rad = 0.f;
+					for (int loop = startIdx; loop <= endIdx; ++loop) {
+						if (chara.m_RFrames.at(loop).FrameID == -1) { continue; }
+
+						rad += GetSignedMatrixRotationAngle(
+							chara.modelRig.GetFrameLocalMatrix(chara.m_RFrames.at(loop).FrameID).rotation().get(),
+							finger.bendAxis
+						);
+					}
+
+					rad /= static_cast<float>(maxCount);
+					float per = std::clamp(rad / maxRad, minPer, maxPer);
+					chara.modelv.SetAnim(finger.animIndex).SetPer(per);
+				}
+			}
+			chara.modelv.FlipAnimAll();
+
+
+			//DrawSphere3D(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::LeftWrist)].FrameID).pos().get(), 1.f, 8, GetColor(255, 0, 0), GetColor(255, 0, 0), FALSE);
+			//DrawSphere3D(chara.modelRig.GetFrameLocalWorldMatrix(chara.m_RFrames[static_cast<size_t>(CharaFrame::RightWrist)].FrameID).pos().get(), 1.f, 8, GetColor(255, 0, 0), GetColor(255, 0, 0), FALSE);
+			//
+			chara.modelv.DrawModel();
+			if (chara.modelRig.GetAnim(0).GetTime() >= 44.f) {//todo
+				chara.gun.DrawModel();
+			}
+			//UI
+			int counter = 0;
+			DxLib::DrawFormatStringToHandle(0, 18 * counter, GetColor(255, 255, 255), UIFont, "%5.2f fps", GetFPS()); ++counter;
+			DxLib::DrawFormatStringToHandle(0, 18 * counter, GetColor(255, 255, 255), UIFont, "%d/%d frame(%5.2f s)", static_cast<int>(chara.modelRig.GetAnim(0).GetTime()), static_cast<int>(chara.modelRig.GetAnim(0).GetTotalTime()), chara.modelRig.GetAnim(0).GetTime() / 30.f); ++counter;
+			DxLib::DrawStringToHandle(0, 18 * counter, anim.filesignature, GetColor(255, 255, 255), UIFont); ++counter;
+			DxLib::DrawStringToHandle(0, 18 * counter, anim.modelname, GetColor(255, 255, 255), UIFont); ++counter;
+
+			DxLib::DrawStringToHandle(0, 18 * counter, ("frame : " + std::to_string(anim.GetMorphP("右手グー")->GetNow(chara.modelRig.GetAnim(0).GetTime()).weight)).c_str(), GetColor(255, 255, 255), UIFont); ++counter;
+			/*
+			for (auto& mp : anim.motionP) {
+				DxLib::DrawStringToHandle(0, 18 * counter, mp.Name.c_str(), GetColor(255, 255, 255), UIFont); ++counter;
+			}
+			//*/
+		}
+		manager.Flip();
+	}
+	return 0;
+}
