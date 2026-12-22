@@ -196,24 +196,26 @@ struct MotionAnim {
 			auto& mps = this->motion.at(loop);
 			if (AnimTime >= mps.frameNo) {
 				pStartFrame = &this->motion.at((loop) % this->motion.size());
-				pEndFrame = &this->motion.at((1 + loop) % this->motion.size());
+				pEndFrame = &this->motion.at((loop + 1) % this->motion.size());
 			}
 		}
-		if (pStartFrame && pEndFrame) {
-			float FramePer = static_cast<float>(AnimTime - pStartFrame->frameNo) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
-
-			FramePer = std::clamp(FramePer, 0.f, 1.f);
-
-			if (pEndFrame->frameNo - pStartFrame->frameNo == 1) {
-				FramePer = 0.f;
+		if (pStartFrame) {
+			if (pEndFrame) {
+				float FramePer = 0.f;
+				if (pEndFrame->frameNo - pStartFrame->frameNo != 0) {
+					FramePer = (AnimTime - static_cast<float>(pStartFrame->frameNo)) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
+					FramePer = std::clamp(FramePer, 0.f, 1.f);
+				}
+				auto X = Util::Lerp(pStartFrame->Matrix.pos().x, pEndFrame->Matrix.pos().x, pStartFrame->Interpolation.x.EvaluateBezier(FramePer));
+				auto Y = Util::Lerp(pStartFrame->Matrix.pos().y, pEndFrame->Matrix.pos().y, pStartFrame->Interpolation.y.EvaluateBezier(FramePer));
+				auto Z = Util::Lerp(pStartFrame->Matrix.pos().z, pEndFrame->Matrix.pos().z, pStartFrame->Interpolation.z.EvaluateBezier(FramePer));
+				auto Rot = Util::Lerp(pStartFrame->Matrix.rotation(), pEndFrame->Matrix.rotation(), pStartFrame->Interpolation.r.EvaluateBezier(FramePer));
+				Ret.Matrix = Rot * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(X, Y, Z));
 			}
+			else {
+				Ret.Matrix = pStartFrame->Matrix;
 
-			auto X = Util::Lerp(pStartFrame->Matrix.pos().x, pEndFrame->Matrix.pos().x, pStartFrame->Interpolation.x.EvaluateBezier(FramePer));
-			auto Y = Util::Lerp(pStartFrame->Matrix.pos().y, pEndFrame->Matrix.pos().y, pStartFrame->Interpolation.y.EvaluateBezier(FramePer));
-			auto Z = Util::Lerp(pStartFrame->Matrix.pos().z, pEndFrame->Matrix.pos().z, pStartFrame->Interpolation.z.EvaluateBezier(FramePer));
-			auto Rot = Util::Lerp(pStartFrame->Matrix.rotation(), pEndFrame->Matrix.rotation(), pStartFrame->Interpolation.r.EvaluateBezier(FramePer));
-			Ret.Matrix = Rot * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(X,Y,Z));
-
+			}
 			if (this->parent > 0) {
 				Ret.Matrix = Ret.Matrix * model.GetFrameLocalWorldMatrix(this->parent);
 			}
@@ -239,19 +241,21 @@ struct MorphAnim {
 			auto& mps = this->morph.at(loop);
 			if (AnimTime >= mps.frameNo) {
 				pStartFrame = &this->morph.at((loop) % this->morph.size());
-				pEndFrame = &this->morph.at((1 + loop) % this->morph.size());
+				pEndFrame = &this->morph.at((loop + 1) % this->morph.size());
 			}
 		}
-		if (pStartFrame && pEndFrame) {
-			float FramePer = static_cast<float>(AnimTime - pStartFrame->frameNo) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
-
-			FramePer = std::clamp(FramePer, 0.f, 1.f);
-
-			if (pEndFrame->frameNo - pStartFrame->frameNo == 1) {
-				FramePer = 0.f;
+		if (pStartFrame) {
+			if (pEndFrame) {
+				float FramePer = 0.f;
+				if ((pEndFrame->frameNo - pStartFrame->frameNo) != 0) {
+					FramePer = (AnimTime - static_cast<float>(pStartFrame->frameNo)) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
+					FramePer = std::clamp(FramePer, 0.f, 1.f);
+				}
+				Ret.weight = Util::Lerp(pStartFrame->weight, pEndFrame->weight, FramePer);
 			}
-
-			Ret.weight = Util::Lerp(pStartFrame->weight, pEndFrame->weight, FramePer);
+			else {
+				Ret.weight = pStartFrame->weight;
+			}
 		}
 		return Ret;
 	}
@@ -556,10 +560,10 @@ public:
 		Draw::MV1::Load("data/model_rig.pmx", &modelRig);
 		Draw::MV1::SetAnime(&modelRig, modelRig);
 
-		Draw::MV1::Load("data/Main/model.pmx", &modelv);
+		Draw::MV1::Load("data/Main/model.mv1", &modelv);
 		Draw::MV1::SetAnime(&modelv, modelv);
 
-		Draw::MV1::Load("data/Mod870/model.pmx", &gun);
+		Draw::MV1::Load("data/Mod870/model.pmd", &gun);
 		Draw::MV1::SetAnime(&gun, gun);
 
 		{
