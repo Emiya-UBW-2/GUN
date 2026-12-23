@@ -106,7 +106,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				xrad = std::clamp(xrad, Util::deg2rad(-45.f), Util::deg2rad(45.f));
 			}
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
-			manager.SetScreen(Util::VECTOR3D::vget(0, 10, 0) + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -20), CamMat), Util::VECTOR3D::vget(0, 10, 0));
+			manager.SetScreen(Util::VECTOR3D::vget(0, 15, 0) + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), CamMat), Util::VECTOR3D::vget(0, 15, 0));
 			//*
 			CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(-40)) * chara.GetFrameWorldMat(CharaFrame::RightEye);
 			manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
@@ -157,7 +157,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				gun.model.SetMatrix(Util::Lerp(
 					referenceChara.GetGunBaseMat(),
 					chara.GetSlingMat(),
-					0.f//todo//chara.anim.GetArmAnimP("Sling")->GetNow(Frame).weight
+					chara.anim.GetArmAnimP("Sling")->GetNow(Frame).weight
 				));
 				//
 				Util::Matrix4x4 Nest1{};

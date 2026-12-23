@@ -924,9 +924,9 @@ enum class CharaFrame {
 static const char* CharaFrameName[static_cast<int>(CharaFrame::Max)] = {
 	"センター",
 
-	"SlingPos",//todo
-	"SlingZVec",//todo
-	"SlingYVec",//todo
+	"SlingPos",
+	"SlingZVec",
+	"SlingYVec",
 
 	"右腕",
 	"右ひじ",
@@ -1137,7 +1137,7 @@ public:
 		model.SetAnim(2).SetPer(pAnim->GetMorphP("左手グー")->GetNow(Frame).weight);		//モーフをぐーに
 		model.SetAnim(3).SetPer(pAnim->GetMorphP("右手パー")->GetNow(Frame).weight);		//モーフをぐーに
 		model.FlipAnimAll();
-		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, -1.f, -2.0f)));		//位置調整
+		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, 2.f, -2.0f)));		//位置調整
 	}
 };
 

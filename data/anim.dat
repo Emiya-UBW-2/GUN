@@ -32,6 +32,13 @@ LeftGun:777:1.00
 LeftGun:778:0.00
 LeftGun:805:0.00
 
+Sling:0:1.00
+Sling:45:1.00
+Sling:55:0.00
+Sling:780:0.00
+Sling:790:1.00
+Sling:805:1.00
+
 Ammo0_0:0:0.00
 Ammo0_0:122:0.00
 Ammo0_0:123:1.00
