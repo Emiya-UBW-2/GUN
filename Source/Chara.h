@@ -626,19 +626,19 @@ public:
 				Mes += ":";
 				Mes += std::to_string(mpa.frameNo);
 				Mes += ":";
-				Mes += std::format("{:.5f}", pos.x);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(pos.x * 100000.f)) / 100000.f);
 				Mes += ":";
-				Mes += std::format("{:.5f}", pos.y);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(pos.y * 100000.f)) / 100000.f);
 				Mes += ":";
-				Mes += std::format("{:.5f}", pos.z);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(pos.z * 100000.f)) / 100000.f);
 				Mes += ":";
-				Mes += std::format("{:.5f}", q.x);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(q.x * 100000.f)) / 100000.f);
 				Mes += ":";
-				Mes += std::format("{:.5f}", q.y);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(q.y * 100000.f)) / 100000.f);
 				Mes += ":";
-				Mes += std::format("{:.5f}", q.z);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(q.z * 100000.f)) / 100000.f);
 				Mes += ":";
-				Mes += std::format("{:.5f}", q.w);
+				Mes += std::format("{:.5f}", static_cast<float>(static_cast<int>(q.w * 100000.f)) / 100000.f);
 				out << Mes << "\n";
 			}
 			out << "\n";
