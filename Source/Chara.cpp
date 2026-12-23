@@ -59,10 +59,10 @@ void Chara::MakeFinger(ReferenceChara* pReferenceChara) {
 			}
 		}
 		//タイム更新
-		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
 		if (Frame >= pReferenceChara->model.GetAnim(0).GetTotalTime()) {
 			break;
 		}
+		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
 	}
 }
 
@@ -105,9 +105,66 @@ void Chara::MakeAnim(ReferenceChara* pReferenceChara) {
 			mpp.Interpolation = DEFAULT_VMD_INTERPOLATION;
 		}
 		//タイム更新
-		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
 		if (Frame >= pReferenceChara->model.GetAnim(0).GetTotalTime()) {
 			break;
 		}
+		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
+	}
+}
+
+void Chara::MakeArmAnim(ReferenceChara* pReferenceChara) {
+	//当該のデータを消しとく
+	{
+		MotionAnim* pMotionP = anim.GetMotionP("LEFTARM");
+		if (pMotionP) {
+			pMotionP->motion.clear();
+		}
+	}
+	{
+		MotionAnim* pMotionP = anim.GetMotionP("RIGHTARM");
+		if (pMotionP) {
+			pMotionP->motion.clear();
+		}
+	}
+	float Frame = 0.f;
+	while (true) {
+		//リファレンス基をセットアップ
+		pReferenceChara->ReferenceSetup(Frame, &anim);
+		//当該マトリクスを計算
+		{
+			std::string nameStr = "LEFTARM";
+			MotionAnim* pMotionP = anim.GetMotionP(nameStr);
+			if (!pMotionP) {
+				anim.motionP.emplace_back();
+				pMotionP = &anim.motionP.back();
+				pMotionP->id = -1;
+				pMotionP->Name = nameStr;
+			}
+			pMotionP->motion.emplace_back();
+			auto& mpp = pMotionP->motion.back();
+			mpp.frameNo = (int)Frame;
+			mpp.LocalMatrix = pReferenceChara->GetFrameWorldMat(CharaFrame::LeftWrist);
+			mpp.Interpolation = DEFAULT_VMD_INTERPOLATION;
+		}
+		{
+			std::string nameStr = "RIGHTARM";
+			MotionAnim* pMotionP = anim.GetMotionP(nameStr);
+			if (!pMotionP) {
+				anim.motionP.emplace_back();
+				pMotionP = &anim.motionP.back();
+				pMotionP->id = -1;
+				pMotionP->Name = nameStr;
+			}
+			pMotionP->motion.emplace_back();
+			auto& mpp = pMotionP->motion.back();
+			mpp.frameNo = (int)Frame;
+			mpp.LocalMatrix = pReferenceChara->GetFrameWorldMat(CharaFrame::RightWrist);
+			mpp.Interpolation = DEFAULT_VMD_INTERPOLATION;
+		}
+		//タイム更新
+		if (Frame >= pReferenceChara->model.GetAnim(0).GetTotalTime()) {
+			break;
+		}
+		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
 	}
 }

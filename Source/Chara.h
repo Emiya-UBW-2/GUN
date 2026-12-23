@@ -795,7 +795,7 @@ public:
 	}
 	static void OptimizeMotion(
 		std::vector<MotionAnim>* MotionList,
-		float posEpsilon = 0.005f,                  // 位置の許容誤差（MMD単位なら0.005〜0.01程度）
+		float posEpsilon = 0.01f,                  // 位置の許容誤差（MMD単位なら0.005〜0.01程度）
 		float rotEpsilonRad = Util::deg2rad(0.5f))  // 回転の許容誤差（0.5度程度）
 	{
 		if (!MotionList) return;
@@ -1138,6 +1138,7 @@ public:
 public:
 	void MakeFinger(ReferenceChara* pReferenceChara);
 	void MakeAnim(ReferenceChara* pReferenceChara);
+	void MakeArmAnim(ReferenceChara* pReferenceChara);
 public:
 	auto GetFrameLocalMat(CharaFrame frame) const noexcept { return GetFrameLocalMatC(static_cast<size_t>(frame)); }
 	auto GetFrameWorldMat(CharaFrame frame) const noexcept { return GetFrameWorldMatC(static_cast<size_t>(frame)); }

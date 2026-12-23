@@ -28,12 +28,12 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Animation::LoadMorph("data/morph.dat", &chara.anim.morphP);
 	Animation::LoadMorph("data/anim.dat", &chara.anim.armAnimP);
 	Animation::LoadMotion("data/motion.dat", &chara.anim.motionP);
-	/*
 	//指からモーフ値を取る
-	chara.MakeFinger(&referenceChara);
+	//chara.MakeFinger(&referenceChara);
 	//アニメーションを保存する
-	chara.MakeAnim(&referenceChara);
-	//*/
+	//chara.MakeAnim(&referenceChara);
+	//アニメーションを保存する
+	//chara.MakeArmAnim(&referenceChara);
 	//最適化
 	Animation::OptimizeMorph(&chara.anim.morphP);
 	Animation::OptimizeMorph(&chara.anim.armAnimP);
@@ -155,12 +155,12 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				chara.model.SetAnim(13).SetPer(1.f);
 				chara.model.FlipAnimAll();
 				chara.SetRightArmMat(Util::Lerp(
-					referenceChara.GetGunRightHandMat(),
+					chara.anim.GetMotionP("RIGHTARM")->GetNow(Frame).LocalMatrix,
 					gun.GetBaseRightHandMat(),
 					chara.anim.GetArmAnimP("RightGun")->GetNow(Frame).weight
 				));
 				chara.SetLeftArmMat(Util::Lerp(
-					referenceChara.GetGunLeftHandMat(),
+					chara.anim.GetMotionP("LEFTARM")->GetNow(Frame).LocalMatrix,
 					gun.GetBaseLeftHandMat(),
 					chara.anim.GetArmAnimP("LeftGun")->GetNow(Frame).weight
 				));
