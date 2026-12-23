@@ -34,7 +34,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//アニメーションを保存する
 	chara.MakeAnim(&referenceChara);
 	//*/
-	chara.MakeAnim(&referenceChara);
 	//最適化
 	Animation::OptimizeMorph(&chara.anim.morphP);
 	Animation::OptimizeMorph(&chara.anim.armAnimP);
@@ -194,7 +193,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	}
 	//セーブ
 	Animation::SaveMorph("data/anim.dat", &chara.anim.armAnimP);
-	Animation::SaveMotion("data/motion.dat", &chara.anim.motionP);
 	Animation::SaveMorph("data/morph.dat", &chara.anim.morphP);
+	Animation::SaveMotion("data/motion.dat", &chara.anim.motionP);
 	return 0;
 }

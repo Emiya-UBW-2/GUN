@@ -721,16 +721,11 @@ public:
 				continue;
 			}
 
-			// ':' で大きく4つに分割 [0]:名前, [1]:フレーム, [2]:位置, [3]:回転
 			std::vector<std::string> parts = SplitString(line, ':');
-			if (parts.size() >= 4) {
+			if (parts.size() >= 9) {
 				std::string nameStr = parts[0];
 				int frameNo = std::stoi(parts[1]);
-
-				std::vector<std::string> posParts = SplitString(parts[2], ',');
-				std::vector<std::string> rotParts = SplitString(parts[3], ',');
-
-				if (posParts.size() >= 3 && rotParts.size() >= 4) {
+				{
 					if (pMotionP == nullptr || pMotionP->Name != nameStr) {
 						MotionList->emplace_back();
 						pMotionP = &MotionList->back();
@@ -743,16 +738,16 @@ public:
 					mpp.frameNo = frameNo;
 
 					// 位置の復元
-					float px = std::stof(posParts[0]);
-					float py = std::stof(posParts[1]);
-					float pz = std::stof(posParts[2]);
+					float px = std::stof(parts[2]);
+					float py = std::stof(parts[3]);
+					float pz = std::stof(parts[4]);
 					Util::VECTOR3D Pos = Util::VECTOR3D::vget(px, py, pz);
 
 					// 回転の復元（クォータニオンから行列へ）
-					float rx = std::stof(rotParts[0]);
-					float ry = std::stof(rotParts[1]);
-					float rz = std::stof(rotParts[2]);
-					float rw = std::stof(rotParts[3]);
+					float rx = std::stof(parts[5]);
+					float ry = std::stof(parts[6]);
+					float rz = std::stof(parts[7]);
+					float rw = std::stof(parts[8]);
 					Util::Matrix4x4 Rot = CreateRotationMatrixFromMMDQuaternion(rx,ry,rz,rw);
 
 					mpp.LocalMatrix = Rot * Util::Matrix4x4::Mtrans(Pos);
@@ -800,8 +795,8 @@ public:
 	}
 	static void OptimizeMotion(
 		std::vector<MotionAnim>* MotionList,
-		float posEpsilon = 0.000005f,                  // 位置の許容誤差（MMD単位なら0.005〜0.01程度）
-		float rotEpsilonRad = Util::deg2rad(0.005f))  // 回転の許容誤差（0.5度程度）
+		float posEpsilon = 0.005f,                  // 位置の許容誤差（MMD単位なら0.005〜0.01程度）
+		float rotEpsilonRad = Util::deg2rad(0.5f))  // 回転の許容誤差（0.5度程度）
 	{
 		if (!MotionList) return;
 
