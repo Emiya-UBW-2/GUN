@@ -22,16 +22,16 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	chara.Load();
 	gun.Load();
 
-	chara.anim.Load("data/model_rig000.vmd");
-	chara.anim.Perse();
+	//chara.anim.Load("data/model_rig000.vmd");
+	//chara.anim.Perse();
 
 	Animation::LoadMorph("data/morph.dat", &chara.anim.morphP);
 	Animation::LoadMorph("data/anim.dat", &chara.anim.armAnimP);
 	Animation::LoadMotion("data/motion.dat", &chara.anim.motionP);
 	//指からモーフ値を取る
-	chara.MakeFinger(&referenceChara);
+	//chara.MakeFinger(&referenceChara);
 	//アニメーションを保存する
-	chara.MakeAnim(&referenceChara);
+	//chara.MakeAnim(&referenceChara);
 
 	//最適化
 	Animation::OptimizeMorph(&chara.anim.morphP);
