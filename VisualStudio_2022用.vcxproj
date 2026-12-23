@@ -160,6 +160,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Source\Algorithm.cpp" />
+    <ClCompile Include="Source\Chara.cpp" />
     <ClCompile Include="Source\MV1.cpp" />
     <ClCompile Include="Source\main.cpp" />
     <ClCompile Include="Source\Util.cpp" />

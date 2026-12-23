@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 #define NOMINMAX
 #include <string>
 #include <vector>
@@ -12,51 +12,159 @@
 
 #include "MV1.hpp"
 
-// MMD‚ÌƒNƒH[ƒ^ƒjƒIƒ“(x, y, z, w)‚©‚çDxLib‚Ì‰ñ“]s—ñ‚ğì¬‚·‚éŠÖ”
+// MMDã®ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³(x, y, z, w)ã‹ã‚‰DxLibã®å›è»¢è¡Œåˆ—ã‚’ä½œæˆã™ã‚‹é–¢æ•°
 static MATRIX CreateRotationMatrixFromMMDQuaternion(float x, float y, float z, float w)
 {
-	// 1. •‚“®¬”“_Œë·‚É‚æ‚éacos‚ÌNaN–h~‚Ì‚½‚ßw‚ğ[-1.0, 1.0]‚ÉƒNƒ‰ƒ“ƒv
+	// 1. æµ®å‹•å°æ•°ç‚¹èª¤å·®ã«ã‚ˆã‚‹acosã®NaNé˜²æ­¢ã®ãŸã‚wã‚’[-1.0, 1.0]ã«ã‚¯ãƒ©ãƒ³ãƒ—
 	if (w > 1.0f) w = 1.0f;
 	if (w < -1.0f) w = -1.0f;
 
-	// 2. ‰ñ“]Šp (ƒ‰ƒWƒAƒ“) ‚ğZo: ƒÆ = 2 * acos(w)
+	// 2. å›è»¢è§’ (ãƒ©ã‚¸ã‚¢ãƒ³) ã‚’ç®—å‡º: Î¸ = 2 * acos(w)
 	float angle = 2.0f * std::acos(w);
 
-	// 3. ‰ñ“]²‚Ì’·‚³‚ğZo: sin(ƒÆ/2) = sqrt(x^2 + y^2 + z^2)
+	// 3. å›è»¢è»¸ã®é•·ã•ã‚’ç®—å‡º: sin(Î¸/2) = sqrt(x^2 + y^2 + z^2)
 	float sinHalfAngle = std::sqrt(x * x + y * y + z * z);
 
-	// ‰ñ“]Šp‚ª‚Ù‚Ú0i–³‰ñ“]j‚Ìê‡‚Í’PˆÊs—ñ‚ğ•Ô‚·i0œZ–h~j
+	// å›è»¢è§’ãŒã»ã¼0ï¼ˆç„¡å›è»¢ï¼‰ã®å ´åˆã¯å˜ä½è¡Œåˆ—ã‚’è¿”ã™ï¼ˆ0é™¤ç®—é˜²æ­¢ï¼‰
 	if (sinHalfAngle < 1e-6f)
 	{
 		return MGetIdent();
 	}
 
-	// 4. ‰ñ“]²ƒxƒNƒgƒ‹‚ğ³‹K‰»‚µ‚ÄVGet‚Åì¬
+	// 4. å›è»¢è»¸ãƒ™ã‚¯ãƒˆãƒ«ã‚’æ­£è¦åŒ–ã—ã¦VGetã§ä½œæˆ
 	VECTOR axis = VGet(
 		x / sinHalfAngle,
 		y / sinHalfAngle,
 		z / sinHalfAngle
 	);
 
-	// 5. ”CˆÓ²‰ñ“]s—ñ‚ğì¬
+	// 5. ä»»æ„è»¸å›è»¢è¡Œåˆ—ã‚’ä½œæˆ
 	return MGetRotAxis(axis, angle);
+}
+
+struct Quat {
+	float x, y, z, w;
+};
+// DxLibã®å›è»¢è¡Œåˆ—ã‹ã‚‰MMDã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³(x, y, z, w)ã‚’ä½œæˆã™ã‚‹é–¢æ•°
+static Quat CreateMMDQuaternionFromRotationMatrix(const MATRIX& mat)
+{
+	// MATRIXæ§‹é€ ä½“(.m[4][4])ã¨3x3è¡Œåˆ—ã‚¯ãƒ©ã‚¹(.m[3][3])ã®ä¸¡æ–¹ã«å¯¾å¿œã•ã›ã‚‹
+	const auto& m = mat.m;
+
+	Quat q;
+	float trace = m[0][0] + m[1][1] + m[2][2];
+
+	if (trace > 0.0f) {
+		float s = 0.5f / std::sqrt(trace + 1.0f);
+		q.w = 0.25f / s;
+		q.x = (m[1][2] - m[2][1]) * s;
+		q.y = (m[2][0] - m[0][2]) * s;
+		q.z = (m[0][1] - m[1][0]) * s;
+	}
+	else {
+		if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+			float s = 2.0f * std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]);
+			q.w = (m[1][2] - m[2][1]) / s;
+			q.x = 0.25f * s;
+			q.y = (m[0][1] + m[1][0]) / s;
+			q.z = (m[0][2] + m[2][0]) / s;
+		}
+		else if (m[1][1] > m[2][2]) {
+			float s = 2.0f * std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]);
+			q.w = (m[2][0] - m[0][2]) / s;
+			q.x = (m[0][1] + m[1][0]) / s;
+			q.y = 0.25f * s;
+			q.z = (m[1][2] + m[2][1]) / s;
+		}
+		else {
+			float s = 2.0f * std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]);
+			q.w = (m[0][1] - m[1][0]) / s;
+			q.x = (m[0][2] + m[2][0]) / s;
+			q.y = (m[1][2] + m[2][1]) / s;
+			q.z = 0.25f * s;
+		}
+	}
+
+	// æ­£è¦åŒ–ï¼ˆæµ®å‹•å°æ•°ç‚¹èª¤å·®ã®è“„ç©é˜²æ­¢ï¼‰
+	float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+	if (len > 1e-6f) {
+		q.x /= len;
+		q.y /= len;
+		q.z /= len;
+		q.w /= len;
+	}
+	else {
+		q = { 0.0f, 0.0f, 0.0f, 1.0f };
+	}
+
+	return q;
+}
+
+static Quat NormalizeQuat(const Quat& q) {
+	float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+	if (len <= 1e-6f) return { 0.0f, 0.0f, 0.0f, 1.0f };
+	float inv = 1.0f / len;
+	return { q.x * inv, q.y * inv, q.z * inv, q.w * inv };
+}
+
+// ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³ã®çƒé¢ç·šå½¢è£œé–“ (Slerp)
+static Quat SlerpQuat(const Quat& q1, const Quat& q2, float t) {
+	float dot = q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w;
+	Quat target = q2;
+	if (dot < 0.0f) {
+		dot = -dot;
+		target = { -q2.x, -q2.y, -q2.z, -q2.w };
+	}
+	dot = std::clamp(dot, -1.0f, 1.0f);
+
+	// è§’åº¦ãŒéå¸¸ã«å°ã•ã„å ´åˆã¯ç·šå½¢è£œé–“(Nlerp)ã«ãƒ•ã‚©ãƒ¼ãƒ«ãƒãƒƒã‚¯ï¼ˆã‚¼ãƒ­é™¤ç®—é˜²æ­¢ï¼‰
+	if (dot > 0.9995f) {
+		Quat res = {
+			q1.x + (target.x - q1.x) * t,
+			q1.y + (target.y - q1.y) * t,
+			q1.z + (target.z - q1.z) * t,
+			q1.w + (target.w - q1.w) * t
+		};
+		return NormalizeQuat(res);
+	}
+
+	float theta_0 = std::acos(dot);
+	float theta = theta_0 * t;
+	float sin_theta = std::sin(theta);
+	float sin_theta_0 = std::sin(theta_0);
+
+	float s0 = std::cos(theta) - dot * sin_theta / sin_theta_0;
+	float s1 = sin_theta / sin_theta_0;
+
+	return {
+		s0 * q1.x + s1 * target.x,
+		s0 * q1.y + s1 * target.y,
+		s0 * q1.z + s1 * target.z,
+		s0 * q1.w + s1 * target.w
+	};
+}
+// 2ã¤ã®ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³é–“ã®è§’åº¦å·®ï¼ˆãƒ©ã‚¸ã‚¢ãƒ³ï¼‰ã‚’è¨ˆç®—
+static float CalcQuatAngleDiff(const Quat& q1, const Quat& q2) {
+	float dot = std::abs(q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w);
+	dot = std::clamp(dot, 0.0f, 1.0f); // 1.0fè¶…ãˆã«ã‚ˆã‚‹NaNé˜²æ­¢
+	return 2.0f * std::acos(dot);
 }
 
 static float GetSignedMatrixRotationAngle(const MATRIX& mat, const VECTOR& bendAxis)
 {
-	// 1. ƒgƒŒ[ƒX‚©‚çâ‘Î’l‚ÌŠp“x (0 ` PI) ‚ğæ“¾
+	// 1. ãƒˆãƒ¬ãƒ¼ã‚¹ã‹ã‚‰çµ¶å¯¾å€¤ã®è§’åº¦ (0 ï½ PI) ã‚’å–å¾—
 	float trace = mat.m[0][0] + mat.m[1][1] + mat.m[2][2];
 	float cosTheta = std::clamp((trace - 1.0f) * 0.5f, -1.0f, 1.0f);
 	float angle = std::acos(cosTheta);
 
-	// 2. ”ñ‘ÎŠp¬•ª‚©‚ç‰ñ“]²‚Ì•ûŒüƒxƒNƒgƒ‹‚ğæ“¾i¦’·‚³‚Í 2*sin(ƒÆ) ‚É”ä—áj
-	// DxLibi¶èÀ•WŒnEsƒxƒNƒgƒ‹Šî€j‚Ìê‡‚Ì‰ñ“]²¬•ª
-	VECTOR rotAxis;
+	// 2. éå¯¾è§’æˆåˆ†ã‹ã‚‰å›è»¢è»¸ã®æ–¹å‘ãƒ™ã‚¯ãƒˆãƒ«ã‚’å–å¾—ï¼ˆâ€»é•·ã•ã¯ 2*sin(Î¸) ã«æ¯”ä¾‹ï¼‰
+	// DxLibï¼ˆå·¦æ‰‹åº§æ¨™ç³»ãƒ»è¡Œãƒ™ã‚¯ãƒˆãƒ«åŸºæº–ï¼‰ã®å ´åˆã®å›è»¢è»¸æˆåˆ†
+	VECTOR rotAxis{};
 	rotAxis.x = mat.m[1][2] - mat.m[2][1];
 	rotAxis.y = mat.m[2][0] - mat.m[0][2];
 	rotAxis.z = mat.m[0][1] - mat.m[1][0];
 
-	// 3. u‹È‚°‚ÌŠî€²v‚Æ‚Ì“àÏ‚ğ‚Æ‚èA‹tŒü‚«iƒ}ƒCƒiƒXj‚È‚çŠp“x‚ğ”½“]
+	// 3. ã€Œæ›²ã’ã®åŸºæº–è»¸ã€ã¨ã®å†…ç©ã‚’ã¨ã‚Šã€é€†å‘ãï¼ˆãƒã‚¤ãƒŠã‚¹ï¼‰ãªã‚‰è§’åº¦ã‚’åè»¢
 	float dot = rotAxis.x * bendAxis.x + rotAxis.y * bendAxis.y + rotAxis.z * bendAxis.z;
 	if (dot < 0.0f) {
 		angle = -angle;
@@ -64,66 +172,48 @@ static float GetSignedMatrixRotationAngle(const MATRIX& mat, const VECTOR& bendA
 
 	return angle;
 }
-static float GetMatrixRotationAngle(const MATRIX& mat) {
-	// 1. ¶ã3x3‚Ì‘ÎŠp¬•ª‚Ì˜aiƒgƒŒ[ƒXj‚ğæ“¾
-	float trace = mat.m[0][0] + mat.m[1][1] + mat.m[2][2];
-	// 2. cos(ƒÆ) = (trace - 1.0f) / 2.0f ‚ğŒvZ
-	float cosTheta = (trace - 1.0f) * 0.5f;
-	// 3. •‚“®¬”“_”‚ÌŒë·‚Å [-1.0f, 1.0f] ‚Ì”ÍˆÍ‚ğ’´‚¦‚é‚Æ acos ‚ª NaN ‚É‚È‚é‚Ì‚ğ–h‚®
-	cosTheta = std::clamp(cosTheta, -1.0f, 1.0f);
-	// 4. ƒA[ƒNƒRƒTƒCƒ“‚ÅŠp“xiƒ‰ƒWƒAƒ“j‚ğZo
-	return std::acos(cosTheta);
-}
-// ‰ñ“]s—ñ‚Ì‰ñ“]Šp‚ª thresholdRad (ƒ‰ƒWƒAƒ“) ˆÈã‚©‚Ç‚¤‚©‚ğ”»’è
-// ¦s—ñ‚ÉƒXƒP[ƒ‹iŠg‘åk¬j‚ªŠÜ‚Ü‚ê‚Ä‚¢‚È‚¢‚±‚Æ‚ª‘O’ñ
-static bool IsMatrixRotationOverThreshold(const MATRIX& mat, float thresholdRad) {
-	// 1. è‡’l‚©‚çŠî€‚Æ‚È‚éƒgƒŒ[ƒX’l‚ğŒvZiƒ‹[ƒvŠO‚Å–‘OŒvZ‰Â”\j
-	// 2. ¶ã3x3‚Ì‘ÎŠp¬•ª‚Ì˜aiƒgƒŒ[ƒXj‚ğæ“¾
-	// 3. ƒgƒŒ[ƒX‚ªŠî€’lˆÈ‰º‚È‚çAŠp“x‚Íè‡’lˆÈã
-	return GetMatrixRotationAngle(mat) <= thresholdRad;
-}
 
 #pragma pack(push, 1)
 struct Motion {
-	char Name[15];          // ƒ{[ƒ“–¼
-	uint32_t frameNo;       // ƒtƒŒ[ƒ€”Ô†
-	float PositionX;        // ˆÊ’u X
-	float PositionY;        // ˆÊ’u Y
-	float PositionZ;        // ˆÊ’u Z
-	float RotationX;        // ‰ñ“] X (ƒNƒH[ƒ^ƒjƒIƒ“)
-	float RotationY;        // ‰ñ“] Y
-	float RotationZ;        // ‰ñ“] Z
-	float RotationW;        // ‰ñ“] W
-	uint8_t EasingData[64];    // •âŠÔƒpƒ‰ƒ[ƒ^
+	char Name[15];          // ãƒœãƒ¼ãƒ³å
+	uint32_t frameNo;       // ãƒ•ãƒ¬ãƒ¼ãƒ ç•ªå·
+	float PositionX;        // ä½ç½® X
+	float PositionY;        // ä½ç½® Y
+	float PositionZ;        // ä½ç½® Z
+	float RotationX;        // å›è»¢ X (ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³)
+	float RotationY;        // å›è»¢ Y
+	float RotationZ;        // å›è»¢ Z
+	float RotationW;        // å›è»¢ W
+	uint8_t EasingData[64];    // è£œé–“ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
 };
 struct Morph {
-	char Name[15];      // ƒ‚[ƒt–¼ (Shift-JIS)
-	uint32_t frameNo;   // ƒtƒŒ[ƒ€”Ô†
-	float weight;       // “K—p—Ê (0.0f ` 1.0f)
+	char Name[15];      // ãƒ¢ãƒ¼ãƒ•å (Shift-JIS)
+	uint32_t frameNo;   // ãƒ•ãƒ¬ãƒ¼ãƒ ç•ªå·
+	float weight;       // é©ç”¨é‡ (0.0f ï½ 1.0f)
 };
 #pragma pack(pop)
 
-// 1²•ª‚ÌƒxƒWƒF§Œä“_
+// 1è»¸åˆ†ã®ãƒ™ã‚¸ã‚§åˆ¶å¾¡ç‚¹
 struct BezierParam {
-	float x1, y1; // 0.0f ` 1.0f ‚É³‹K‰»
+	float x1, y1; // 0.0f ï½ 1.0f ã«æ­£è¦åŒ–
 	float x2, y2;
 
-	// ŠÔis“x t (0.0 ` 1.0) ‚É‘Î‚·‚éƒxƒWƒF•âŠÔ’l (0.0 ` 1.0) ‚ğŒvZ
+	// æ™‚é–“é€²è¡Œåº¦ t (0.0 ï½ 1.0) ã«å¯¾ã™ã‚‹ãƒ™ã‚¸ã‚§è£œé–“å€¤ (0.0 ï½ 1.0) ã‚’è¨ˆç®—
 	float EvaluateBezier(float t) const {
 		if (t <= 0.0f) return 0.0f;
 		if (t >= 1.0f) return 1.0f;
 
-		// üŒ`•âŠÔiƒfƒtƒHƒ‹ƒg’l 20, 20, 107, 107 ‚Ìê‡‚ÍŒvZ‚ğÈ—ª‰Â”\j
+		// ç·šå½¢è£œé–“ï¼ˆãƒ‡ãƒ•ã‚©ãƒ«ãƒˆå€¤ 20, 20, 107, 107 ã®å ´åˆã¯è¨ˆç®—ã‚’çœç•¥å¯èƒ½ï¼‰
 		if (this->x1 == this->y1 && this->x2 == this->y2) {
 			return t;
 		}
 
-		// 3ŸƒxƒWƒF‹Èü‚Ì X(s) = t ‚Æ‚È‚éƒpƒ‰ƒ[ƒ^ s ‚ğ“ñ•ª–@‚Å’Tõ
+		// 3æ¬¡ãƒ™ã‚¸ã‚§æ›²ç·šã® X(s) = t ã¨ãªã‚‹ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ s ã‚’äºŒåˆ†æ³•ã§æ¢ç´¢
 		float low = 0.0f;
 		float high = 1.0f;
 		float s = t;
 
-		for (int i = 0; i < 16; ++i) { // 16‰ñ”½•œ‚Å float ¸“x‚É\•ªû‘©
+		for (int i = 0; i < 16; ++i) { // 16å›åå¾©ã§ float ç²¾åº¦ã«ååˆ†åæŸ
 			s = (low + high) * 0.5f;
 			float invS = 1.0f - s;
 			// B_x(s) = 3(1-s)^2 * s * x1 + 3(1-s) * s^2 * x2 + s^3
@@ -139,7 +229,7 @@ struct BezierParam {
 			}
 		}
 
-		// ‹‚ß‚½ s ‚ğ—p‚¢‚Ä Y(s) ‚ğŒvZ
+		// æ±‚ã‚ãŸ s ã‚’ç”¨ã„ã¦ Y(s) ã‚’è¨ˆç®—
 		float invS = 1.0f - s;
 		float y = 3.0f * invS * invS * s * this->y1
 			+ 3.0f * invS * s * s * this->y2
@@ -149,54 +239,69 @@ struct BezierParam {
 	}
 };
 
-// 4²•ª‚Ì•âŠÔƒpƒ‰ƒ[ƒ^ƒZƒbƒg
+// 4è»¸åˆ†ã®è£œé–“ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚»ãƒƒãƒˆ
 struct VmdInterpolation {
 	BezierParam x;
 	BezierParam y;
 	BezierParam z;
 	BezierParam r;
 
-	// 64ƒoƒCƒg”z—ñ‚©‚çƒpƒ‰ƒ[ƒ^‚ğ’Šo
+	// 64ãƒã‚¤ãƒˆé…åˆ—ã‹ã‚‰ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’æŠ½å‡º
 	static VmdInterpolation FromRawData(const uint8_t raw[64]) {
-		auto extract = [&](int offset) -> BezierParam {
+		// 1è¡Œç›®(0..15)ã¯æ¬ æå€¤(0)ãŒå«ã¾ã‚Œã‚‹ãŸã‚ã€2è¡Œç›®(16..31)ã‹ã‚‰æŠ½å‡ºã™ã‚‹
+		auto extract = [&](int axisIndex) -> BezierParam {
 			return {
-				raw[offset + 0] / 127.0f, // X1
-				raw[offset + 4] / 127.0f, // Y1
-				raw[offset + 8] / 127.0f, // X2
-				raw[offset + 12] / 127.0f  // Y2
+				raw[16 + axisIndex + 0] / 127.0f, // X1
+				raw[16 + axisIndex + 4] / 127.0f, // Y1
+				raw[16 + axisIndex + 8] / 127.0f, // X2
+				raw[16 + axisIndex + 12] / 127.0f // Y2
 			};
 			};
 
 		return {
-			extract(0),  // XˆÚ“®
-			extract(16), // YˆÚ“®
-			extract(32), // ZˆÚ“®
-			extract(48)  // ‰ñ“]
+			extract(0), // Xç§»å‹•
+			extract(1), // Yç§»å‹•
+			extract(2), // Zç§»å‹•
+			extract(3)  // å›è»¢
 		};
 	}
 };
 
+// å˜ä¸€è»¸ã®åˆæœŸå€¤ï¼ˆç·šå½¢è£œé–“: X1=20, Y1=20, X2=107, Y2=107ï¼‰
+constexpr BezierParam DEFAULT_BEZIER_PARAM = {
+	20.0f / 127.0f,  // X1 (ç´„ 0.15748f)
+	20.0f / 127.0f,  // Y1 (ç´„ 0.15748f)
+	107.0f / 127.0f, // X2 (ç´„ 0.84252f)
+	107.0f / 127.0f  // Y2 (ç´„ 0.84252f)
+};
+// 4è»¸åˆ†ã®åˆæœŸå€¤å®šæ•°
+constexpr VmdInterpolation DEFAULT_VMD_INTERPOLATION = {
+	DEFAULT_BEZIER_PARAM, // x
+	DEFAULT_BEZIER_PARAM, // y
+	DEFAULT_BEZIER_PARAM, // z
+	DEFAULT_BEZIER_PARAM  // r
+};
+
 struct MotionP {
-	uint32_t frameNo{};       // ƒtƒŒ[ƒ€”Ô†
-	Util::Matrix4x4 Matrix;
-	VmdInterpolation Interpolation;
+	uint32_t frameNo{};       // ãƒ•ãƒ¬ãƒ¼ãƒ ç•ªå·
+	Util::Matrix4x4 LocalMatrix{};
+	VmdInterpolation Interpolation{};
 };
 struct MotionAnim {
 	std::string Name;
-	int parent = -1;
-	int ID = -1;
+	int id = -1;
 	std::vector<MotionP> motion;
 
-	MotionP GetNow(const Draw::MV1& model, float AnimTime) const {
+	MotionP GetNow(float AnimTime) const {
 		MotionP Ret{};
 		Ret.frameNo = static_cast<uint32_t>(AnimTime);
 		const MotionP* pStartFrame = nullptr;
 		const MotionP* pEndFrame = nullptr;
-		for (int loop = 0; loop < this->motion.size(); ++loop) {
+		for (size_t loop = 0; loop < this->motion.size(); ++loop) {
 			auto& mps = this->motion.at(loop);
-			if (AnimTime >= mps.frameNo) {
-				pStartFrame = &this->motion.at((loop) % this->motion.size());
-				pEndFrame = &this->motion.at((loop + 1) % this->motion.size());
+			if (Ret.frameNo >= mps.frameNo) {
+				pStartFrame = &this->motion.at(static_cast<size_t>(loop) % this->motion.size());
+				pEndFrame = &this->motion.at(static_cast<size_t>(loop + 1) % this->motion.size());
 			}
 		}
 		if (pStartFrame) {
@@ -206,18 +311,15 @@ struct MotionAnim {
 					FramePer = (AnimTime - static_cast<float>(pStartFrame->frameNo)) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
 					FramePer = std::clamp(FramePer, 0.f, 1.f);
 				}
-				auto X = Util::Lerp(pStartFrame->Matrix.pos().x, pEndFrame->Matrix.pos().x, pStartFrame->Interpolation.x.EvaluateBezier(FramePer));
-				auto Y = Util::Lerp(pStartFrame->Matrix.pos().y, pEndFrame->Matrix.pos().y, pStartFrame->Interpolation.y.EvaluateBezier(FramePer));
-				auto Z = Util::Lerp(pStartFrame->Matrix.pos().z, pEndFrame->Matrix.pos().z, pStartFrame->Interpolation.z.EvaluateBezier(FramePer));
-				auto Rot = Util::Lerp(pStartFrame->Matrix.rotation(), pEndFrame->Matrix.rotation(), pStartFrame->Interpolation.r.EvaluateBezier(FramePer));
-				Ret.Matrix = Rot * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(X, Y, Z));
+				auto X = Util::Lerp(pStartFrame->LocalMatrix.pos().x, pEndFrame->LocalMatrix.pos().x, pStartFrame->Interpolation.x.EvaluateBezier(FramePer));
+				auto Y = Util::Lerp(pStartFrame->LocalMatrix.pos().y, pEndFrame->LocalMatrix.pos().y, pStartFrame->Interpolation.y.EvaluateBezier(FramePer));
+				auto Z = Util::Lerp(pStartFrame->LocalMatrix.pos().z, pEndFrame->LocalMatrix.pos().z, pStartFrame->Interpolation.z.EvaluateBezier(FramePer));
+				auto Rot = Util::Lerp(pStartFrame->LocalMatrix.rotation(), pEndFrame->LocalMatrix.rotation(), pStartFrame->Interpolation.r.EvaluateBezier(FramePer));
+				Ret.LocalMatrix = Rot * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(X, Y, Z));
 			}
 			else {
-				Ret.Matrix = pStartFrame->Matrix;
+				Ret.LocalMatrix = pStartFrame->LocalMatrix;
 
-			}
-			if (this->parent > 0) {
-				Ret.Matrix = Ret.Matrix * model.GetFrameLocalWorldMatrix(this->parent);
 			}
 		}
 		return Ret;
@@ -225,11 +327,12 @@ struct MotionAnim {
 };
 
 struct MorphP {
-	uint32_t frameNo;       // ƒtƒŒ[ƒ€”Ô†
-	float weight;       // “K—p—Ê (0.0f ` 1.0f)
+	uint32_t frameNo;       // ãƒ•ãƒ¬ãƒ¼ãƒ ç•ªå·
+	float weight;       // é©ç”¨é‡ (0.0f ï½ 1.0f)
 };
 struct MorphAnim {
 	std::string Name;
+	int id = -1;
 	std::vector<MorphP> morph;
 
 	MorphP GetNow(float AnimTime) const {
@@ -237,11 +340,11 @@ struct MorphAnim {
 		Ret.frameNo = static_cast<uint32_t>(AnimTime);
 		const MorphP* pStartFrame = nullptr;
 		const MorphP* pEndFrame = nullptr;
-		for (int loop = 0; loop < this->morph.size(); ++loop) {
+		for (size_t loop = 0; loop < this->morph.size(); ++loop) {
 			auto& mps = this->morph.at(loop);
-			if (AnimTime >= mps.frameNo) {
-				pStartFrame = &this->morph.at((loop) % this->morph.size());
-				pEndFrame = &this->morph.at((loop + 1) % this->morph.size());
+			if (Ret.frameNo >= mps.frameNo) {
+				pStartFrame = &this->morph.at(static_cast<size_t>(loop) % this->morph.size());
+				pEndFrame = &this->morph.at(static_cast<size_t>(loop + 1) % this->morph.size());
 			}
 		}
 		if (pStartFrame) {
@@ -260,17 +363,160 @@ struct MorphAnim {
 		return Ret;
 	}
 };
+
+static float CalcWeightError(const MorphP& p, const MorphP& p1, const MorphP& p2) {
+	if (p1.frameNo == p2.frameNo) {
+		return std::abs(p.weight - p1.weight);
+	}
+	// ç·šå½¢è£œé–“ã—ãŸã¨ãã®äºˆæ¸¬ã‚¦ã‚§ã‚¤ãƒˆ
+	float t = static_cast<float>(p.frameNo - p1.frameNo) / static_cast<float>(p2.frameNo - p1.frameNo);
+	float interpolatedWeight = p1.weight + (p2.weight - p1.weight) * t;
+	return std::abs(p.weight - interpolatedWeight);
+}
+
+// RDPæ³•ã«ã‚ˆã‚‹å†å¸°çš„ãªã‚­ãƒ¼ãƒ•ãƒ¬ãƒ¼ãƒ é–“å¼•ã
+static void SimplifyRDP(const std::vector<MorphP>& points, size_t startIdx, size_t endIdx, float epsilon, std::vector<bool>& keep) {
+	if (endIdx <= startIdx + 1) return;
+
+	float maxError = 0.0f;
+	size_t maxIdx = startIdx;
+
+	for (size_t i = startIdx + 1; i < endIdx; ++i) {
+		float err = CalcWeightError(points[i], points[startIdx], points[endIdx]);
+		if (err > maxError) {
+			maxError = err;
+			maxIdx = i;
+		}
+	}
+
+	// è¨±å®¹èª¤å·®(epsilon)ã‚’è¶…ãˆã‚‹ç‚¹ãŒã‚ã‚Œã°ã€ãã®ç‚¹ã‚’æ®‹ã—ã¦å·¦å³ã«åˆ†å‰²
+	if (maxError > epsilon) {
+		keep[maxIdx] = true;
+		SimplifyRDP(points, startIdx, maxIdx, epsilon, keep);
+		SimplifyRDP(points, maxIdx, endIdx, epsilon, keep);
+	}
+}
+
 struct Animation {
 	char filesignature[30]{};
 	char modelname[20]{};
-	uint32_t motioncount{};
 	std::vector<Motion> motion{};
-	uint32_t morphcount{};
 	std::vector<Morph> morph{};
+
 	std::vector<MotionAnim> motionP{};
 	std::vector<MorphAnim> morphP{};
-
 	std::vector<MorphAnim> armAnimP{};
+private:
+	// æ–‡å­—åˆ—ã‚’ç‰¹å®šã®åŒºåˆ‡ã‚Šæ–‡å­—ã§åˆ†å‰²ã™ã‚‹ãƒ˜ãƒ«ãƒ‘ãƒ¼é–¢æ•°
+	static std::vector<std::string> SplitString(const std::string& str, char delim) {
+		std::vector<std::string> elems;
+		std::stringstream ss(str);
+		std::string item;
+		while (std::getline(ss, item, delim)) {
+			elems.push_back(item);
+		}
+		return elems;
+	}
+
+	// RDPæ³•ç”¨ã®è»½é‡ã‚­ãƒ£ãƒƒã‚·ãƒ¥æ§‹é€ ä½“ï¼ˆæ¯å›è¡Œåˆ—â†’ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³å¤‰æ›ã™ã‚‹ã®ã‚’é˜²ãï¼‰
+	struct MotionKeyCache {
+		size_t frameNo{};
+		Util::VECTOR3D pos{};
+		Quat rot{};
+	};
+
+	// èª¤å·®è¨ˆç®—ï¼ˆå°†æ¥çš„ã«ã‚¹ãƒ—ãƒ©ã‚¤ãƒ³è£œé–“ã¸å·®ã—æ›¿ãˆã‚‹å ´åˆã¯ã“ã“ã‚’å¤‰æ›´ã™ã‚‹ï¼‰
+	static void CalcMotionError(
+		const MotionKeyCache& p,
+		const MotionKeyCache& p1,
+		const MotionKeyCache& p2,
+		float& outPosError,
+		float& outRotErrorRad)
+	{
+		if (p1.frameNo == p2.frameNo) {
+			outPosError = 0.0f;
+			outRotErrorRad = 0.0f;
+			return;
+		}
+
+		// â€»å°†æ¥ã‚¹ãƒ—ãƒ©ã‚¤ãƒ³è£œé–“ã«ã™ã‚‹å ´åˆã¯ã€ã“ã® t ã‚’è£œé–“ã‚«ãƒ¼ãƒ–ã§å¤‰æ›ã—ãŸå€¤ã«ã™ã‚‹
+		float t = static_cast<float>(p.frameNo - p1.frameNo) / static_cast<float>(p2.frameNo - p1.frameNo);
+
+		// 1. ä½ç½®ã®ç·šå½¢è£œé–“ã¨èª¤å·®ï¼ˆè·é›¢ï¼‰
+		Util::VECTOR3D interpPos = Util::VECTOR3D::vget(
+			p1.pos.x + (p2.pos.x - p1.pos.x) * t,
+			p1.pos.y + (p2.pos.y - p1.pos.y) * t,
+			p1.pos.z + (p2.pos.z - p1.pos.z) * t
+		);
+		float dx = p.pos.x - interpPos.x;
+		float dy = p.pos.y - interpPos.y;
+		float dz = p.pos.z - interpPos.z;
+		outPosError = std::sqrt(dx * dx + dy * dy + dz * dz);
+
+		// 2. å›è»¢ã®çƒé¢ç·šå½¢è£œé–“ã¨èª¤å·®ï¼ˆè§’åº¦ãƒ©ã‚¸ã‚¢ãƒ³ï¼‰
+		Quat interpRot = SlerpQuat(p1.rot, p2.rot, t);
+		outRotErrorRad = CalcQuatAngleDiff(p.rot, interpRot);
+	}
+
+	static void SimplifyMotionRDP(
+		const std::vector<MotionKeyCache>& points,
+		size_t startIdx,
+		size_t endIdx,
+		float posEpsilon,
+		float rotEpsilonRad,
+		std::vector<bool>& keep)
+	{
+		if (endIdx <= startIdx + 1) return;
+
+		float maxNormalizedError = 0.0f;
+		size_t maxIdx = startIdx;
+
+		for (size_t i = startIdx + 1; i < endIdx; ++i) {
+			float posErr = 0.0f;
+			float rotErr = 0.0f;
+			CalcMotionError(points[i], points[startIdx], points[endIdx], posErr, rotErr);
+
+			// ä½ç½®ã¨å›è»¢ã®èª¤å·®ã‚’è¨±å®¹å€¤ã§å‰²ã£ã¦æ­£è¦åŒ–ã—ã€å¤§ãã„æ–¹ã‚’æ¡ç”¨
+			float normErr = std::max(posErr / posEpsilon, rotErr / rotEpsilonRad);
+			if (normErr > maxNormalizedError) {
+				maxNormalizedError = normErr;
+				maxIdx = i;
+			}
+		}
+
+		// ã©ã¡ã‚‰ã‹ã®èª¤å·®ãŒè¨±å®¹å€¤(1.0)ã‚’è¶…ãˆã¦ã„ãŸã‚‰åˆ†å‰²
+		if (maxNormalizedError > 1.0f) {
+			keep[maxIdx] = true;
+			SimplifyMotionRDP(points, startIdx, maxIdx, posEpsilon, rotEpsilonRad, keep);
+			SimplifyMotionRDP(points, maxIdx, endIdx, posEpsilon, rotEpsilonRad, keep);
+		}
+	}
+public:
+	auto GetAnimTotalTime() const noexcept {
+		uint32_t frameMax = 0;
+		for (auto& mp : armAnimP) {
+			for (auto& mpp : mp.morph) {
+				if (frameMax <= mpp.frameNo) {
+					frameMax = mpp.frameNo;
+				}
+			}
+		}
+		for (auto& mp : morphP) {
+			for (auto& mpp : mp.morph) {
+				if (frameMax <= mpp.frameNo) {
+					frameMax = mpp.frameNo;
+				}
+			}
+		}
+		for (auto& mp : motionP) {
+			for (auto& mpp : mp.motion) {
+				if (frameMax <= mpp.frameNo) {
+					frameMax = mpp.frameNo;
+				}
+			}
+		}
+		return frameMax;
+	}
 
 	MotionAnim* GetMotionP(std::string Name) {
 		for (auto& mp : motionP) {
@@ -281,7 +527,6 @@ struct Animation {
 		}
 		return nullptr;
 	}
-
 	MorphAnim* GetMorphP(std::string Name) {
 		for (auto& mp : morphP) {
 			if (mp.Name == Name) {
@@ -291,7 +536,6 @@ struct Animation {
 		}
 		return nullptr;
 	}
-
 	MorphAnim* GetArmAnimP(std::string Name) {
 		for (auto& mp : armAnimP) {
 			if (mp.Name == Name) {
@@ -301,18 +545,20 @@ struct Animation {
 		}
 		return nullptr;
 	}
-
+	//vmdç©ºã®èª­ã¿æ›¸ã
 	void Load(std::string FilePath) {
 		std::ifstream file(FilePath, std::ios::binary);
 		if (file) {
 			file.read(filesignature, sizeof(filesignature));
 			file.read(modelname, sizeof(modelname));
+			uint32_t motioncount{};
 			file.read(reinterpret_cast<char*>(&motioncount), sizeof(motioncount));
 			if (motioncount > 0) {
 				motion.resize(motioncount);
 				file.read(reinterpret_cast<char*>(motion.data()),
 					static_cast<std::streamsize>(motion.size() * sizeof(Motion)));
 			}
+			uint32_t morphcount{};
 			file.read(reinterpret_cast<char*>(&morphcount), sizeof(morphcount));
 			if (morphcount > 0) {
 				morph.resize(morphcount);
@@ -321,28 +567,16 @@ struct Animation {
 			}
 		}
 	}
-	void Perse(const Draw::MV1& model) {
-		if (motioncount > 0) {
+	void Perse() {
+		if (motion.size() > 0) {
 			motionP.clear();
-			motionP.reserve(motioncount);
+			motionP.reserve(motion.size());
 			for (auto& m : motion) {
 				std::string Name = m.Name;
-				int ID = -1;
-				for (int loop = 0; loop < model.GetFrameNum(); ++loop) {
-					std::string FrameName = model.GetFrameName(loop);
-					if (FrameName.substr(0, 14) == Name.substr(0, 14)) {
-						ID = loop;
-						break;
-					}
-				}
-				if (ID == -1) {
-					continue;
-				}
 				MotionAnim* pMotionP = GetMotionP(Name);
 				if (!pMotionP) {
 					motionP.emplace_back();
-					motionP.back().ID = ID;
-					motionP.back().parent = model.GetFrameParent(ID);
+					motionP.back().id = -1;
 					motionP.back().Name = Name;
 					pMotionP = &motionP.back();
 				}
@@ -350,20 +584,21 @@ struct Animation {
 				pMotionP->motion.emplace_back();
 				auto& mpp = pMotionP->motion.back();
 				mpp.frameNo = m.frameNo;
-				mpp.Matrix = ((Util::Matrix4x4)CreateRotationMatrixFromMMDQuaternion(m.RotationX, m.RotationY, m.RotationZ, m.RotationW)) *
+				mpp.LocalMatrix = ((Util::Matrix4x4)CreateRotationMatrixFromMMDQuaternion(m.RotationX, m.RotationY, m.RotationZ, m.RotationW)) *
 					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(m.PositionX, m.PositionY, m.PositionZ));
 				mpp.Interpolation = VmdInterpolation::FromRawData(m.EasingData);
 			}
 		}
-		if (morphcount > 0) {
+		if (morph.size() > 0) {
 			morphP.clear();
-			morphP.reserve(morphcount);
+			morphP.reserve(morph.size());
 			for (auto& m : morph) {
 				std::string Name = m.Name;
 				MorphAnim* pMorphP = GetMorphP(Name);
 				if (!pMorphP) {
 					morphP.emplace_back();
 					morphP.back().Name = Name;
+					morphP.back().id = -1;
 					pMorphP = &morphP.back();
 				}
 				//
@@ -372,6 +607,230 @@ struct Animation {
 				mpp.frameNo = m.frameNo;
 				mpp.weight = m.weight;
 			}
+		}
+	}
+	//datã‹ã‚‰ã®èª­ã¿æ›¸ã
+	static void SaveMotion(const char* Path, std::vector<MotionAnim>* MotionList) {
+		std::ofstream out(Path);
+		if (!out.is_open()) return;
+		out << std::fixed << std::setprecision(6);
+		for (auto& mp : *MotionList) {
+			for (auto& mpa : mp.motion) {
+				// å›è»¢ã‚’ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³ã¨ã—ã¦å–å¾—
+				auto q = CreateMMDQuaternionFromRotationMatrix(mpa.LocalMatrix.rotation().get());
+				auto pos = mpa.LocalMatrix.pos();
+
+				// ãƒ•ã‚©ãƒ¼ãƒãƒƒãƒˆ: åå‰:ãƒ•ãƒ¬ãƒ¼ãƒ ç•ªå·:posX,posY,posZ:rotX,rotY,rotZ,rotW
+				out << std::string(mp.Name).substr(0, 14) << ":"
+					<< mpa.frameNo << ":"
+					<< pos.x << "," << pos.y << "," << pos.z << ":"
+					<< q.x << "," << q.y << "," << q.z << "," << q.w << "\n";
+			}
+			out << "\n";
+		}
+	}
+	static void SaveMorph(const char* Path, std::vector<MorphAnim>* MorphList) {
+		std::ofstream out(Path);
+		for (auto& mp : *MorphList) {
+			for (auto& mpa : mp.morph) {
+				std::string Mes;
+				Mes += std::string(mp.Name).substr(0, 14);
+				Mes += ":";
+				Mes += std::to_string(mpa.frameNo);
+				Mes += ":";
+				Mes += std::format("{:.2f}", mpa.weight);
+				out << Mes << "\n";
+			}
+			out << "\n";
+		}
+	}
+
+	static void LoadMorph(const char* Path, std::vector<MorphAnim>* MorphList) {
+		std::ifstream in(Path);
+		if (!in.is_open()) return;
+		MorphList->clear();
+		std::string line;
+		MorphAnim* pMorphP = nullptr;
+
+		while (std::getline(in, line)) {
+			// æ”¹è¡Œã‚³ãƒ¼ãƒ‰(\r)ãŒæ®‹ã£ã¦ã„ã‚‹å ´åˆã®å¯¾ç­–
+			if (!line.empty() && line.back() == '\r') {
+				line.pop_back();
+			}
+
+			// ç©ºè¡Œã¯ãƒ¢ãƒ¼ãƒ•ã®åŒºåˆ‡ã‚Šãªã®ã§ã€ç¾åœ¨ã®ãƒã‚¤ãƒ³ã‚¿ã‚’ãƒªã‚»ãƒƒãƒˆã—ã¦æ¬¡ã®è¡Œã¸
+			if (line.empty()) {
+				pMorphP = nullptr;
+				continue;
+			}
+
+			// ':' ã®ä½ç½®ã‚’æ¤œç´¢ã—ã¦æ–‡å­—åˆ—ã‚’åˆ†å‰²
+			size_t pos1 = line.find(':');
+			size_t pos2 = line.find(':', pos1 + 1);
+
+			if (pos1 != std::string::npos && pos2 != std::string::npos) {
+				std::string nameStr = line.substr(0, pos1);
+				std::string frameStr = line.substr(pos1 + 1, pos2 - pos1 - 1);
+				std::string weightStr = line.substr(pos2 + 1);
+
+				// æ–°ã—ã„ãƒ¢ãƒ¼ãƒ•ã®é–‹å§‹ã€ã¾ãŸã¯åå‰ãŒå¤‰ã‚ã£ãŸå ´åˆã«è¦ç´ ã‚’è¿½åŠ 
+				if (pMorphP == nullptr || pMorphP->Name != nameStr) {
+					MorphList->emplace_back();
+					pMorphP = &MorphList->back();
+					pMorphP->Name = nameStr;
+					pMorphP->id = -1;
+				}
+
+				// ãƒ•ãƒ¬ãƒ¼ãƒ ã¨ã‚¦ã‚§ã‚¤ãƒˆã‚’è¿½åŠ 
+				pMorphP->morph.emplace_back();
+				auto& mpp = pMorphP->morph.back();
+				mpp.frameNo = std::stoi(frameStr); // frameNoã®å‹ãŒunsigned longç­‰ã®å ´åˆã¯std::stoulã«å¤‰æ›´
+				mpp.weight = std::stof(weightStr);
+			}
+		}
+	}
+	static void LoadMotion(const char* Path, std::vector<MotionAnim>* MotionList) {
+		std::ifstream in(Path);
+		if (!in.is_open()) return;
+
+		MotionList->clear();
+		std::string line;
+		MotionAnim* pMotionP = nullptr;
+
+		while (std::getline(in, line)) {
+			if (!line.empty() && line.back() == '\r') {
+				line.pop_back();
+			}
+			if (line.empty()) {
+				pMotionP = nullptr;
+				continue;
+			}
+
+			// ':' ã§å¤§ãã4ã¤ã«åˆ†å‰² [0]:åå‰, [1]:ãƒ•ãƒ¬ãƒ¼ãƒ , [2]:ä½ç½®, [3]:å›è»¢
+			std::vector<std::string> parts = SplitString(line, ':');
+			if (parts.size() >= 4) {
+				std::string nameStr = parts[0];
+				int frameNo = std::stoi(parts[1]);
+
+				std::vector<std::string> posParts = SplitString(parts[2], ',');
+				std::vector<std::string> rotParts = SplitString(parts[3], ',');
+
+				if (posParts.size() >= 3 && rotParts.size() >= 4) {
+					if (pMotionP == nullptr || pMotionP->Name != nameStr) {
+						MotionList->emplace_back();
+						pMotionP = &MotionList->back();
+						pMotionP->id = -1;
+						pMotionP->Name = nameStr;
+					}
+
+					pMotionP->motion.emplace_back();
+					auto& mpp = pMotionP->motion.back();
+					mpp.frameNo = frameNo;
+
+					// ä½ç½®ã®å¾©å…ƒ
+					float px = std::stof(posParts[0]);
+					float py = std::stof(posParts[1]);
+					float pz = std::stof(posParts[2]);
+					Util::VECTOR3D Pos = Util::VECTOR3D::vget(px, py, pz);
+
+					// å›è»¢ã®å¾©å…ƒï¼ˆã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³ã‹ã‚‰è¡Œåˆ—ã¸ï¼‰
+					float rx = std::stof(rotParts[0]);
+					float ry = std::stof(rotParts[1]);
+					float rz = std::stof(rotParts[2]);
+					float rw = std::stof(rotParts[3]);
+					Util::Matrix4x4 Rot = CreateRotationMatrixFromMMDQuaternion(rx,ry,rz,rw);
+
+					mpp.LocalMatrix = Rot * Util::Matrix4x4::Mtrans(Pos);
+				}
+			}
+		}
+	}
+
+	static void OptimizeMorph(std::vector<MorphAnim>* MorphList, float epsilon = 0.005f) {
+		if (!MorphList) return;
+
+		// 1. ã‚­ãƒ¼ãƒ•ãƒ¬ãƒ¼ãƒ ã®é–“å¼•ã (RDPæ³•)
+		for (auto& mp : *MorphList) {
+			if (mp.morph.size() <= 2) continue;
+
+			std::vector<bool> keep(mp.morph.size(), false);
+			keep.front() = true; // æœ€åˆã¯å¿…ãšæ®‹ã™
+			keep.back() = true;  // æœ€å¾Œã¯å¿…ãšæ®‹ã™
+
+			SimplifyRDP(mp.morph, 0, mp.morph.size() - 1, epsilon, keep);
+
+			std::vector<MorphP> morphBuffer;
+			morphBuffer.reserve(mp.morph.size());
+			for (size_t i = 0; i < mp.morph.size(); ++i) {
+				if (keep[i]) {
+					morphBuffer.push_back(mp.morph[i]);
+				}
+			}
+			mp.morph = std::move(morphBuffer);
+		}
+
+		// 2. ã‚¦ã‚§ã‚¤ãƒˆãŒã™ã¹ã¦ã»ã¼0ã®ãƒ¢ãƒ¼ãƒ•ã‚’å‰Šé™¤ (erase-removeã‚¤ãƒ‡ã‚£ã‚ªãƒ ã§é«˜é€ŸåŒ–)
+		MorphList->erase(
+			std::remove_if(MorphList->begin(), MorphList->end(), [epsilon](const MorphAnim& mp) {
+				if (mp.morph.empty()) return true;
+				for (const auto& mps : mp.morph) {
+					if (std::abs(mps.weight) > epsilon) {
+						return false; // 0ä»¥å¤–ã®ã‚¦ã‚§ã‚¤ãƒˆãŒã‚ã‚‹ã®ã§æ®‹ã™
+					}
+				}
+				return true; // ã™ã¹ã¦0ãªã®ã§å‰Šé™¤
+				}),
+			MorphList->end()
+		);
+	}
+	static void OptimizeMotion(
+		std::vector<MotionAnim>* MotionList,
+		float posEpsilon = 0.000005f,                  // ä½ç½®ã®è¨±å®¹èª¤å·®ï¼ˆMMDå˜ä½ãªã‚‰0.005ã€œ0.01ç¨‹åº¦ï¼‰
+		float rotEpsilonRad = Util::deg2rad(0.005f))  // å›è»¢ã®è¨±å®¹èª¤å·®ï¼ˆ0.5åº¦ç¨‹åº¦ï¼‰
+	{
+		if (!MotionList) return;
+
+		// 1. ã»ã¼åˆæœŸå€¤ï¼ˆç§»å‹•ãªã—ãƒ»å›è»¢ãªã—ï¼‰ã®ãƒœãƒ¼ãƒ³ã‚’ä¸¸ã”ã¨æ’é™¤
+		MotionList->erase(
+			std::remove_if(MotionList->begin(), MotionList->end(), [](const MotionAnim& mp) {
+				if (mp.motion.empty()) return true;
+				for (const auto& mpa : mp.motion) {
+					if (!mpa.LocalMatrix.isIdentity()) {
+						return false;
+
+					}
+				}
+				return true; // ã™ã¹ã¦åˆæœŸå€¤ä»˜è¿‘ãªã‚‰å‰Šé™¤
+				}),
+			MotionList->end()
+		);
+		// 2. å„ãƒœãƒ¼ãƒ³ã®ã‚­ãƒ¼ãƒ•ãƒ¬ãƒ¼ãƒ ã‚’RDPæ³•ã§é–“å¼•ã
+		for (auto& mp : *MotionList) {
+			if (mp.motion.size() <= 2) continue;
+
+			// è¨ˆç®—é«˜é€ŸåŒ–ã®ãŸã‚äº‹å‰ã«åº§æ¨™ã¨ã‚¯ã‚©ãƒ¼ã‚¿ãƒ‹ã‚ªãƒ³ã‚’æŠ½å‡º
+			std::vector<MotionKeyCache> cache(mp.motion.size());
+			for (size_t i = 0; i < mp.motion.size(); ++i) {
+				cache[i].frameNo = mp.motion[i].frameNo;
+				cache[i].pos = mp.motion[i].LocalMatrix.pos();
+				cache[i].rot = CreateMMDQuaternionFromRotationMatrix(mp.motion[i].LocalMatrix.rotation().get());
+			}
+
+			std::vector<bool> keep(mp.motion.size(), false);
+			keep.front() = true;
+			keep.back() = true;
+
+			SimplifyMotionRDP(cache, 0, cache.size() - 1, posEpsilon, rotEpsilonRad, keep);
+
+			// æ®‹ã™ã‚­ãƒ¼ã ã‘ã‚’æ–°ã—ã„é…åˆ—ã«è©°ã‚ã‚‹
+			std::vector<decltype(mp.motion)::value_type> motionBuffer;
+			motionBuffer.reserve(mp.motion.size());
+			for (size_t i = 0; i < mp.motion.size(); ++i) {
+				if (keep[i]) {
+					motionBuffer.push_back(std::move(mp.motion[i]));
+				}
+			}
+			mp.motion = std::move(motionBuffer);
 		}
 	}
 };
@@ -384,123 +843,135 @@ struct Frames {
 
 enum class CharaFrame {
 	Center,
+
+	SlingPos,
+	SlingZVec,
+	SlingYVec,
+
 	RightArm,
 	RightArm2,
-	RightWrist,         // ‰Eèñ
+	RightWrist,         // å³æ‰‹é¦–
 	LeftArm,
 	LeftArm2,
-	LeftWrist,          // ¶èñ
+	LeftWrist,          // å·¦æ‰‹é¦–
+
 	RightEye,
 
-	UpperBody,          // ã”¼g
-	UpperBody2,         // ã”¼g2
-	Neck,               // ñ
-	Head,               // “ª
-	Eyes,               // —¼–Ú
-	LeftShoulderP,      // ¶Œ¨P
-	LeftHandTwist,      // ¶è€
-	RightShoulderP,     // ‰EŒ¨P
-	RightHandTwist,     // ‰Eè€
-	LeftThumb0,         // ¶ew‚O
-	LeftThumb1,         // ¶ew‚P
-	LeftThumb2,         // ¶ew‚Q
-	LeftIndex0,         // ¶lw‚O
-	LeftIndex1,         // ¶lw‚P
-	LeftIndex2,         // ¶lw‚Q
-	LeftIndex3,         // ¶lw‚R
-	LeftMiddle0,        // ¶’†w‚O
-	LeftMiddle1,        // ¶’†w‚P
-	LeftMiddle2,        // ¶’†w‚Q
-	LeftMiddle3,        // ¶’†w‚R
-	LeftRing0,          // ¶–òw‚O
-	LeftRing1,          // ¶–òw‚P
-	LeftRing2,          // ¶–òw‚Q
-	LeftRing3,          // ¶–òw‚R
-	LeftLittle0,        // ¶¬w‚O
-	LeftLittle1,        // ¶¬w‚P
-	LeftLittle2,        // ¶¬w‚Q
-	LeftLittle3,        // ¶¬w‚R
-	RightThumb0,        // ‰Eew‚O
-	RightThumb1,        // ‰Eew‚P
-	RightThumb2,        // ‰Eew‚Q
-	RightIndex1,        // ‰Elw‚P
-	RightIndex2,        // ‰Elw‚Q
-	RightIndex3,        // ‰Elw‚R
-	RightMiddle0,       // ‰E’†w‚O
-	RightMiddle1,       // ‰E’†w‚P
-	RightMiddle2,       // ‰E’†w‚Q
-	RightMiddle3,       // ‰E’†w‚R
-	RightRing0,         // ‰E–òw‚O
-	RightRing1,         // ‰E–òw‚P
-	RightRing2,         // ‰E–òw‚Q
-	RightRing3,         // ‰E–òw‚R
-	RightLittle0,       // ‰E¬w‚O
-	RightLittle1,       // ‰E¬w‚P
-	RightLittle2,       // ‰E¬w‚Q
-	RightLittle3,       // ‰E¬w‚R
+	UpperBody,          // ä¸ŠåŠèº«
+	UpperBody2,         // ä¸ŠåŠèº«2
+	Neck,               // é¦–
+	Head,               // é ­
+	Eyes,               // ä¸¡ç›®
+	LeftShoulderP,      // å·¦è‚©P
+	LeftHandTwist,      // å·¦æ‰‹æ©
+	RightShoulderP,     // å³è‚©P
+	RightHandTwist,     // å³æ‰‹æ©
+	LeftThumb0,         // å·¦è¦ªæŒ‡ï¼
+	LeftThumb1,         // å·¦è¦ªæŒ‡ï¼‘
+	LeftThumb2,         // å·¦è¦ªæŒ‡ï¼’
+	LeftIndex0,         // å·¦äººæŒ‡ï¼
+	LeftIndex1,         // å·¦äººæŒ‡ï¼‘
+	LeftIndex2,         // å·¦äººæŒ‡ï¼’
+	LeftIndex3,         // å·¦äººæŒ‡ï¼“
+	LeftMiddle0,        // å·¦ä¸­æŒ‡ï¼
+	LeftMiddle1,        // å·¦ä¸­æŒ‡ï¼‘
+	LeftMiddle2,        // å·¦ä¸­æŒ‡ï¼’
+	LeftMiddle3,        // å·¦ä¸­æŒ‡ï¼“
+	LeftRing0,          // å·¦è–¬æŒ‡ï¼
+	LeftRing1,          // å·¦è–¬æŒ‡ï¼‘
+	LeftRing2,          // å·¦è–¬æŒ‡ï¼’
+	LeftRing3,          // å·¦è–¬æŒ‡ï¼“
+	LeftLittle0,        // å·¦å°æŒ‡ï¼
+	LeftLittle1,        // å·¦å°æŒ‡ï¼‘
+	LeftLittle2,        // å·¦å°æŒ‡ï¼’
+	LeftLittle3,        // å·¦å°æŒ‡ï¼“
+	RightThumb0,        // å³è¦ªæŒ‡ï¼
+	RightThumb1,        // å³è¦ªæŒ‡ï¼‘
+	RightThumb2,        // å³è¦ªæŒ‡ï¼’
+	RightIndex1,        // å³äººæŒ‡ï¼‘
+	RightIndex2,        // å³äººæŒ‡ï¼’
+	RightIndex3,        // å³äººæŒ‡ï¼“
+	RightMiddle0,       // å³ä¸­æŒ‡ï¼
+	RightMiddle1,       // å³ä¸­æŒ‡ï¼‘
+	RightMiddle2,       // å³ä¸­æŒ‡ï¼’
+	RightMiddle3,       // å³ä¸­æŒ‡ï¼“
+	RightRing0,         // å³è–¬æŒ‡ï¼
+	RightRing1,         // å³è–¬æŒ‡ï¼‘
+	RightRing2,         // å³è–¬æŒ‡ï¼’
+	RightRing3,         // å³è–¬æŒ‡ï¼“
+	RightLittle0,       // å³å°æŒ‡ï¼
+	RightLittle1,       // å³å°æŒ‡ï¼‘
+	RightLittle2,       // å³å°æŒ‡ï¼’
+	RightLittle3,       // å³å°æŒ‡ï¼“
 
 	Dummy,
 
 	Max,
 };
 static const char* CharaFrameName[static_cast<int>(CharaFrame::Max)] = {
-	"ƒZƒ“ƒ^[",
-	"‰E˜r",
-	"‰E‚Ğ‚¶",
-	"‰Eèñ",
-	"¶˜r",
-	"¶‚Ğ‚¶",
-	"¶èñ",
-	"‰E–Ú",
+	"ã‚»ãƒ³ã‚¿ãƒ¼",
 
-	"ã”¼g",
-	"ã”¼g2",
-	"ñ",
-	"“ª",
-	"—¼–Ú",
-	"¶Œ¨P",
-	"¶è€",
-	"‰EŒ¨P",
-	"‰Eè€",
-	"¶ew‚O",
-	"¶ew‚P",
-	"¶ew‚Q",
-	"¶lw‚O",
-	"¶lw‚P",
-	"¶lw‚Q",
-	"¶lw‚R",
-	"¶’†w‚O",
-	"¶’†w‚P",
-	"¶’†w‚Q",
-	"¶’†w‚R",
-	"¶–òw‚O",
-	"¶–òw‚P",
-	"¶–òw‚Q",
-	"¶–òw‚R",
-	"¶¬w‚O",
-	"¶¬w‚P",
-	"¶¬w‚Q",
-	"¶¬w‚R",
-	"‰Eew‚O",
-	"‰Eew‚P",
-	"‰Eew‚Q",
-	"‰Elw‚P",
-	"‰Elw‚Q",
-	"‰Elw‚R",
-	"‰E’†w‚O",
-	"‰E’†w‚P",
-	"‰E’†w‚Q",
-	"‰E’†w‚R",
-	"‰E–òw‚O",
-	"‰E–òw‚P",
-	"‰E–òw‚Q",
-	"‰E–òw‚R",
-	"‰E¬w‚O",
-	"‰E¬w‚P",
-	"‰E¬w‚Q",
-	"‰E¬w‚R",
+	"SlingPos",//todo
+	"SlingZVec",//todo
+	"SlingYVec",//todo
 
-	"˜rIKƒ_ƒ~[",
+	"å³è…•",
+	"å³ã²ã˜",
+	"å³æ‰‹é¦–",
+	"å·¦è…•",
+	"å·¦ã²ã˜",
+	"å·¦æ‰‹é¦–",
+
+	"å³ç›®",
+
+	"ä¸ŠåŠèº«",
+	"ä¸ŠåŠèº«2",
+	"é¦–",
+	"é ­",
+	"ä¸¡ç›®",
+	"å·¦è‚©P",
+	"å·¦æ‰‹æ©",
+	"å³è‚©P",
+	"å³æ‰‹æ©",
+	"å·¦è¦ªæŒ‡ï¼",
+	"å·¦è¦ªæŒ‡ï¼‘",
+	"å·¦è¦ªæŒ‡ï¼’",
+	"å·¦äººæŒ‡ï¼",
+	"å·¦äººæŒ‡ï¼‘",
+	"å·¦äººæŒ‡ï¼’",
+	"å·¦äººæŒ‡ï¼“",
+	"å·¦ä¸­æŒ‡ï¼",
+	"å·¦ä¸­æŒ‡ï¼‘",
+	"å·¦ä¸­æŒ‡ï¼’",
+	"å·¦ä¸­æŒ‡ï¼“",
+	"å·¦è–¬æŒ‡ï¼",
+	"å·¦è–¬æŒ‡ï¼‘",
+	"å·¦è–¬æŒ‡ï¼’",
+	"å·¦è–¬æŒ‡ï¼“",
+	"å·¦å°æŒ‡ï¼",
+	"å·¦å°æŒ‡ï¼‘",
+	"å·¦å°æŒ‡ï¼’",
+	"å·¦å°æŒ‡ï¼“",
+	"å³è¦ªæŒ‡ï¼",
+	"å³è¦ªæŒ‡ï¼‘",
+	"å³è¦ªæŒ‡ï¼’",
+	"å³äººæŒ‡ï¼‘",
+	"å³äººæŒ‡ï¼’",
+	"å³äººæŒ‡ï¼“",
+	"å³ä¸­æŒ‡ï¼",
+	"å³ä¸­æŒ‡ï¼‘",
+	"å³ä¸­æŒ‡ï¼’",
+	"å³ä¸­æŒ‡ï¼“",
+	"å³è–¬æŒ‡ï¼",
+	"å³è–¬æŒ‡ï¼‘",
+	"å³è–¬æŒ‡ï¼’",
+	"å³è–¬æŒ‡ï¼“",
+	"å³å°æŒ‡ï¼",
+	"å³å°æŒ‡ï¼‘",
+	"å³å°æŒ‡ï¼’",
+	"å³å°æŒ‡ï¼“",
+
+	"è…•IKãƒ€ãƒŸãƒ¼",
 };
 
 enum class GunFrame {
@@ -526,7 +997,7 @@ enum class GunFrame {
 	Max,
 };
 static const char* GunFrameName[static_cast<int>(GunFrame::Max)] = {
-	"ƒZƒ“ƒ^[",
+	"ã‚»ãƒ³ã‚¿ãƒ¼",
 	"lefthand",
 	"lefthand_zvec",
 	"lefthand_yvec",
@@ -546,142 +1017,246 @@ static const char* GunFrameName[static_cast<int>(GunFrame::Max)] = {
 	"magin",
 };
 
-class Chara {
+class Base {
 public:
-	Draw::MV1 modelRig;
-	Draw::MV1 modelv;
-	Draw::MV1 gun;
-	std::vector<Frames>							m_VFrames;
-	std::vector<Frames>							m_RFrames;
-
-	std::vector<Frames>							m_GFrames;
+	Draw::MV1 model;
+	std::vector<Frames>							m_Frames;
 public:
-	void Load() {
-		Draw::MV1::Load("data/model_rig.pmx", &modelRig);
-		Draw::MV1::SetAnime(&modelRig, modelRig);
-
-		Draw::MV1::Load("data/Main/model.mv1", &modelv);
-		Draw::MV1::SetAnime(&modelv, modelv);
-
-		Draw::MV1::Load("data/Mod870/model.pmd", &gun);
-		Draw::MV1::SetAnime(&gun, gun);
+	auto GetFrameLocalMatC(size_t frame) const noexcept { return model.GetFrameLocalMatrix(m_Frames[frame].FrameID); }
+	auto GetFrameWorldMatC(size_t frame) const noexcept { return model.GetFrameLocalWorldMatrix(m_Frames[frame].FrameID); }
+public:
+	void LoadC() {
+		Draw::MV1::Load("data/model_rig.pmx", &model);
+		Draw::MV1::SetAnime(&model, model);
 
 		{
-			m_VFrames.clear();
-			m_VFrames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
-			for (auto& f : m_VFrames) {
+			m_Frames.clear();
+			m_Frames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
+			for (auto& f : m_Frames) {
 				f.FrameID = InvalidID;
 			}
 			size_t count = 0;
-			for (int frameNum = 0, Max = modelv.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (modelv.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
-					//if (Util::UTF8toSjis(modelv.GetFrameName(frameNum)) == CharaFrameName[static_cast<int>(count)]) {
-						// ‚»‚ÌƒtƒŒ[ƒ€‚ğ“o˜^
-					m_VFrames[count].FrameID = frameNum;
-					//m_VFrames[count].LocalMat = Util::Matrix4x4::Mtrans(modelv.GetFrameLocalMatrix(m_VFrames[count].FrameID).pos());
-					m_VFrames[count].LocalMat = modelv.GetFrameLocalMatrix(m_VFrames[count].FrameID);
-					m_VFrames[count].WorldMat = modelv.GetFrameLocalWorldMatrix(m_VFrames[count].FrameID);
+			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
+				if (model.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
+					// ãã®ãƒ•ãƒ¬ãƒ¼ãƒ ã‚’ç™»éŒ²
+					m_Frames[count].FrameID = frameNum;
+					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
+					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
+					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
 				}
 				else if (frameNum < Max - 1) {
-					continue;// ”ò‚Î‚·
+					continue;// é£›ã°ã™
 				}
 				++count;
 				frameNum = 0;
-				if (count >= m_VFrames.size()) {
-					break;
-				}
-			}
-		}
-
-		{
-			m_RFrames.clear();
-			m_RFrames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
-			for (auto& f : m_RFrames) {
-				f.FrameID = InvalidID;
-			}
-			size_t count = 0;
-			for (int frameNum = 0, Max = modelRig.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (modelRig.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
-					//if (Util::UTF8toSjis(modelRig.GetFrameName(frameNum)) == CharaFrameName[static_cast<int>(count)]) {
-						// ‚»‚ÌƒtƒŒ[ƒ€‚ğ“o˜^
-					m_RFrames[count].FrameID = frameNum;
-					//m_RFrames[count].LocalMat = Util::Matrix4x4::Mtrans(modelRig.GetFrameLocalMatrix(m_RFrames[count].FrameID).pos());
-					m_RFrames[count].LocalMat = modelRig.GetFrameLocalMatrix(m_RFrames[count].FrameID);
-					m_RFrames[count].WorldMat = modelRig.GetFrameLocalWorldMatrix(m_RFrames[count].FrameID);
-				}
-				else if (frameNum < Max - 1) {
-					continue;// ”ò‚Î‚·
-				}
-				++count;
-				frameNum = 0;
-				if (count >= m_RFrames.size()) {
-					break;
-				}
-			}
-		}
-
-		{
-			m_GFrames.clear();
-			m_GFrames.resize(static_cast<size_t>(sizeof(GunFrameName) / sizeof(GunFrameName[0])));
-			for (auto& f : m_GFrames) {
-				f.FrameID = InvalidID;
-			}
-			size_t count = 0;
-			for (int frameNum = 0, Max = gun.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (gun.GetFrameName(frameNum) == GunFrameName[static_cast<int>(count)]) {
-						// ‚»‚ÌƒtƒŒ[ƒ€‚ğ“o˜^
-					m_GFrames[count].FrameID = frameNum;
-					//m_GFrames[count].LocalMat = Util::Matrix4x4::Mtrans(gun.GetFrameLocalMatrix(m_GFrames[count].FrameID).pos());
-					m_GFrames[count].LocalMat = gun.GetFrameLocalMatrix(m_GFrames[count].FrameID);
-					m_GFrames[count].WorldMat = gun.GetFrameLocalWorldMatrix(m_GFrames[count].FrameID);
-				}
-				else if (frameNum < Max - 1) {
-					continue;// ”ò‚Î‚·
-				}
-				++count;
-				frameNum = 0;
-				if (count >= m_GFrames.size()) {
+				if (count >= m_Frames.size()) {
 					break;
 				}
 			}
 		}
 	}
-	
+};
+
+class Gun : public Base {
+public:
+	void Load() {
+		Draw::MV1::Load("data/Mod870/model.pmd", &model);
+		Draw::MV1::SetAnime(&model, model);
+		{
+			m_Frames.clear();
+			m_Frames.resize(static_cast<size_t>(sizeof(GunFrameName) / sizeof(GunFrameName[0])));
+			for (auto& f : m_Frames) {
+				f.FrameID = InvalidID;
+			}
+			size_t count = 0;
+			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
+				if (model.GetFrameName(frameNum) == GunFrameName[static_cast<int>(count)]) {
+					// ãã®ãƒ•ãƒ¬ãƒ¼ãƒ ã‚’ç™»éŒ²
+					m_Frames[count].FrameID = frameNum;
+					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
+					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
+					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
+				}
+				else if (frameNum < Max - 1) {
+					continue;// é£›ã°ã™
+				}
+				++count;
+				frameNum = 0;
+				if (count >= m_Frames.size()) {
+					break;
+				}
+			}
+		}
+	}
+	auto GetFrameLocalMat(GunFrame frame) const noexcept { return GetFrameLocalMatC(static_cast<size_t>(frame)); }
+	auto GetFrameWorldMat(GunFrame frame) const noexcept { return GetFrameWorldMatC(static_cast<size_t>(frame)); }
+public:
+	//æ‰‹ã®ãƒªã‚°è¨­å®š
+	auto			GetBaseLeftHandMat(void) const noexcept {
+		Util::VECTOR3D HandPos = GetFrameWorldMat(GunFrame::LeftHandPos).pos();
+		Util::VECTOR3D Handyvec = GetFrameWorldMat(GunFrame::LeftHandYVec).pos() - HandPos;
+		Util::VECTOR3D Handzvec = GetFrameWorldMat(GunFrame::LeftHandZVec).pos() - HandPos;
+		return (
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))
+			) *
+			Util::Matrix4x4::Axis1(Handyvec.normalized(), Handzvec.normalized() * -1.f, HandPos);
+	}
+	auto			GetBaseRightHandMat(void) const noexcept {
+		Util::VECTOR3D HandPos = GetFrameWorldMat(GunFrame::RightHandPos).pos();
+		Util::VECTOR3D Handyvec = GetFrameWorldMat(GunFrame::RightHandYVec).pos() - HandPos;
+		Util::VECTOR3D Handzvec = GetFrameWorldMat(GunFrame::RightHandZVec).pos() - HandPos;
+
+
+		return (
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))
+			) *
+			Util::Matrix4x4::Axis1(Handyvec.normalized(), Handzvec.normalized() * -1.f, HandPos);
+	}
+};
+
+class ReferenceChara : public Base {
+public:
+	void Load() {
+		Draw::MV1::Load("data/model_rig.pmx", &model);
+		Draw::MV1::SetAnime(&model, model);
+
+		{
+			m_Frames.clear();
+			m_Frames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
+			for (auto& f : m_Frames) {
+				f.FrameID = InvalidID;
+			}
+			size_t count = 0;
+			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
+				if (model.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
+					// ãã®ãƒ•ãƒ¬ãƒ¼ãƒ ã‚’ç™»éŒ²
+					m_Frames[count].FrameID = frameNum;
+					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
+					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
+					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
+				}
+				else if (frameNum < Max - 1) {
+					continue;// é£›ã°ã™
+				}
+				++count;
+				frameNum = 0;
+				if (count >= m_Frames.size()) {
+					break;
+				}
+			}
+		}
+	}
+public:
+	auto GetFrameLocalMat(CharaFrame frame) const noexcept { return GetFrameLocalMatC(static_cast<size_t>(frame)); }
+	auto GetFrameWorldMat(CharaFrame frame) const noexcept { return GetFrameWorldMatC(static_cast<size_t>(frame)); }
+	auto GetGunLeftHandMat() const noexcept { return GetFrameWorldMat(CharaFrame::LeftWrist); }
+	auto GetGunRightHandMat() const noexcept { return GetFrameWorldMat(CharaFrame::RightWrist); }
+	//éŠƒã®åº§æ¨™è¨­å®š
+	auto			GetGunBaseMat() noexcept {
+		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))
+			* GetFrameWorldMat(CharaFrame::Dummy);
+	}
+	//Referenceãƒ¢ãƒ‡ãƒ«ã®æ›´æ–°
+	void ReferenceSetup(float Frame, Animation* pAnim) {
+		model.SetAnim(0).SetTime(Frame);
+		model.SetAnim(0).SetPer(1.f);
+		model.SetAnim(1).SetPer(pAnim->GetMorphP("å³æ‰‹ã‚°ãƒ¼")->GetNow(Frame).weight);		//ãƒ¢ãƒ¼ãƒ•ã‚’ããƒ¼ã«
+		model.SetAnim(2).SetPer(pAnim->GetMorphP("å·¦æ‰‹ã‚°ãƒ¼")->GetNow(Frame).weight);		//ãƒ¢ãƒ¼ãƒ•ã‚’ããƒ¼ã«
+		model.SetAnim(3).SetPer(pAnim->GetMorphP("å³æ‰‹ãƒ‘ãƒ¼")->GetNow(Frame).weight);		//ãƒ¢ãƒ¼ãƒ•ã‚’ããƒ¼ã«
+		model.FlipAnimAll();
+		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, -1.f, -2.0f)));		//ä½ç½®èª¿æ•´
+	}
+};
+
+class Chara : public Base {
+public:
+	Animation anim;
+public:
+	void Load() {
+		Draw::MV1::Load("data/Main/model.mv1", &model);
+		Draw::MV1::SetAnime(&model, model);
+
+		{
+			m_Frames.clear();
+			m_Frames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
+			for (auto& f : m_Frames) {
+				f.FrameID = InvalidID;
+			}
+			size_t count = 0;
+			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
+				if (model.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
+					// ãã®ãƒ•ãƒ¬ãƒ¼ãƒ ã‚’ç™»éŒ²
+					m_Frames[count].FrameID = frameNum;
+					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
+					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
+					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
+				}
+				else if (frameNum < Max - 1) {
+					continue;// é£›ã°ã™
+				}
+				++count;
+				frameNum = 0;
+				if (count >= m_Frames.size()) {
+					break;
+				}
+			}
+		}
+	}
+public:
+	void MakeFinger(ReferenceChara* pReferenceChara);
+	void MakeAnim(ReferenceChara* pReferenceChara);
+public:
+	auto GetFrameLocalMat(CharaFrame frame) const noexcept { return GetFrameLocalMatC(static_cast<size_t>(frame)); }
+	auto GetFrameWorldMat(CharaFrame frame) const noexcept { return GetFrameWorldMatC(static_cast<size_t>(frame)); }
+
 	void SetRightArmMat(const Util::Matrix4x4& Mat) {
-		Draw::IK_RightArm(&modelv,
-			m_VFrames[static_cast<size_t>(CharaFrame::RightArm)].FrameID,
-			m_VFrames[static_cast<size_t>(CharaFrame::RightArm)].LocalMat,
-			m_VFrames[static_cast<size_t>(CharaFrame::RightArm2)].FrameID,
-			m_VFrames[static_cast<size_t>(CharaFrame::RightArm2)].LocalMat,
-			m_VFrames[static_cast<size_t>(CharaFrame::RightWrist)].FrameID,
-			m_VFrames[static_cast<size_t>(CharaFrame::RightWrist)].LocalMat,
+		Draw::IK_RightArm(&model,
+			m_Frames[static_cast<size_t>(CharaFrame::RightArm)].FrameID,
+			m_Frames[static_cast<size_t>(CharaFrame::RightArm)].LocalMat,
+			m_Frames[static_cast<size_t>(CharaFrame::RightArm2)].FrameID,
+			m_Frames[static_cast<size_t>(CharaFrame::RightArm2)].LocalMat,
+			m_Frames[static_cast<size_t>(CharaFrame::RightWrist)].FrameID,
+			m_Frames[static_cast<size_t>(CharaFrame::RightWrist)].LocalMat,
 			Mat
 		);
 	}
 	void SetLeftArmMat(const Util::Matrix4x4& Mat) {
-		Draw::IK_LeftArm(&modelv,
-			m_VFrames[static_cast<size_t>(CharaFrame::LeftArm)].FrameID,
-			m_VFrames[static_cast<size_t>(CharaFrame::LeftArm)].LocalMat,
-			m_VFrames[static_cast<size_t>(CharaFrame::LeftArm2)].FrameID,
-			m_VFrames[static_cast<size_t>(CharaFrame::LeftArm2)].LocalMat,
-			m_VFrames[static_cast<size_t>(CharaFrame::LeftWrist)].FrameID,
-			m_VFrames[static_cast<size_t>(CharaFrame::LeftWrist)].LocalMat,
+		Draw::IK_LeftArm(&model,
+			m_Frames[static_cast<size_t>(CharaFrame::LeftArm)].FrameID,
+			m_Frames[static_cast<size_t>(CharaFrame::LeftArm)].LocalMat,
+			m_Frames[static_cast<size_t>(CharaFrame::LeftArm2)].FrameID,
+			m_Frames[static_cast<size_t>(CharaFrame::LeftArm2)].LocalMat,
+			m_Frames[static_cast<size_t>(CharaFrame::LeftWrist)].FrameID,
+			m_Frames[static_cast<size_t>(CharaFrame::LeftWrist)].LocalMat,
 			Mat
 		);
 	}
-
-
-	auto			GetBaseLeftHandMat(void) const noexcept {
-		Util::VECTOR3D HandPos = gun.GetFrameLocalWorldMatrix(m_GFrames[static_cast<size_t>(GunFrame::LeftHandPos)].FrameID).pos();
-		Util::VECTOR3D Handyvec = gun.GetFrameLocalWorldMatrix(m_GFrames[static_cast<size_t>(GunFrame::LeftHandYVec)].FrameID).pos() - HandPos;
-		Util::VECTOR3D Handzvec = gun.GetFrameLocalWorldMatrix(m_GFrames[static_cast<size_t>(GunFrame::LeftHandZVec)].FrameID).pos() - HandPos;
-		return Util::Matrix4x4::Axis1(Handyvec.normalized(), Handzvec.normalized() * -1.f, HandPos);
+	//éŠƒã®åº§æ¨™è¨­å®š
+	auto			GetSlingMat(void) const noexcept {
+		Util::VECTOR3D Pos = GetFrameWorldMat(CharaFrame::SlingPos).pos();
+		Util::VECTOR3D yvec = GetFrameWorldMat(CharaFrame::SlingYVec).pos() - Pos;
+		Util::VECTOR3D zvec = GetFrameWorldMat(CharaFrame::SlingZVec).pos() - Pos;
+		return Util::Matrix4x4::Axis1(yvec.normalized(), zvec.normalized() * -1.f, Pos);
 	}
-	auto			GetBaseRightHandMat(void) const noexcept {
-		Util::VECTOR3D HandPos = gun.GetFrameLocalWorldMatrix(m_GFrames[static_cast<size_t>(GunFrame::RightHandPos)].FrameID).pos();
-		Util::VECTOR3D Handyvec = gun.GetFrameLocalWorldMatrix(m_GFrames[static_cast<size_t>(GunFrame::RightHandYVec)].FrameID).pos() - HandPos;
-		Util::VECTOR3D Handzvec = gun.GetFrameLocalWorldMatrix(m_GFrames[static_cast<size_t>(GunFrame::RightHandZVec)].FrameID).pos() - HandPos;
-		return Util::Matrix4x4::Axis1(Handyvec.normalized(), Handzvec.normalized() * -1.f, HandPos);
-	}
+};
 
+struct FingerAnimInfo {
+	CharaFrame startFrame;
+	CharaFrame endFrame;
+	int animIndex;
+	VECTOR bendAxis; // ãã®æŒ‡ãŒã€Œæ›²ãŒã‚‹ã€ã¨ãã®ãƒ­ãƒ¼ã‚«ãƒ«å›è»¢è»¸// â€»bendAxis ã¯MMDæ¨™æº–ãƒœãƒ¼ãƒ³ï¼ˆå·¦æ‰‹ç³»ï¼‰ã‚’æƒ³å®šã—ãŸåˆæœŸå€¤ã§ã™ã€‚
+};
+const FingerAnimInfo fingerList[] = {
+	{ CharaFrame::RightThumb1,  CharaFrame::RightThumb2,  14,     VNorm(VGet(0.f, 0.5f, 1.f)) }, // å³è¦ªæŒ‡
+	{ CharaFrame::RightIndex1,  CharaFrame::RightIndex3,  15,     VGet(0.f,  0.f,  1.f) },        // å³äººæŒ‡
+	{ CharaFrame::RightMiddle1, CharaFrame::RightMiddle3, 16,     VGet(0.f,  0.f,  1.f) },        // å³ä¸­æŒ‡
+	{ CharaFrame::RightRing1,   CharaFrame::RightRing3,   17,     VGet(0.f,  0.f,  1.f) },        // å³è–¬æŒ‡
+	{ CharaFrame::RightLittle1, CharaFrame::RightLittle3, 18,     VGet(0.f,  0.f,  1.f) },        // å³å°æŒ‡
+	{ CharaFrame::LeftThumb1,   CharaFrame::LeftThumb2,   14 + 5, VNorm(VGet(0.f,  -0.5f,  -1.f)) }, // å·¦è¦ªæŒ‡
+	{ CharaFrame::LeftIndex1,   CharaFrame::LeftIndex3,   20,     VGet(0.f,  0.f,   -1.f) },        // å·¦äººæŒ‡
+	{ CharaFrame::LeftMiddle1,  CharaFrame::LeftMiddle3,  21,     VGet(0.f,  0.f,   -1.f) },        // å·¦ä¸­æŒ‡
+	{ CharaFrame::LeftRing1,    CharaFrame::LeftRing3,    22,     VGet(0.f,  0.f,   -1.f) },        // å·¦è–¬æŒ‡
+	{ CharaFrame::LeftLittle1,  CharaFrame::LeftLittle3,  23,     VGet(0.f,  0.f,   -1.f) },        // å·¦å°æŒ‡
 };
