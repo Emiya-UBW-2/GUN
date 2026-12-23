@@ -308,7 +308,7 @@ struct MotionAnim {
 			if (pEndFrame) {
 				float FramePer = 0.f;
 				if (pEndFrame->frameNo - pStartFrame->frameNo != 0) {
-					FramePer = (AnimTime - static_cast<float>(pStartFrame->frameNo)) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
+					FramePer = static_cast<float>(Ret.frameNo - pStartFrame->frameNo) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
 					FramePer = std::clamp(FramePer, 0.f, 1.f);
 				}
 				auto X = Util::Lerp(pStartFrame->LocalMatrix.pos().x, pEndFrame->LocalMatrix.pos().x, pStartFrame->Interpolation.x.EvaluateBezier(FramePer));
@@ -351,7 +351,7 @@ struct MorphAnim {
 			if (pEndFrame) {
 				float FramePer = 0.f;
 				if ((pEndFrame->frameNo - pStartFrame->frameNo) != 0) {
-					FramePer = (AnimTime - static_cast<float>(pStartFrame->frameNo)) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
+					FramePer = static_cast<float>(Ret.frameNo - pStartFrame->frameNo) / static_cast<float>(pEndFrame->frameNo - pStartFrame->frameNo);
 					FramePer = std::clamp(FramePer, 0.f, 1.f);
 				}
 				Ret.weight = Util::Lerp(pStartFrame->weight, pEndFrame->weight, FramePer);
@@ -865,6 +865,9 @@ enum class CharaFrame {
 	LeftArm2,
 	LeftWrist,          // 左手首
 
+	LeftP,//左手外部親
+	RightP,//右手外部親
+
 	RightEye,
 
 	UpperBody,          // 上半身
@@ -931,6 +934,9 @@ static const char* CharaFrameName[static_cast<int>(CharaFrame::Max)] = {
 	"左腕",
 	"左ひじ",
 	"左手首",
+
+	"左手外部親",
+	"右手外部親",
 
 	"右目",
 
@@ -1042,7 +1048,7 @@ public:
 		Draw::MV1::Load(Path, &model);
 		Draw::MV1::SetAnime(&model, model);
 
-		{
+		if (GetFrameStr(0)) {
 			m_Frames.clear();
 			m_Frames.resize(static_cast<size_t>(GetFrameNum()));
 			for (auto& f : m_Frames) {
@@ -1067,6 +1073,12 @@ public:
 			}
 		}
 	}
+};
+class Ammo : public Base {
+private:
+	int				GetFrameNum(void) noexcept override { return 0; }
+	const char* GetFrameStr(int id) noexcept override { return nullptr; }
+public:
 };
 
 class Gun : public Base {
@@ -1114,8 +1126,8 @@ public:
 	auto GetGunRightHandMat() const noexcept { return GetFrameWorldMat(CharaFrame::RightWrist); }
 	//銃の座標設定
 	auto			GetGunBaseMat() noexcept {
-		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))
-			* GetFrameWorldMat(CharaFrame::Dummy);
+		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90)) *
+			GetFrameWorldMat(CharaFrame::Dummy);
 	}
 	//Referenceモデルの更新
 	void ReferenceSetup(float Frame, Animation* pAnim) {

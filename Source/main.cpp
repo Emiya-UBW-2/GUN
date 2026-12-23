@@ -17,11 +17,19 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	ReferenceChara referenceChara;
 	Chara chara;
 	Gun gun;
+	std::array<Ammo,4> ammo;
+	Ammo emptyAmmo;
 
 	referenceChara.Load("data/Rig/model_rig.pmx");
-	chara.Load("data/Main/model.mv1");
+	chara.Load("data/Main/model.pmx");
 	gun.Load("data/Mod870/model.pmx");
+	ammo.at(0).Load("data/Ammo/model.pmx");
+	ammo.at(1).Load("data/Ammo/model.pmx");
+	ammo.at(2).Load("data/Ammo/model.pmx");
+	ammo.at(3).Load("data/Ammo/model.pmx");
+	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
 
+	//chara.anim.Load("data/M500/model000.vmd");
 	//chara.anim.Load("data/Rig/model_rig000.vmd");
 	//chara.anim.Perse();
 
@@ -99,8 +107,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			}
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
 			manager.SetScreen(Util::VECTOR3D::vget(0, 10, 0) + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -20), CamMat), Util::VECTOR3D::vget(0, 10, 0));
-			/*
-			CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(-60)) * chara.GetFrameWorldMat(CharaFrame::RightEye);
+			//*
+			CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(-40)) * chara.GetFrameWorldMat(CharaFrame::RightEye);
 			manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
 			DxLib::SetupCamera_Perspective(Util::deg2rad(90));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
 			//*/
@@ -151,6 +159,89 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					chara.GetSlingMat(),
 					0.f//todo//chara.anim.GetArmAnimP("Sling")->GetNow(Frame).weight
 				));
+				//
+				Util::Matrix4x4 Nest1{};
+				Util::Matrix4x4 Nest2{};
+				Util::Matrix4x4 Nest3{};
+				{
+					Nest1 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::RightP),
+						gun.GetFrameWorldMat(GunFrame::Center),
+						chara.anim.GetArmAnimP("Ammo0_0")->GetNow(Frame).weight
+					);
+					Nest2 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::UpperBody),
+						Nest1,
+						chara.anim.GetArmAnimP("Ammo0_1")->GetNow(Frame).weight
+					);
+					Nest3 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::LeftP),
+						Nest2,
+						chara.anim.GetArmAnimP("Ammo0_2")->GetNow(Frame).weight
+					);
+					ammo.at(0).model.SetAnim(0).SetTime(Frame);
+					ammo.at(0).model.SetAnim(0).SetPer(1.f);
+					ammo.at(0).model.FlipAnimAll();
+					ammo.at(0).model.SetMatrix(Nest3);
+				}
+				{
+					Nest1 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::LeftP),
+						gun.GetFrameWorldMat(GunFrame::Center),
+						chara.anim.GetArmAnimP("Ammo1_0")->GetNow(Frame).weight
+					);
+					Nest2 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::UpperBody),
+						Nest1,
+						chara.anim.GetArmAnimP("Ammo1_1")->GetNow(Frame).weight
+					);
+
+					ammo.at(1).model.SetAnim(1).SetTime(Frame);
+					ammo.at(1).model.SetAnim(1).SetPer(1.f);
+					ammo.at(1).model.FlipAnimAll();
+					ammo.at(1).model.SetMatrix(Nest2);
+				}
+				{
+					Nest1 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::LeftP),
+						gun.GetFrameWorldMat(GunFrame::Center),
+						chara.anim.GetArmAnimP("Ammo2_0")->GetNow(Frame).weight
+					);
+					Nest2 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::UpperBody),
+						Nest1,
+						chara.anim.GetArmAnimP("Ammo2_1")->GetNow(Frame).weight
+					);
+
+					ammo.at(2).model.SetAnim(2).SetTime(Frame);
+					ammo.at(2).model.SetAnim(2).SetPer(1.f);
+					ammo.at(2).model.FlipAnimAll();
+					ammo.at(2).model.SetMatrix(Nest2);
+				}
+				{
+					Nest1 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::LeftP),
+						gun.GetFrameWorldMat(GunFrame::Center),
+						chara.anim.GetArmAnimP("Ammo3_0")->GetNow(Frame).weight
+					);
+					Nest2 = Util::Lerp(
+						referenceChara.GetFrameWorldMat(CharaFrame::UpperBody),
+						Nest1,
+						chara.anim.GetArmAnimP("Ammo3_1")->GetNow(Frame).weight
+					);
+
+					ammo.at(3).model.SetAnim(3).SetTime(Frame);
+					ammo.at(3).model.SetAnim(3).SetPer(1.f);
+					ammo.at(3).model.FlipAnimAll();
+					ammo.at(3).model.SetMatrix(Nest2);
+				}
+
+				emptyAmmo.model.SetAnim(0).SetTime(Frame);
+				emptyAmmo.model.SetAnim(0).SetPer(1.f);
+				emptyAmmo.model.FlipAnimAll();
+				emptyAmmo.model.SetMatrix(
+					gun.GetFrameWorldMat(GunFrame::Center)
+				);
 				//持ち主
 				chara.model.SetAnim(13).SetPer(1.f);
 				chara.model.FlipAnimAll();
@@ -182,7 +273,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			}
 			chara.model.FlipAnimAll();
 			//
+			//gun.model.SetOpacityRate(0.25f);
+			//
 			chara.model.DrawModel();
+			for (int loop = 0; loop < 4; ++loop) {
+				ammo.at(loop).model.DrawModel();
+			}
+			emptyAmmo.model.DrawModel();
 			gun.model.DrawModel();
 			//UI
 			int counter = 0;
