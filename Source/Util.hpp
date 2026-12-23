@@ -439,7 +439,7 @@ public:
 		DxLib::SetOutApplicationLogValidFlag(FALSE);
 		//DxLib::SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
 		DxLib::ChangeWindowMode(TRUE);
-		DxLib::SetGraphMode(1280, 960, 32);
+		DxLib::SetGraphMode(1280, 720, 32);
 		DxLib::SetUseDirectInputFlag(TRUE);
 		DxLib::SetDirectInputMouseMode(TRUE);
 		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);

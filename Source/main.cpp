@@ -252,9 +252,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			}
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
 			manager.SetScreen(Util::VECTOR3D::vget(0, 10, 0) + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -20), CamMat), Util::VECTOR3D::vget(0, 10, 0));
-			/*
-			CamMat = chara.modelv.GetFrameLocalWorldMatrix(chara.m_VFrames[static_cast<size_t>(CharaFrame::RightEye)].FrameID);
+			//*
+			CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(),Util::deg2rad(-60)) * chara.modelv.GetFrameLocalWorldMatrix(chara.m_VFrames[static_cast<size_t>(CharaFrame::RightEye)].FrameID);
 			manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
+			DxLib::SetupCamera_Perspective(Util::deg2rad(90));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
 			//*/
 
 			bool SpacePress = (DxLib::CheckHitKey(KEY_INPUT_SPACE) != 0);
