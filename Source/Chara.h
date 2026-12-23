@@ -621,10 +621,25 @@ public:
 				auto pos = mpa.LocalMatrix.pos();
 
 				// フォーマット: 名前:フレーム番号:posX,posY,posZ:rotX,rotY,rotZ,rotW
-				out << std::string(mp.Name).substr(0, 14) << ":"
-					<< mpa.frameNo << ":"
-					<< pos.x << "," << pos.y << "," << pos.z << ":"
-					<< q.x << "," << q.y << "," << q.z << "," << q.w << "\n";
+				std::string Mes;
+				Mes += std::string(mp.Name).substr(0, 14);
+				Mes += ":";
+				Mes += std::to_string(mpa.frameNo);
+				Mes += ":";
+				Mes += std::format("{:.5f}", pos.x);
+				Mes += ":";
+				Mes += std::format("{:.5f}", pos.y);
+				Mes += ":";
+				Mes += std::format("{:.5f}", pos.z);
+				Mes += ":";
+				Mes += std::format("{:.5f}", q.x);
+				Mes += ":";
+				Mes += std::format("{:.5f}", q.y);
+				Mes += ":";
+				Mes += std::format("{:.5f}", q.z);
+				Mes += ":";
+				Mes += std::format("{:.5f}", q.w);
+				out << Mes << "\n";
 			}
 			out << "\n";
 		}
@@ -1022,26 +1037,28 @@ public:
 	Draw::MV1 model;
 	std::vector<Frames>							m_Frames;
 public:
+	virtual int	GetFrameNum(void) noexcept = 0;// { return 0; }
+	virtual const char* GetFrameStr(int) noexcept = 0;// { return nullptr; }
+public:
 	auto GetFrameLocalMatC(size_t frame) const noexcept { return model.GetFrameLocalMatrix(m_Frames[frame].FrameID); }
 	auto GetFrameWorldMatC(size_t frame) const noexcept { return model.GetFrameLocalWorldMatrix(m_Frames[frame].FrameID); }
 public:
-	void LoadC() {
-		Draw::MV1::Load("data/model_rig.pmx", &model);
+	void Load(const char* Path) {
+		Draw::MV1::Load(Path, &model);
 		Draw::MV1::SetAnime(&model, model);
 
 		{
 			m_Frames.clear();
-			m_Frames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
+			m_Frames.resize(static_cast<size_t>(GetFrameNum()));
 			for (auto& f : m_Frames) {
 				f.FrameID = InvalidID;
 			}
 			size_t count = 0;
 			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (model.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
+				if (model.GetFrameName(frameNum) == GetFrameStr(static_cast<int>(count))) {
 					// そのフレームを登録
 					m_Frames[count].FrameID = frameNum;
-					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
-					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
+					m_Frames[count].LocalMat = GetFrameLocalMatC(count);
 					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
 				}
 				else if (frameNum < Max - 1) {
@@ -1058,36 +1075,10 @@ public:
 };
 
 class Gun : public Base {
+private:
+	int				GetFrameNum(void) noexcept override { return static_cast<int>(GunFrame::Max); }
+	const char* GetFrameStr(int id) noexcept override { return GunFrameName[id]; }
 public:
-	void Load() {
-		Draw::MV1::Load("data/Mod870/model.pmd", &model);
-		Draw::MV1::SetAnime(&model, model);
-		{
-			m_Frames.clear();
-			m_Frames.resize(static_cast<size_t>(sizeof(GunFrameName) / sizeof(GunFrameName[0])));
-			for (auto& f : m_Frames) {
-				f.FrameID = InvalidID;
-			}
-			size_t count = 0;
-			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (model.GetFrameName(frameNum) == GunFrameName[static_cast<int>(count)]) {
-					// そのフレームを登録
-					m_Frames[count].FrameID = frameNum;
-					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
-					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
-					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
-				}
-				else if (frameNum < Max - 1) {
-					continue;// 飛ばす
-				}
-				++count;
-				frameNum = 0;
-				if (count >= m_Frames.size()) {
-					break;
-				}
-			}
-		}
-	}
 	auto GetFrameLocalMat(GunFrame frame) const noexcept { return GetFrameLocalMatC(static_cast<size_t>(frame)); }
 	auto GetFrameWorldMat(GunFrame frame) const noexcept { return GetFrameWorldMatC(static_cast<size_t>(frame)); }
 public:
@@ -1118,36 +1109,9 @@ public:
 
 class ReferenceChara : public Base {
 public:
-	void Load() {
-		Draw::MV1::Load("data/model_rig.pmx", &model);
-		Draw::MV1::SetAnime(&model, model);
-
-		{
-			m_Frames.clear();
-			m_Frames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
-			for (auto& f : m_Frames) {
-				f.FrameID = InvalidID;
-			}
-			size_t count = 0;
-			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (model.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
-					// そのフレームを登録
-					m_Frames[count].FrameID = frameNum;
-					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
-					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
-					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
-				}
-				else if (frameNum < Max - 1) {
-					continue;// 飛ばす
-				}
-				++count;
-				frameNum = 0;
-				if (count >= m_Frames.size()) {
-					break;
-				}
-			}
-		}
-	}
+	int				GetFrameNum(void) noexcept override { return static_cast<int>(CharaFrame::Max); }
+	const char* GetFrameStr(int id) noexcept override { return CharaFrameName[id]; }
+public:
 public:
 	auto GetFrameLocalMat(CharaFrame frame) const noexcept { return GetFrameLocalMatC(static_cast<size_t>(frame)); }
 	auto GetFrameWorldMat(CharaFrame frame) const noexcept { return GetFrameWorldMatC(static_cast<size_t>(frame)); }
@@ -1174,36 +1138,8 @@ class Chara : public Base {
 public:
 	Animation anim;
 public:
-	void Load() {
-		Draw::MV1::Load("data/Main/model.mv1", &model);
-		Draw::MV1::SetAnime(&model, model);
-
-		{
-			m_Frames.clear();
-			m_Frames.resize(static_cast<size_t>(sizeof(CharaFrameName) / sizeof(CharaFrameName[0])));
-			for (auto& f : m_Frames) {
-				f.FrameID = InvalidID;
-			}
-			size_t count = 0;
-			for (int frameNum = 0, Max = model.GetFrameNum(); frameNum < Max; ++frameNum) {
-				if (model.GetFrameName(frameNum) == CharaFrameName[static_cast<int>(count)]) {
-					// そのフレームを登録
-					m_Frames[count].FrameID = frameNum;
-					//m_Frames[count].LocalMat = Util::Matrix4x4::Mtrans(model.GetFrameLocalMatrix(m_Frames[count].FrameID).pos());
-					m_Frames[count].LocalMat = model.GetFrameLocalMatrix(m_Frames[count].FrameID);
-					m_Frames[count].WorldMat = GetFrameWorldMatC(count);
-				}
-				else if (frameNum < Max - 1) {
-					continue;// 飛ばす
-				}
-				++count;
-				frameNum = 0;
-				if (count >= m_Frames.size()) {
-					break;
-				}
-			}
-		}
-	}
+	int				GetFrameNum(void) noexcept override { return static_cast<int>(CharaFrame::Max); }
+	const char* GetFrameStr(int id) noexcept override { return CharaFrameName[id]; }
 public:
 	void MakeFinger(ReferenceChara* pReferenceChara);
 	void MakeAnim(ReferenceChara* pReferenceChara);

@@ -18,11 +18,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Chara chara;
 	Gun gun;
 
-	referenceChara.Load();
-	chara.Load();
-	gun.Load();
+	referenceChara.Load("data/Rig/model_rig.pmx");
+	chara.Load("data/Main/model.mv1");
+	gun.Load("data/Mod870/model.pmx");
 
-	//chara.anim.Load("data/model_rig000.vmd");
+	//chara.anim.Load("data/Rig/model_rig000.vmd");
 	//chara.anim.Perse();
 
 	Animation::LoadMorph("data/morph.dat", &chara.anim.morphP);
