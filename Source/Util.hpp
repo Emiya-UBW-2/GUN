@@ -439,7 +439,7 @@ public:
 		DxLib::SetOutApplicationLogValidFlag(FALSE);
 		//DxLib::SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
 		DxLib::ChangeWindowMode(TRUE);
-		DxLib::SetGraphMode(1280, 720, 32);
+		DxLib::SetGraphMode(1920, 1080, 32);
 		DxLib::SetUseDirectInputFlag(TRUE);
 		DxLib::SetDirectInputMouseMode(TRUE);
 		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);
@@ -458,10 +458,10 @@ public:
 		ScreenWidth = GetSystemMetrics(SM_CXSCREEN);
 		ScreenHeight = GetSystemMetrics(SM_CYSCREEN);
 
-		DxLib::SetWindowPosition((ScreenWidth - 1280) / 2, (ScreenHeight - 960) / 2);
-		DxLib::SetWindowSize(1280, 960);
+		DxLib::SetWindowPosition((ScreenWidth - 1920) / 2, (ScreenHeight - 1080) / 2);
+		DxLib::SetWindowSize(1920, 1080);
 
-		BufferScreen = MakeScreen(1280, 960, FALSE);
+		BufferScreen = MakeScreen(1920, 1080, FALSE);
 	}
 	~Manager() {
 		DxLib::DxLib_End();
@@ -496,7 +496,7 @@ public:
 		{
 			DxLib::DrawExtendGraph(
 				0, 0,
-				1280 * Util::BaseDPI / Util::GetDPI(), 960 * Util::BaseDPI / Util::GetDPI(),
+				1920 * Util::BaseDPI / Util::GetDPI(), 1080 * Util::BaseDPI / Util::GetDPI(),
 				BufferScreen, FALSE);
 		}
 		DxLib::ScreenFlip();

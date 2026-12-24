@@ -1137,7 +1137,7 @@ public:
 		model.SetAnim(2).SetPer(pAnim->GetMorphP("左手グー")->GetNow(Frame).weight);		//モーフをぐーに
 		model.SetAnim(3).SetPer(pAnim->GetMorphP("右手パー")->GetNow(Frame).weight);		//モーフをぐーに
 		model.FlipAnimAll();
-		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, 2.f, -2.0f)));		//位置調整
+		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, 2.f, -3.0f)));		//位置調整
 	}
 };
 

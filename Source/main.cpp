@@ -37,11 +37,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Animation::LoadMorph("data/anim.dat", &chara.anim.armAnimP);
 	Animation::LoadMotion("data/motion.dat", &chara.anim.motionP);
 	//指からモーフ値を取る
-	//chara.MakeFinger(&referenceChara);
+	chara.MakeFinger(&referenceChara);
 	//アニメーションを保存する
-	//chara.MakeAnim(&referenceChara);
+	chara.MakeAnim(&referenceChara);
 	//アニメーションを保存する
-	//chara.MakeArmAnim(&referenceChara);
+	chara.MakeArmAnim(&referenceChara);
 	//最適化
 	Animation::OptimizeMorph(&chara.anim.morphP);
 	Animation::OptimizeMorph(&chara.anim.armAnimP);
@@ -107,8 +107,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			}
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
 			manager.SetScreen(Util::VECTOR3D::vget(0, 15, 0) + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), CamMat), Util::VECTOR3D::vget(0, 15, 0));
-			//*
-			CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(-40)) * chara.GetFrameWorldMat(CharaFrame::RightEye);
+			/*
+			CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetFrameWorldMat(CharaFrame::RightEye);
 			manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
 			DxLib::SetupCamera_Perspective(Util::deg2rad(90));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
 			//*/
