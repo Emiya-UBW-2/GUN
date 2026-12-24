@@ -216,7 +216,7 @@ namespace {
 
 		bool Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
 			MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory) {
-			m_isHovered = (mouseX >= m_x && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
+			m_isHovered = IsHovered(mouseX, mouseY);
 
 			if (isRightPress && m_isHovered) {
 				selectedTrackName = (selectedTrackName == m_trackName) ? "" : m_trackName;
@@ -277,7 +277,7 @@ namespace {
 			return m_isDragging;
 		}
 
-		// スライダー描画
+		// スライダー描画（原色・高彩度カラー版）
 		void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const {
 			float currentVal = 0.0f;
 			bool hasKey = false;
@@ -293,10 +293,10 @@ namespace {
 				}
 			}
 
-			// 背景枠
-			DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, GetColor(35, 35, 40), TRUE);
+			// 背景枠（濃い黒）
+			DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, GetColor(15, 15, 20), TRUE);
 
-			// 双方向ゲージ（0.0 基準）
+			// 双方向ゲージ（原色シアン / 原色マゼンタ / ドラッグ中は原色オレンジ）
 			float clampedVal = std::clamp(currentVal, m_minVal, m_maxVal);
 			if (m_minVal < 0.0f && m_maxVal > 0.0f) {
 				float zeroRatio = (0.0f - m_minVal) / (m_maxVal - m_minVal);
@@ -304,38 +304,37 @@ namespace {
 				int zeroX = m_x + static_cast<int>(m_w * zeroRatio);
 				int valX = m_x + static_cast<int>(m_w * valRatio);
 
-				unsigned int barColor = m_isDragging ? GetColor(255, 180, 50)
-					: (clampedVal >= 0.0f ? GetColor(70, 160, 230) : GetColor(210, 90, 130));
+				unsigned int barColor = m_isDragging ? GetColor(255, 140, 0)
+					: (clampedVal >= 0.0f ? GetColor(0, 180, 255) : GetColor(255, 0, 140));
 				DxLib::DrawBox(std::min(zeroX, valX), m_y, std::max(zeroX, valX), m_y + m_h, barColor, TRUE);
-				DxLib::DrawLine(zeroX, m_y, zeroX, m_y + m_h, GetColor(180, 180, 180));
+				DxLib::DrawLine(zeroX, m_y, zeroX, m_y + m_h, GetColor(255, 255, 255));
 			}
 			else {
 				float ratio = (clampedVal - m_minVal) / (m_maxVal - m_minVal);
 				int fillW = static_cast<int>(m_w * ratio);
-				unsigned int barColor = m_isDragging ? GetColor(255, 180, 50) : GetColor(70, 160, 230);
+				unsigned int barColor = m_isDragging ? GetColor(255, 140, 0) : GetColor(0, 220, 80);
 				DxLib::DrawBox(m_x, m_y, m_x + fillW, m_y + m_h, barColor, TRUE);
 			}
 
-			// 外枠線（右クリック選択中はシアン太枠、キー有りは黄色、通常はグレー）
+			// 外枠線（選択中: 原色ライムグリーン太枠 / キー有り: 原色イエロー / 通常: 白）
 			if (isSelected) {
-				DxLib::DrawBox(m_x - 1, m_y - 1, m_x + m_w + 1, m_y + m_h + 1, GetColor(0, 235, 255), FALSE);
-				DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, GetColor(0, 235, 255), FALSE);
+				DxLib::DrawBox(m_x - 1, m_y - 1, m_x + m_w + 1, m_y + m_h + 1, GetColor(0, 255, 0), FALSE);
+				DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, GetColor(0, 255, 0), FALSE);
 			}
 			else {
-				unsigned int borderColor = hasKey ? GetColor(255, 220, 60) : GetColor(150, 150, 150);
+				unsigned int borderColor = hasKey ? GetColor(255, 255, 0) : GetColor(200, 200, 200);
 				DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, borderColor, FALSE);
 			}
 
-			// 現在フレームにキーがある場合：右端にマーカー描画（ホバーや選択中で削除可能な時は赤＋DrawLineでバツ）
+			// 現在フレームにキーがある場合：右端にマーカー描画（削除可能時は原色レッド＋白バツ）
 			if (hasKey) {
 				bool canDelete = (m_isHovered || isSelected);
 				int cx = m_x + m_w - 8;
 				int cy = m_y + m_h / 2;
-				unsigned int markerColor = canDelete ? GetColor(235, 55, 55) : GetColor(255, 220, 60);
+				unsigned int markerColor = canDelete ? GetColor(255, 0, 0) : GetColor(255, 255, 0);
 
 				DxLib::DrawBox(cx - 5, cy - 5, cx + 6, cy + 6, markerColor, TRUE);
 				if (canDelete) {
-					// DrawLine でバツ（×）を描画
 					DxLib::DrawLine(cx - 3, cy - 3, cx + 4, cy + 4, GetColor(255, 255, 255));
 					DxLib::DrawLine(cx + 3, cy - 3, cx - 4, cy + 4, GetColor(255, 255, 255));
 				}
@@ -494,7 +493,7 @@ namespace {
 		return state.mode != WaveformGraphState::DragMode::None;
 	}
 
-	// 選択中スライダーの前後60F波形グラフを画面左下に描画
+	// 選択中スライダーの前後60F波形グラフを画面左下に描画（原色・高彩度カラー版）
 	void DrawMorphWaveformGraph(int fontHandle, const MorphList& animList, const MorphSlider& selectedSlider,
 		float currentFrame, int mouseX, int mouseY, const WaveformGraphState& state) {
 		const float minVal = selectedSlider.GetMinVal();
@@ -503,7 +502,7 @@ namespace {
 		const float endF = currentFrame + kGraphHalfRangeF;
 
 		// 背景パネル
-		DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(20, 22, 28), TRUE);
+		DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(10, 12, 16), TRUE);
 
 		auto valToY = [&](float val) -> int {
 			float t = std::clamp((val - minVal) / (maxVal - minVal), 0.0f, 1.0f);
@@ -514,31 +513,28 @@ namespace {
 			return kGraphX + static_cast<int>(t * kGraphW);
 			};
 
-		// --- グリッド線（控えめな明度で描画） ---
-		// 縦グリッド：10F刻み（30F＝1秒刻みは少し明るく）
+		// グリッド線（波形が映えるよう明度を抑えつつコントラスト確保）
 		int firstGridF = static_cast<int>(std::ceil(startF / 10.0f)) * 10;
 		for (int gf = firstGridF; gf <= static_cast<int>(endF); gf += 10) {
 			if (gf < 0) continue;
 			int gx = frameToX(static_cast<float>(gf));
-			unsigned int gridColor = (gf % 30 == 0) ? GetColor(62, 66, 78) : GetColor(38, 41, 48);
+			unsigned int gridColor = (gf % 30 == 0) ? GetColor(75, 80, 95) : GetColor(40, 44, 52);
 			DxLib::DrawLine(gx, kGraphY, gx, kGraphY + kGraphH, gridColor);
 		}
-
-		// 横グリッド：+0.5 / -0.5 補助線と 0.0 基準線
 		if (minVal < -0.5f) {
 			int yNegHalf = valToY(-0.5f);
-			DxLib::DrawLine(kGraphX, yNegHalf, kGraphX + kGraphW, yNegHalf, GetColor(42, 45, 54));
+			DxLib::DrawLine(kGraphX, yNegHalf, kGraphX + kGraphW, yNegHalf, GetColor(45, 50, 60));
 		}
 		if (maxVal > 0.5f) {
 			int yPosHalf = valToY(0.5f);
-			DxLib::DrawLine(kGraphX, yPosHalf, kGraphX + kGraphW, yPosHalf, GetColor(42, 45, 54));
+			DxLib::DrawLine(kGraphX, yPosHalf, kGraphX + kGraphW, yPosHalf, GetColor(45, 50, 60));
 		}
 		int zeroY = valToY(0.0f);
-		DxLib::DrawLine(kGraphX, zeroY, kGraphX + kGraphW, zeroY, GetColor(105, 110, 122));
+		DxLib::DrawLine(kGraphX, zeroY, kGraphX + kGraphW, zeroY, GetColor(140, 145, 160));
 
-		// 中央（現在フレーム）縦カーソル線
+		// 中央（現在フレーム）縦カーソル線（原色レッド）
 		int centerX = kGraphX + kGraphW / 2;
-		DxLib::DrawLine(centerX, kGraphY, centerX, kGraphY + kGraphH, GetColor(220, 85, 85));
+		DxLib::DrawLine(centerX, kGraphY, centerX, kGraphY + kGraphH, GetColor(255, 0, 0));
 
 		// 対象トラックを検索して補間波形とキー打点を描画
 		const AnimTrack<MorphKey>* targetTrack = nullptr;
@@ -557,7 +553,8 @@ namespace {
 				float val = (sampleF < 0.0f) ? 0.0f : targetTrack->Evaluate(sampleF).GetWeight();
 				int px = kGraphX + dx;
 				int py = valToY(val);
-				DxLib::DrawLine(prevPx, prevPy, px, py, GetColor(80, 210, 255));
+				// 原色シアンで波形を描画
+				DxLib::DrawLine(prevPx, prevPy, px, py, GetColor(0, 255, 255));
 				prevPx = px;
 				prevPy = py;
 			}
@@ -574,26 +571,28 @@ namespace {
 				bool isHoveredKey = (std::abs(mouseX - kx) <= 7 && std::abs(mouseY - ky) <= 7);
 
 				if (isDraggingThis || isHoveredKey) {
-					// ドラッグ中またはマウスホバー中のキー打点は白枠＋オレンジで強調
-					DxLib::DrawBox(kx - 5, ky - 5, kx + 6, ky + 6, GetColor(255, 170, 40), TRUE);
+					// ドラッグ中・ホバー中：原色マゼンタ＋白枠
+					DxLib::DrawBox(kx - 5, ky - 5, kx + 6, ky + 6, GetColor(255, 0, 255), TRUE);
 					DxLib::DrawBox(kx - 5, ky - 5, kx + 6, ky + 6, GetColor(255, 255, 255), FALSE);
 				}
 				else if (isNowKey) {
-					DxLib::DrawBox(kx - 4, ky - 4, kx + 5, ky + 5, GetColor(235, 55, 55), TRUE);
+					// 現在フレーム上のキー（削除対象）：原色レッド＋白バツ
+					DxLib::DrawBox(kx - 4, ky - 4, kx + 5, ky + 5, GetColor(255, 0, 0), TRUE);
 					DxLib::DrawLine(kx - 3, ky - 3, kx + 4, ky + 4, GetColor(255, 255, 255));
 					DxLib::DrawLine(kx + 3, ky - 3, kx - 4, ky + 4, GetColor(255, 255, 255));
 				}
 				else {
-					DxLib::DrawBox(kx - 3, ky - 3, kx + 4, ky + 4, GetColor(255, 220, 60), TRUE);
+					// 通常キー：原色イエロー
+					DxLib::DrawBox(kx - 3, ky - 3, kx + 4, ky + 4, GetColor(255, 255, 0), TRUE);
 				}
 			}
 		}
 
-		// 外枠線
-		DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(0, 235, 255), FALSE);
+		// 外枠線（原色ライムグリーン）
+		DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(0, 255, 0), FALSE);
 
-		// グラフの下にテキストを描画
-		DxLib::DrawFormatStringToHandle(kGraphX, kGraphY + kGraphH + 6, GetColor(0, 235, 255), fontHandle,
+		// グラフの下にテキストを描画（原色ライムグリーン）
+		DxLib::DrawFormatStringToHandle(kGraphX, kGraphY + kGraphH + 6, GetColor(0, 255, 0), fontHandle,
 			"[%s] %dF ~ %dF (DblClick: Add / DragKey: Edit / Del: Remove)", selectedSlider.GetLabel().c_str(),
 			static_cast<int>(std::max(0.0f, startF)), static_cast<int>(endF));
 	}
@@ -676,8 +675,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	bool prevMouseRight = false;
 	bool isCameraRotating = false;
 	KeyInput keyDelete(KEY_INPUT_DELETE);
-	bool isDraggingGraph = false;
-	float graphDragStartFrame = 0.0f;
 	WaveformGraphState graphState;
 
 	MorphUndoHistory undoHistory;
@@ -818,6 +815,12 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
 					Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
 					manager.SetScreen(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target);
+
+					/*
+					Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
+					manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
+					DxLib::SetupCamera_Perspective(Util::deg2rad(90));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
+					//*/
 				}
 			}
 
@@ -949,14 +952,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					if (isSelected) {
 						DrawMorphWaveformGraph(fontHandle, chara.m_animList, slider, currentFrame, mouseX, mouseY, graphState);
 					}
-				}
-
-				DxLib::DrawFormatStringToHandle(0, 0, GetColor(255, 255, 255), fontHandle, "%5.2f fps", DxLib::GetFPS());
-				DxLib::DrawFormatStringToHandle(0, 18, GetColor(255, 255, 255), fontHandle, "%d/%d frame(%5.2f s)",
-					static_cast<int>(currentFrame), chara.GetAnimTotalTime(), currentFrame / 30.f);
-
-				if (saveNoticeTimer > 0) {
-					DxLib::DrawFormatStringToHandle(0, 36, GetColor(100, 255, 140), fontHandle, "Saved! (data/anim.dat, data/motion.dat)");
 				}
 
 				// 左上ステータス・操作説明UI
