@@ -13,6 +13,45 @@
 #include "DxLib.h"
 #include "Util/MV1.hpp"
 
+static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& outputPath,
+	const std::string& targetPrefix, const std::string& newName) {
+	if (newName.size() > 14) {
+		return false;
+	}
+
+	std::ifstream ifs(inputPath, std::ios::binary);
+	if (!ifs) return false;
+
+	std::vector<char> buffer((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	ifs.close();
+
+	// VMDヘッダ(30 + 20 = 50バイト)の直後にボーンフレーム数(4バイト)がある
+	if (buffer.size() < 54) return false;
+
+	uint32_t frameCount = 0;
+	std::memcpy(&frameCount, &buffer[50], sizeof(uint32_t));
+
+	size_t offset = 54;
+	const size_t recordSize = 111;
+
+	for (uint32_t i = 0; i < frameCount; ++i) {
+		if (offset + recordSize > buffer.size()) break;
+
+		// 先頭15バイトが targetPrefix で始まっているか判定
+		if (std::strncmp(&buffer[offset], targetPrefix.c_str(), targetPrefix.size()) == 0) {
+			// 15バイト領域を一度 0x00 でクリアしてから新しい名前をコピー
+			std::memset(&buffer[offset], 0, 15);
+			std::memcpy(&buffer[offset], newName.c_str(), newName.size());
+		}
+		offset += recordSize;
+	}
+
+	std::ofstream ofs(outputPath, std::ios::binary);
+	if (!ofs) return false;
+	ofs.write(buffer.data(), buffer.size());
+	return true;
+}
+
 // ==========================================
 // 数学・クォータニオンユーティリティ
 // ==========================================
@@ -615,6 +654,16 @@ static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
 	"ADSPos", "muzzle", "case", "casevec", "magwel", "magin",
 };
 
+// 弾モデルのボーン・アタッチメント識別子
+enum class AmmoBone {
+	Center,
+	Max,
+};
+
+// AmmoBoneに対応するPMXモデル上のボーン名
+static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = {
+	"センター",
+};
 // MV1モデルとボーン配列を管理する共通基底クラス
 template<class BoneT>
 class ModelBase {
@@ -662,10 +711,10 @@ public:
 };
 
 // 弾薬・空薬莢モデルクラス（ボーン定義なし）
-class Ammo : public ModelBase<size_t> {
+class Ammo : public ModelBase<AmmoBone> {
 private:
-	size_t GetBoneNum() const noexcept override { return 0; }
-	const char* GetBoneNameStr(size_t) const noexcept override { return nullptr; }
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
 };
 
 // 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
@@ -740,7 +789,7 @@ public:
 		model.SetAnim(2).SetPer(m_morphList.GetOrCreate("左手グー")->Evaluate(frame).GetWeight());
 		model.SetAnim(3).SetPer(m_morphList.GetOrCreate("右手パー")->Evaluate(frame).GetWeight());
 		model.FlipAnimAll();
-		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, 2.f, -3.0f)));
+		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 2.f, -3.0f)));
 	}
 
 	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
@@ -761,7 +810,7 @@ public:
 	void BakeUpperBodyMotion(ReferenceChara* pReferenceChara);
 	void BakeArmIk(ReferenceChara* pReferenceChara);
 
-	uint32_t GetAnimTotalTime() const noexcept {
+	const auto GetAnimTotalTime() const noexcept {
 		return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime());
 	}
 
@@ -798,8 +847,11 @@ public:
 			targetMat);
 	}
 
+	const auto GetGunBaseMat(float frame) noexcept {
+		return m_motionList.GetOrCreate("GunBaseMat")->Evaluate(frame).GetLocalMatrix() * GetBoneWorldMat(CharaBone::UpperBody);
+	}
 	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
-	Util::Matrix4x4 GetSlingMat() const noexcept {
+	const auto GetSlingMat() const noexcept {
 		Util::VECTOR3D pos = GetBoneWorldMat(CharaBone::SlingPos).pos();
 		Util::VECTOR3D yVec = GetBoneWorldMat(CharaBone::SlingYVec).pos() - pos;
 		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
