@@ -34,8 +34,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//*/
 	chara.m_animList.Load("data/anim.dat");
 	chara.m_motionList.Load("data/motion.dat");
-	ReferenceChara referenceChara;
 	{
+		ReferenceChara referenceChara;
 		referenceChara.Setup();
 		//chara.BakeFingerAnim(&referenceChara); 
 		chara.BakeUpperBodyMotion(&referenceChara);
