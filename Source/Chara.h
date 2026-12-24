@@ -761,7 +761,7 @@ public:
 	}
 };
 
-// 弾薬・空薬莢モデルクラス（ボーン定義なし）
+// 弾薬・空薬莢モデルクラス
 class Ammo : public ModelBase<AmmoBone> {
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
@@ -910,11 +910,6 @@ public:
 		}
 	}
 public:
-	// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
-	void BakeFingerAnim(ReferenceChara* pReferenceChara);
-	void BakeUpperBodyMotion(ReferenceChara* pReferenceChara);
-	void BakeArmIk(ReferenceChara* pReferenceChara);
-
 	const auto GetAnimTotalTime() const noexcept { return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime()); }
 
 	// VMDファイルからボーンモーションデータのみを抽出してパース
@@ -986,24 +981,7 @@ public:
 	}
 };
 
-// 指アニメーションベイク用の定義情報（対象関節範囲、アニメ番号、曲げ回転軸）
-struct FingerAnimInfo {
-	CharaBone startBone;
-	CharaBone endBone;
-	int animIndex;
-	VECTOR bendAxis;
-};
-
-// 左右10本分の指定義テーブル（アニメ番号14〜23にマッピング）
-inline const std::array<FingerAnimInfo, 10> kFingerList = {{
-	{ CharaBone::RightThumb1,  CharaBone::RightThumb2,  14, VNorm(VGet(0.f,  0.5f,  1.f)) },
-	{ CharaBone::RightIndex1,  CharaBone::RightIndex3,  15, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::RightMiddle1, CharaBone::RightMiddle3, 16, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::RightRing1,   CharaBone::RightRing3,   17, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::RightLittle1, CharaBone::RightLittle3, 18, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::LeftThumb1,   CharaBone::LeftThumb2,   19, VNorm(VGet(0.f, -0.5f, -1.f)) },
-	{ CharaBone::LeftIndex1,   CharaBone::LeftIndex3,   20, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftMiddle1,  CharaBone::LeftMiddle3,  21, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftRing1,    CharaBone::LeftRing3,    22, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftLittle1,  CharaBone::LeftLittle3,  23, VGet(0.f,  0.f,  -1.f) },
-}};
+// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
+static void BakeFingerAnim(Chara* pChara, ReferenceChara* pReferenceChara);
+static void BakeUpperBodyMotion(Chara* pChara, ReferenceChara* pReferenceChara);
+static void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara);

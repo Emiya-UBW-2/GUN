@@ -163,6 +163,7 @@
     <ClCompile Include="Source\main.cpp" />
     <ClCompile Include="Source\UI.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
+    <ClCompile Include="Source\Util\Key.cpp" />
     <ClCompile Include="Source\Util\MV1.cpp" />
     <ClCompile Include="Source\Util\Util.cpp" />
   </ItemGroup>
@@ -172,6 +173,9 @@
     <ClInclude Include="Source\UI.h" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Enum.hpp" />
+    <ClInclude Include="Source\Util\FileStream.hpp" />
+    <ClInclude Include="Source\Util\json.hpp" />
+    <ClInclude Include="Source\Util\Key.hpp" />
     <ClInclude Include="Source\Util\MV1.hpp" />
     <ClInclude Include="Source\Util\Util.hpp" />
   </ItemGroup>

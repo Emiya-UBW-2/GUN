@@ -1,5 +1,28 @@
 ﻿#include "Chara.h"
 
+
+// 指アニメーションベイク用の定義情報（対象関節範囲、アニメ番号、曲げ回転軸）
+struct FingerAnimInfo {
+	CharaBone startBone;
+	CharaBone endBone;
+	int animIndex;
+	VECTOR bendAxis;
+};
+
+// 左右10本分の指定義テーブル（アニメ番号14〜23にマッピング）
+inline const std::array<FingerAnimInfo, 10> kFingerList = { {
+	{ CharaBone::RightThumb1,  CharaBone::RightThumb2,  14, VNorm(VGet(0.f,  0.5f,  1.f)) },
+	{ CharaBone::RightIndex1,  CharaBone::RightIndex3,  15, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightMiddle1, CharaBone::RightMiddle3, 16, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightRing1,   CharaBone::RightRing3,   17, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightLittle1, CharaBone::RightLittle3, 18, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::LeftThumb1,   CharaBone::LeftThumb2,   19, VNorm(VGet(0.f, -0.5f, -1.f)) },
+	{ CharaBone::LeftIndex1,   CharaBone::LeftIndex3,   20, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftMiddle1,  CharaBone::LeftMiddle3,  21, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftRing1,    CharaBone::LeftRing3,    22, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftLittle1,  CharaBone::LeftLittle3,  23, VGet(0.f,  0.f,  -1.f) },
+} };
+
 namespace {
 	// ReferenceChara を 0 フレームから終了時間まで step 刻みで進めつつ各フレームをベイクする共通ヘルパー
 	template<typename Func>
@@ -15,10 +38,9 @@ namespace {
 	}
 }
 
-// リグキャラクターの各指関節の曲げ角度から、メインキャラクター用の指アニメーションブレンド率(14〜23)をベイク
-void Chara::BakeFingerAnim(ReferenceChara* pReferenceChara) {
+void BakeFingerAnim(Chara* pChara, ReferenceChara* pReferenceChara) {
 	for (const auto& finger : kFingerList) {
-		m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
+		pChara->m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
 	}
 
 	constexpr float maxRad = Util::deg2rad(60); // 100%曲げとみなす平均角度（60度）
@@ -48,75 +70,73 @@ void Chara::BakeFingerAnim(ReferenceChara* pReferenceChara) {
 			float ratio = std::clamp(rad / maxRad, minPer, maxPer);
 			ratio = std::round(ratio * 100.f) / 100.f;
 
-			auto* targetTrack = m_animList.GetOrCreate(std::to_string(finger.animIndex));
+			auto* targetTrack = pChara->m_animList.GetOrCreate(std::to_string(finger.animIndex));
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
 			key.weight = ratio;
 		}
-	});
+		});
 
-	m_animList.OnAfterSetup();
+	pChara->m_animList.OnAfterSetup();
 }
 
-// リグキャラクターの上半身〜右手捩までのボーン回転をメインキャラクターの m_motionList へベイク
-void Chara::BakeUpperBodyMotion(ReferenceChara* pReferenceChara) {
+void BakeUpperBodyMotion(Chara* pChara, ReferenceChara* pReferenceChara) {
 	constexpr int startBone = static_cast<int>(CharaBone::UpperBody);
 	constexpr int endBone = static_cast<int>(CharaBone::RightHandTwist);
 
 	for (int i = startBone; i <= endBone; ++i) {
 		CharaBone bone = static_cast<CharaBone>(i);
-		if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
-		m_motionList.GetOrCreate(GetBoneName(bone))->keys.clear();
+		if (pChara->GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+		pChara->m_motionList.GetOrCreate(pChara->GetBoneName(bone))->keys.clear();
 	}
 
 	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
 		for (int i = startBone; i <= endBone; ++i) {
 			CharaBone bone = static_cast<CharaBone>(i);
-			if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+			if (pChara->GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
 
-			auto* targetTrack = m_motionList.GetOrCreate(GetBoneName(bone));
+			auto* targetTrack = pChara->m_motionList.GetOrCreate(pChara->GetBoneName(bone));
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
 			key.localMatrix = pReferenceChara->GetBoneLocalMat(bone).rotation();
 			key.interpolation = kDefaultVmdInterpolation;
 		}
-	});
+		});
 
-	m_motionList.OnAfterSetup();
+	pChara->m_motionList.OnAfterSetup();
 }
 
-// リグキャラクターの左右手首のワールド姿勢を IK ターゲット軌道("LEFTARM", "RIGHTARM")としてベイク
-void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
-	m_motionList.GetOrCreate("LEFTARM")->keys.clear();
-	m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
+void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara) {
+	pChara->m_motionList.GetOrCreate("LEFTARM")->keys.clear();
+	pChara->m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
 
-	m_motionList.GetOrCreate("GunBaseMat")->keys.clear();
+	pChara->m_motionList.GetOrCreate("GunBaseMat")->keys.clear();
 
 	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
 		auto addArmKey = [&](const char* name, CharaBone wrist) {
-			auto* targetTrack = m_motionList.GetOrCreate(name);
+			auto* targetTrack = pChara->m_motionList.GetOrCreate(name);
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
 			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist) * pReferenceChara->CalcGunBaseMat().inverse();
 			key.interpolation = kDefaultVmdInterpolation;
-		};
+			};
 		addArmKey("LEFTARM", CharaBone::LeftWrist);
 		addArmKey("RIGHTARM", CharaBone::RightWrist);
 		//銃のセンターからの座標
 		{
-			auto* targetTrack = m_motionList.GetOrCreate("GunBaseMat");
+			auto* targetTrack = pChara->m_motionList.GetOrCreate("GunBaseMat");
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
-			key.localMatrix = pReferenceChara->CalcGunBaseMat() * GetBoneWorldMat(CharaBone::UpperBody).inverse();
+			key.localMatrix = pReferenceChara->CalcGunBaseMat() * pChara->GetBoneWorldMat(CharaBone::UpperBody).inverse();
 			key.interpolation = kDefaultVmdInterpolation;
 		}
-	});
+		});
 
-	m_motionList.OnAfterSetup();
+	pChara->m_motionList.OnAfterSetup();
 	//
 	std::array<Ammo, 4> ammoReference; // リロード用の予備弾薬4発
 	for (auto& a : ammoReference) {
@@ -124,7 +144,7 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 	}
 	for (auto& a : ammoReference) {
 		std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
-		m_motionList.GetOrCreate(Name)->keys.clear();
+		pChara->m_motionList.GetOrCreate(Name)->keys.clear();
 	}
 
 	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
@@ -141,45 +161,45 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 			const auto rightP = pReferenceChara->GetBoneWorldMat(CharaBone::RightP) * gunCenter.inverse();
 			const auto leftP = pReferenceChara->GetBoneWorldMat(CharaBone::LeftP) * gunCenter.inverse();
 			const auto upperBody = pReferenceChara->GetBoneWorldMat(CharaBone::UpperBody) * gunCenter.inverse();
-			gunCenter = gunCenter* gunCenter.inverse();
+			gunCenter = gunCenter * gunCenter.inverse();
 			// 弾薬0～3を「弾帯(上半身) -> 手(外部親) -> 銃本体」の順で多段階補間して配置
 			Util::Matrix4x4 leftHandToGunMat{};
 			Util::Matrix4x4 rightHandToGunMat{};
 			Util::Matrix4x4 bodyToGunMat{};
 			{
-				rightHandToGunMat = Util::Lerp(rightP, gunCenter, m_animList.GetOrCreate("Ammo0_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, m_animList.GetOrCreate("Ammo0_1")->Evaluate(frame).GetWeight());
-				leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, m_animList.GetOrCreate("Ammo0_2")->Evaluate(frame).GetWeight());
+				rightHandToGunMat = Util::Lerp(rightP, gunCenter, pChara->m_animList.GetOrCreate("Ammo0_0")->Evaluate(frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, pChara->m_animList.GetOrCreate("Ammo0_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, pChara->m_animList.GetOrCreate("Ammo0_2")->Evaluate(frame).GetWeight());
 				ammoReference.at(0).model.SetMatrix(leftHandToGunMat);
 			}
 			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, m_animList.GetOrCreate("Ammo1_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, m_animList.GetOrCreate("Ammo1_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pChara->m_animList.GetOrCreate("Ammo1_0")->Evaluate(frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pChara->m_animList.GetOrCreate("Ammo1_1")->Evaluate(frame).GetWeight());
 				ammoReference.at(1).model.SetMatrix(bodyToGunMat);
 			}
 			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, m_animList.GetOrCreate("Ammo2_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, m_animList.GetOrCreate("Ammo2_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pChara->m_animList.GetOrCreate("Ammo2_0")->Evaluate(frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pChara->m_animList.GetOrCreate("Ammo2_1")->Evaluate(frame).GetWeight());
 				ammoReference.at(2).model.SetMatrix(bodyToGunMat);
 			}
 			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, m_animList.GetOrCreate("Ammo3_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, m_animList.GetOrCreate("Ammo3_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pChara->m_animList.GetOrCreate("Ammo3_0")->Evaluate(frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pChara->m_animList.GetOrCreate("Ammo3_1")->Evaluate(frame).GetWeight());
 				ammoReference.at(3).model.SetMatrix(bodyToGunMat);
 			}
 			for (auto& a : ammoReference) {
 				std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
-				auto* targetTrack = m_motionList.GetOrCreate(Name);
+				auto* targetTrack = pChara->m_motionList.GetOrCreate(Name);
 				targetTrack->keys.emplace_back();
 				auto& key = targetTrack->keys.back();
 				key.frameNo = static_cast<uint32_t>(frame);
 				key.localMatrix =
-					Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(),Util::deg2rad(90)) *
-					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f,-0.25f,0.f)) *
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(90)) *
+					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, -0.25f, 0.f)) *
 					a.GetBoneWorldMat(AmmoBone::Center);
 				key.interpolation = kDefaultVmdInterpolation;
 			}
 		}
-	});
-	m_motionList.OnAfterSetup();
+		});
+	pChara->m_motionList.OnAfterSetup();
 }

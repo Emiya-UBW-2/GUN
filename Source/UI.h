@@ -5,23 +5,6 @@
 #include <cstdint>
 #include "Chara.h"
 
-// キー入力状態管理用ヘルパー（1フレームにつき1回 Update() を呼んで使用）
-class KeyInput {
-	static constexpr int kRepeatStartFrame = 30; // リピート開始までの待機フレーム数
-	static constexpr int kRepeatInterval = 3;    // リピート発生間隔（フレーム）
-
-	int m_keyCode;
-	int m_holdFrames = 0; // 押し続けられているフレーム数（0: 未押下, 1: 押した瞬間, 2以上: 押し続け）
-
-public:
-	explicit KeyInput(int keyCode) noexcept;
-
-	void Update() noexcept;
-	bool Press() const noexcept;
-	bool Down() const noexcept;
-	bool Repeat() const noexcept;
-};
-
 // モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
 class MorphUndoHistory {
 	static constexpr size_t kMaxHistory = 50;
@@ -51,8 +34,7 @@ public:
 	float GetMinVal() const noexcept { return m_minVal; }
 	float GetMaxVal() const noexcept { return m_maxVal; }
 
-	bool Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-		MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory);
+	bool Update(int mouseX, int mouseY, MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory);
 	void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const;
 };
 
@@ -101,14 +83,7 @@ class MorphEditorUI {
 	WaveformGraphState m_graphState;
 	TimelineState m_timelineState;
 	MorphUndoHistory m_undoHistory;
-
-	KeyInput m_keyDelete{ KEY_INPUT_DELETE };
-	KeyInput m_keyZ{ KEY_INPUT_Z };
-	KeyInput m_keyS{ KEY_INPUT_S };
-	KeyInput m_keyE{ KEY_INPUT_E };
-	KeyInput m_keyH{ KEY_INPUT_H };
-	KeyInput m_keyLBracket{ KEY_INPUT_LBRACKET }; // [ キー（@位置）
-	KeyInput m_keyRBracket{ KEY_INPUT_RBRACKET }; // ] キー（[位置）
+	std::string m_lastExportDir = "data/anim"; // ダイアログの初期フォルダ（初回は data、以降は前回選択先）
 
 	int m_saveNoticeTimer = 0; // 保存完了メッセージの表示残りフレーム数
 	std::string m_saveNoticeText;
@@ -119,13 +94,13 @@ class MorphEditorUI {
 	static bool IsMouseOverGraph(int mouseX, int mouseY) noexcept;
 	static bool IsMouseOverTimeline(int mouseX, int mouseY) noexcept;
 	static bool IsMouseOverExportBtn(int mouseX, int mouseY) noexcept;
-	static bool SelectFolderDialog(std::string& outPath);
+	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
-	bool UpdateTimeline(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
+	bool UpdateTimeline(int mouseX, int mouseY,
 		Chara& chara, float& currentFrame, uint32_t totalFrames);
 	void DrawTimeline(float currentFrame, uint32_t totalFrames) const;
 
-	bool UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
+	bool UpdateWaveformGraph(int mouseX, int mouseY,
 		MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame);
 	void DrawWaveformGraph(const MorphList& animList, const MorphSlider& selectedSlider, float currentFrame) const;
 	void DrawStatusAndHelp(float currentFrame, int totalFrames) const;
@@ -143,7 +118,6 @@ public:
 	MorphEditorUI& operator=(const MorphEditorUI&) = delete;
 
 	void Init();
-	UpdateResult Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-		Chara& chara, float& currentFrame);
+	UpdateResult Update(Chara& chara, float& currentFrame);
 	void Draw(const Chara& chara, float currentFrame) const;
 };

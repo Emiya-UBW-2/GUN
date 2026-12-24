@@ -2,43 +2,23 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <utility>
 #include <shlobj.h>
 #include "DxLib.h"
 
+#include "Util/Key.hpp"
+
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 
-// ============================================================================
-// KeyInput
-// ============================================================================
-KeyInput::KeyInput(int keyCode) noexcept
-	: m_keyCode(keyCode) {
-}
-
-void KeyInput::Update() noexcept {
-	if (DxLib::CheckHitKey(m_keyCode) != 0) {
-		++m_holdFrames;
+namespace {
+	int CALLBACK BrowseFolderCallback(HWND hwnd, UINT uMsg, LPARAM /*lParam*/, LPARAM lpData) {
+		if (uMsg == BFFM_INITIALIZED && lpData != 0) {
+			SendMessageA(hwnd, BFFM_SETSELECTIONA, TRUE, lpData);
+		}
+		return 0;
 	}
-	else {
-		m_holdFrames = 0;
-	}
-}
-
-bool KeyInput::Press() const noexcept {
-	return m_holdFrames == 1;
-}
-
-bool KeyInput::Down() const noexcept {
-	return m_holdFrames > 0;
-}
-
-bool KeyInput::Repeat() const noexcept {
-	if (m_holdFrames == 1) return true;
-	if (m_holdFrames > kRepeatStartFrame) {
-		return ((m_holdFrames - (kRepeatStartFrame + 1)) % kRepeatInterval) == 0;
-	}
-	return false;
 }
 
 // ============================================================================
@@ -69,18 +49,18 @@ bool MorphSlider::IsHovered(int mouseX, int mouseY) const noexcept {
 	return (mouseX >= m_x && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
 }
 
-bool MorphSlider::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
+bool MorphSlider::Update(int mouseX, int mouseY,
 	MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory) {
 	m_isHovered = IsHovered(mouseX, mouseY);
 
-	if (isRightPress && m_isHovered) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && m_isHovered) {
 		selectedTrackName = (selectedTrackName == m_trackName) ? "" : m_trackName;
 	}
 
 	const int delBtnX1 = m_x + m_w - 16;
 	bool hoveredDelete = (mouseX >= delBtnX1 && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
 
-	if (isLeftPress && m_isHovered) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && m_isHovered) {
 		auto* track = animList.GetOrCreate(m_trackName);
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
 			return k.GetFrameNo() == frameNo;
@@ -95,7 +75,7 @@ bool MorphSlider::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPre
 		}
 		m_isDragging = true;
 	}
-	if (!isLeftDown) {
+	if (!Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::Diside)) {
 		m_isDragging = false;
 	}
 
@@ -263,11 +243,28 @@ bool MorphEditorUI::IsMouseOverExportBtn(int mouseX, int mouseY) noexcept {
 		mouseY >= kExportBtnY && mouseY <= kExportBtnY + kExportBtnH);
 }
 
-bool MorphEditorUI::SelectFolderDialog(std::string& outPath) {
+bool MorphEditorUI::SelectFolderDialog(std::string& outPath, const std::string& initialDir) {
+	// 相対パスを絶対パスへ変換（BFFM_SETSELECTIONA はフルパスを必要とする）
+	std::string absInitialDir;
+	if (!initialDir.empty()) {
+		std::error_code ec;
+		auto p = std::filesystem::weakly_canonical(initialDir, ec);
+		if (!ec) {
+			if (!std::filesystem::exists(p, ec) && p.has_parent_path()) {
+				p = p.parent_path();
+			}
+			absInitialDir = p.string();
+		}
+	}
+
 	BROWSEINFOA bi{};
 	bi.hwndOwner = DxLib::GetMainWindowHandle();
 	bi.lpszTitle = "切り出しデータの保存先フォルダを選択してください";
 	bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
+	if (!absInitialDir.empty()) {
+		bi.lpfn = BrowseFolderCallback;
+		bi.lParam = reinterpret_cast<LPARAM>(absInitialDir.c_str());
+	}
 
 	LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
 	if (!pidl) return false;
@@ -282,7 +279,7 @@ bool MorphEditorUI::SelectFolderDialog(std::string& outPath) {
 	return ok;
 }
 
-bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
+bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
 	Chara& chara, float& currentFrame, uint32_t totalFrames) {
 	if (!m_timelineState.initialized) {
 		m_timelineState.rangeStart = 0;
@@ -296,17 +293,18 @@ bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY, bool isLeftDown, bool
 	auto frameToX = [&](uint32_t f) -> int {
 		float t = std::clamp(static_cast<float>(f) / denom, 0.0f, 1.0f);
 		return kTimelineX + static_cast<int>(t * kTimelineW);
-	};
+		};
 	auto xToFrame = [&](int x) -> uint32_t {
 		float t = std::clamp(static_cast<float>(x - kTimelineX) / static_cast<float>(kTimelineW), 0.0f, 1.0f);
 		return static_cast<uint32_t>(std::round(t * static_cast<float>(totalFrames)));
-	};
+		};
 
-	if (isLeftPress) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside)) {
 		// 1. Exportボタンクリック判定
 		if (IsMouseOverExportBtn(mouseX, mouseY)) {
 			std::string folderPath;
-			if (SelectFolderDialog(folderPath)) {
+			if (SelectFolderDialog(folderPath, m_lastExportDir)) {
+				m_lastExportDir = folderPath;
 				chara.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
 				m_saveNoticeText = std::format("Exported ({}F - {}F) -> {}",
 					m_timelineState.rangeStart, m_timelineState.rangeEnd, folderPath);
@@ -334,7 +332,7 @@ bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY, bool isLeftDown, bool
 		}
 	}
 
-	if (!isLeftDown) {
+	if (!Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::Diside)) {
 		m_timelineState.mode = TimelineState::DragMode::None;
 	}
 
@@ -362,7 +360,7 @@ void MorphEditorUI::DrawTimeline(float currentFrame, uint32_t totalFrames) const
 	auto frameToX = [&](float f) -> int {
 		float t = std::clamp(f / denom, 0.0f, 1.0f);
 		return kTimelineX + static_cast<int>(t * kTimelineW);
-	};
+		};
 
 	// 背景ボックス
 	DxLib::DrawBox(kTimelineX, kTimelineY, kTimelineX + kTimelineW, kTimelineY + kTimelineH, GetColor(18, 22, 28), TRUE);
@@ -411,8 +409,7 @@ void MorphEditorUI::DrawTimeline(float currentFrame, uint32_t totalFrames) const
 	DxLib::DrawStringToHandle(kExportBtnX + 12, kExportBtnY + 3, "Export Range", GetColor(255, 255, 255), m_fontHandle);
 }
 
-bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
-	MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame) {
+bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY,	MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame) {
 	++m_graphState.framesSinceLastClick;
 
 	const float minVal = selectedSlider.GetMinVal();
@@ -423,16 +420,16 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 	auto valToY = [&](float val) -> int {
 		float t = std::clamp((val - minVal) / (maxVal - minVal), 0.0f, 1.0f);
 		return kGraphY + kGraphH - static_cast<int>(t * kGraphH);
-	};
+		};
 	auto yToVal = [&](int y) -> float {
 		float t = std::clamp(static_cast<float>((kGraphY + kGraphH) - y) / static_cast<float>(kGraphH), 0.0f, 1.0f);
 		float v = minVal + (maxVal - minVal) * t;
 		return std::round(v * 100.f) / 100.f;
-	};
+		};
 	auto frameToX = [&](float f) -> int {
 		float t = (f - startF) / (endF - startF);
 		return kGraphX + static_cast<int>(t * kGraphW);
-	};
+		};
 
 	auto* track = animList.GetOrCreate(selectedSlider.GetTrackName());
 	if (track->targetId == -1) {
@@ -444,7 +441,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 		catch (...) {}
 	}
 
-	if (isLeftPress && IsMouseOverGraph(mouseX, mouseY)) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && IsMouseOverGraph(mouseX, mouseY)) {
 		bool isDoubleClick = (m_graphState.framesSinceLastClick <= 20 &&
 			std::abs(mouseX - m_graphState.lastClickX) <= 5 &&
 			std::abs(mouseY - m_graphState.lastClickY) <= 5);
@@ -482,7 +479,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 
 			auto it = std::find_if(track->keys.begin(), track->keys.end(), [newFrameNo](const MorphKey& k) {
 				return k.GetFrameNo() == newFrameNo;
-			});
+				});
 			if (it != track->keys.end()) {
 				it->weight = newVal;
 			}
@@ -505,7 +502,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 		}
 	}
 
-	if (!isLeftDown) {
+	if (!Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::Diside)) {
 		m_graphState.mode = WaveformGraphState::DragMode::None;
 	}
 
@@ -513,7 +510,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 		float newVal = yToVal(mouseY);
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [&](const MorphKey& k) {
 			return k.GetFrameNo() == m_graphState.draggingKeyFrame;
-		});
+			});
 		if (it != track->keys.end()) {
 			it->weight = newVal;
 		}
@@ -539,11 +536,11 @@ void MorphEditorUI::DrawWaveformGraph(const MorphList& animList, const MorphSlid
 	auto valToY = [&](float val) -> int {
 		float t = std::clamp((val - minVal) / (maxVal - minVal), 0.0f, 1.0f);
 		return kGraphY + kGraphH - static_cast<int>(t * kGraphH);
-	};
+		};
 	auto frameToX = [&](float f) -> int {
 		float t = (f - startF) / (endF - startF);
 		return kGraphX + static_cast<int>(t * kGraphW);
-	};
+		};
 
 	// グリッド線
 	int firstGridF = static_cast<int>(std::ceil(startF / 10.0f)) * 10;
@@ -636,7 +633,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 			"[H] 操作説明 表示/非表示",
 			"[Space] 再生 / 一時停止",
 			"[A / D] 1F戻る / 進む (長押し連続)",
-			"[B] 先頭(0F)へリセット",
+			"[R] 先頭(0F)へリセット",
 			"[右ドラッグ] カメラ回転",
 			"[左ドラッグ] スライダー値変更",
 			"[右クリック] グラフ表示切替 (背景で解除)",
@@ -666,9 +663,10 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 	}
 }
 
-MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-	Chara& chara, float& currentFrame) {
+MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFrame) {
 	UpdateResult result{};
+	int mouseX = 0, mouseY = 0;
+	DxLib::GetMousePoint(&mouseX, &mouseY);
 	m_mouseX = mouseX;
 	m_mouseY = mouseY;
 
@@ -677,16 +675,16 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 	const float maxFrame = static_cast<float>(totalFrames);
 
 	// 1. 全体タイムライン＆切り出し範囲更新
-	if (UpdateTimeline(mouseX, mouseY, isLeftDown, isLeftPress, chara, currentFrame, totalFrames)) {
+	if (UpdateTimeline(m_mouseX, m_mouseY, chara, currentFrame, totalFrames)) {
 		result.stopPlayback = true;
 	}
 
 	// 2. スライダー更新
 	for (auto& slider : m_sliders) {
-		if (isRightPress && slider.IsHovered(mouseX, mouseY)) {
+		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && slider.IsHovered(m_mouseX, m_mouseY)) {
 			result.rightClickedOnUi = true;
 		}
-		if (slider.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress,
+		if (slider.Update(m_mouseX, m_mouseY,
 			chara.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
 			result.stopPlayback = true;
 		}
@@ -694,13 +692,12 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 
 	// 3. 選択中トラックの波形グラフ更新
 	if (!m_selectedTrackName.empty()) {
-		if (isRightPress && IsMouseOverGraph(mouseX, mouseY)) {
+		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && IsMouseOverGraph(m_mouseX, m_mouseY)) {
 			result.rightClickedOnUi = true;
 		}
 		for (const auto& slider : m_sliders) {
 			if (slider.GetTrackName() == m_selectedTrackName) {
-				if (UpdateWaveformGraph(mouseX, mouseY, isLeftDown, isLeftPress,
-					chara.m_animList, slider, currentFrame, maxFrame)) {
+				if (UpdateWaveformGraph(m_mouseX, m_mouseY, chara.m_animList, slider, currentFrame, maxFrame)) {
 					result.stopPlayback = true;
 				}
 				break;
@@ -712,60 +709,53 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 	}
 
 	// スライダー・グラフ以外の場所を右クリックしたら選択解除
-	if (isRightPress && !result.rightClickedOnUi) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && !result.rightClickedOnUi) {
 		m_selectedTrackName.clear();
 	}
 
 	// 4. キーボードショートカット（Del / Ctrl+Z / Ctrl+S / Ctrl+E / [ / ] / H）
-	m_keyDelete.Update();
-	if (m_keyDelete.Press() && !m_selectedTrackName.empty()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Delete) && !m_selectedTrackName.empty()) {
 		auto* track = chara.m_animList.GetOrCreate(m_selectedTrackName);
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
 			return k.GetFrameNo() == frameNo;
-		});
+			});
 		if (it != track->keys.end()) {
 			m_undoHistory.PushSnapshot(chara.m_animList);
 			track->keys.erase(it);
 		}
 	}
 
-	m_keyLBracket.Update();
-	if (m_keyLBracket.Press()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::LBracket)) {
 		m_timelineState.rangeStart = std::min(frameNo, totalFrames);
 		if (m_timelineState.rangeEnd < m_timelineState.rangeStart) {
 			m_timelineState.rangeEnd = m_timelineState.rangeStart;
 		}
 	}
 
-	m_keyRBracket.Update();
-	if (m_keyRBracket.Press()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::RBracket)) {
 		m_timelineState.rangeEnd = std::min(frameNo, totalFrames);
 		if (m_timelineState.rangeStart > m_timelineState.rangeEnd) {
 			m_timelineState.rangeStart = m_timelineState.rangeEnd;
 		}
 	}
 
-	bool isCtrlDown = (DxLib::CheckHitKey(KEY_INPUT_LCONTROL) != 0 || DxLib::CheckHitKey(KEY_INPUT_RCONTROL) != 0);
-
-	m_keyZ.Update();
-	if (isCtrlDown && m_keyZ.Press()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Z)) {
 		if (m_undoHistory.Undo(chara.m_animList)) {
 			result.stopPlayback = true;
 		}
 	}
 
-	m_keyS.Update();
-	if (isCtrlDown && m_keyS.Press()) {
-		chara.Save("data/base");
-		m_saveNoticeText = "Saved!";
+	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::DOWN)) {
+		chara.Save("data");
+		m_saveNoticeText = "Saved! (data/anim.dat, data/motion.dat)";
 		m_saveNoticeTimer = 120;
 	}
 
-	m_keyE.Update();
-	if (isCtrlDown && m_keyE.Press()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::E)) {
 		result.stopPlayback = true;
 		std::string folderPath;
-		if (SelectFolderDialog(folderPath)) {
+		if (SelectFolderDialog(folderPath, m_lastExportDir)) {
+			m_lastExportDir = folderPath;
 			chara.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
 			m_saveNoticeText = std::format("Exported ({}F - {}F) -> {}",
 				m_timelineState.rangeStart, m_timelineState.rangeEnd, folderPath);
@@ -773,8 +763,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 		}
 	}
 
-	m_keyH.Update();
-	if (m_keyH.Press()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::H)) {
 		m_showHelp = !m_showHelp;
 	}
 

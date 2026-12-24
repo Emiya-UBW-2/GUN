@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 #include "DxLib.h"
+#include "Util/Key.hpp"
 #include "Util/MV1.hpp"
 #include "Chara.h"
 #include "UI.h"
@@ -32,9 +33,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		/*
 		ReferenceChara referenceChara;
 		referenceChara.Setup();
-		//chara.BakeFingerAnim(&referenceChara); 
-		//chara.BakeUpperBodyMotion(&referenceChara);
-		//chara.BakeArmIk(&referenceChara);
+		//BakeFingerAnim(&chara, &referenceChara); 
+		//BakeUpperBodyMotion(&chara, &referenceChara);
+		//BakeArmIk(&chara, &referenceChara);
 		//*/
 	}
 	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
@@ -45,20 +46,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	MorphEditorUI editorUi;
 	editorUi.Init();
 
+	Util::KeyParam::Create();
 	// カメラ・マウス・フレーム再生状態
 	int prevMouseX = 0, prevMouseY = 0;
 	DxLib::GetMousePoint(&prevMouseX, &prevMouseY);
-	bool prevMouseLeft = false;
-	bool prevMouseRight = false;
 	bool isCameraRotating = false;
 	float xrad = 0.f, yrad = 0.f;
 	float currentFrame = 0.f;
 	bool isPlaying = false;
-
-	KeyInput keySpace(KEY_INPUT_SPACE);
-	KeyInput keyA(KEY_INPUT_A);
-	KeyInput keyD(KEY_INPUT_D);
-	KeyInput keyB(KEY_INPUT_B);
 
 	// 60FPSのメインループ上で30FPS基準のMMDアニメーションを進めるための比率
 	constexpr float kAnimFpsRatio = 30.f / 60.f;
@@ -68,30 +63,24 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	while (DxLib::ProcessMessage() == 0) {
 		manager.UpdateStart();
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
-			int mouseX = 0, mouseY = 0;
-			DxLib::GetMousePoint(&mouseX, &mouseY);
-			int mouseInput = DxLib::GetMouseInput();
-			bool isLeftDown = (mouseInput & MOUSE_INPUT_LEFT) != 0;
-			bool isLeftPress = isLeftDown && !prevMouseLeft;
-			bool isRightDown = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
-			bool isRightPress = isRightDown && !prevMouseRight;
-			prevMouseLeft = isLeftDown;
-			prevMouseRight = isRightDown;
-
+			Util::KeyParam::Instance()->Update();
 			// UI更新
-			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, currentFrame);
+			auto uiResult = editorUi.Update(chara, currentFrame);
 			if (uiResult.stopPlayback) {
 				isPlaying = false;
 			}
 
 			// カメラ更新（UI以外の場所で右ドラッグ開始した時のみ回転）
 			{
-				if (isRightPress && !uiResult.rightClickedOnUi) {
+				if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && !uiResult.rightClickedOnUi) {
 					isCameraRotating = true;
 				}
-				if (!isRightDown) {
+				if (Util::KeyParam::Instance()->GetMenuKeyRelease(Util::EnumMenu::Cancel)) {
 					isCameraRotating = false;
 				}
+
+				int mouseX = 0, mouseY = 0;
+				DxLib::GetMousePoint(&mouseX, &mouseY);
 				if (isCameraRotating) {
 					yrad += Util::deg2rad(mouseX - prevMouseX);
 					xrad = std::clamp(xrad + Util::deg2rad(mouseY - prevMouseY), Util::deg2rad(-45.f), Util::deg2rad(45.f));
@@ -110,26 +99,21 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				//*/
 			}
 
-			// 再生フレーム制御（Space: 再生/一時停止、A/D: 1フレーム送り、B: 0フレームへリセット）
+			// 再生フレーム制御（Space: 再生/一時停止、A/D: 1フレーム送り、R: 0フレームへリセット）
 			{
-				keySpace.Update();
-				keyA.Update();
-				keyD.Update();
-				keyB.Update();
-
 				// 再生フレーム制御（A/Dキー長押しでコマ送りできるように Repeat() を使用）
-				if (keySpace.Press()) {
+				if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Space)) {
 					isPlaying = !isPlaying;
 				}
-				if (keyA.Repeat()) {
+				if (Util::KeyParam::Instance()->GetMenuKeyRepeat(Util::EnumMenu::LEFT)) {
 					currentFrame -= 1.f;
 					isPlaying = false;
 				}
-				if (keyD.Repeat()) {
+				if (Util::KeyParam::Instance()->GetMenuKeyRepeat(Util::EnumMenu::RIGHT)) {
 					currentFrame += 1.f;
 					isPlaying = false;
 				}
-				if (keyB.Press()) {
+				if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Reset)) {
 					currentFrame = 0.f;
 					isPlaying = false;
 				}
@@ -175,5 +159,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 終了時にアニメーション・モーションデータを保存
 	chara.Save("data/anim/base");
 	//chara.SaveRange("data/anim/div", 0, 100);
+	Util::KeyParam::Release();
 	return 0;
 }
