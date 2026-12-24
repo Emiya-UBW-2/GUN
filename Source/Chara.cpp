@@ -102,7 +102,7 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 			key.frameNo = static_cast<uint32_t>(frame);
 			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist) * pReferenceChara->CalcGunBaseMat().inverse();
 			key.interpolation = kDefaultVmdInterpolation;
-			};
+		};
 		addArmKey("LEFTARM", CharaBone::LeftWrist);
 		addArmKey("RIGHTARM", CharaBone::RightWrist);
 		//銃のセンターからの座標
@@ -114,7 +114,7 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 			key.localMatrix = pReferenceChara->CalcGunBaseMat() * GetBoneWorldMat(CharaBone::UpperBody).inverse();
 			key.interpolation = kDefaultVmdInterpolation;
 		}
-		});
+	});
 
 	m_motionList.OnAfterSetup();
 	//
@@ -131,16 +131,17 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 		{
 			//アニメを反映
 			for (auto& a : ammoReference) {
-				a.model.SetAnim(0).SetTime(frame);
-				a.model.SetAnim(0).SetPer(1.f);
+				a.model.SetAnim(&a - &ammoReference.front()).SetTime(frame);
+				a.model.SetAnim(&a - &ammoReference.front()).SetPer(1.f);
 				a.model.FlipAnimAll();
 			}
 			// 弾薬の親候補となる各ボーンのワールド行列を取得
-			auto gunCenter = GetGunBaseMat(frame);
+			auto gunCenter = pReferenceChara->CalcGunBaseMat();
+			//銃からの相対座標に変換する
 			const auto rightP = pReferenceChara->GetBoneWorldMat(CharaBone::RightP) * gunCenter.inverse();
 			const auto leftP = pReferenceChara->GetBoneWorldMat(CharaBone::LeftP) * gunCenter.inverse();
 			const auto upperBody = pReferenceChara->GetBoneWorldMat(CharaBone::UpperBody) * gunCenter.inverse();
-			gunCenter = gunCenter * gunCenter.inverse();
+			gunCenter = gunCenter* gunCenter.inverse();
 			// 弾薬0～3を「弾帯(上半身) -> 手(外部親) -> 銃本体」の順で多段階補間して配置
 			Util::Matrix4x4 leftHandToGunMat{};
 			Util::Matrix4x4 rightHandToGunMat{};
@@ -173,11 +174,12 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 				auto& key = targetTrack->keys.back();
 				key.frameNo = static_cast<uint32_t>(frame);
 				key.localMatrix =
-					Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(90)) *
-					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, -0.25f, 0.f)) *
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(),Util::deg2rad(90)) *
+					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f,-0.25f,0.f)) *
 					a.GetBoneWorldMat(AmmoBone::Center);
 				key.interpolation = kDefaultVmdInterpolation;
 			}
 		}
-		});
+	});
+	m_motionList.OnAfterSetup();
 }

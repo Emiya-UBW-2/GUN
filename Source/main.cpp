@@ -34,8 +34,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//*/
 	chara.m_animList.Load("data/anim.dat");
 	chara.m_motionList.Load("data/motion.dat");
+	ReferenceChara referenceChara;
 	{
-		ReferenceChara referenceChara;
 		referenceChara.Setup();
 		//chara.BakeFingerAnim(&referenceChara); 
 		chara.BakeUpperBodyMotion(&referenceChara);
@@ -107,7 +107,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
 				manager.SetScreen(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target);
 
-				//*
+				/*
 				Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
 				manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
 				DxLib::SetupCamera_Perspective(Util::deg2rad(90));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
@@ -159,7 +159,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					//弾の座標を渡す
 					for (auto& a : ammo) {
 						std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-						a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame));
+						a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * gun.model.GetMatrix());
 					}
 					//薬莢のアニメは銃本体側の機能として用意
 					{
@@ -167,7 +167,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 						emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
 						emptyAmmo.model.SetAnim(0).SetPer(1.f);
 						emptyAmmo.model.FlipAnimAll();
-						emptyAmmo.model.SetMatrix(chara.GetGunBaseMat(currentFrame));
+						emptyAmmo.model.SetMatrix(gun.model.GetMatrix());
 					}
 				}
 				// キャラクター更新
@@ -190,10 +190,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 			// 3Dモデル描画
 			{
-				chara.model.DrawModel();
-				for (const auto& a : ammo) a.model.DrawModel();
+				for (const auto& a : ammo) { a.model.DrawModel(); }
 				emptyAmmo.model.DrawModel();
 				gun.model.DrawModel();
+				chara.model.DrawModel();
 			}
 
 			// UI描画
