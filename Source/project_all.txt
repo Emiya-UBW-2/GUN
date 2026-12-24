@@ -205,35 +205,30 @@ FILE: main.cpp
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Chara chara;
-	Gun gun;
-	std::array<Ammo, 4> ammo; // リロード用の予備弾薬4発
-	Ammo emptyAmmo;           // 排莢用の空薬莢
+	std::array<Ammo, 4> ammo;
+	Ammo emptyAmmo;
 
-
-	//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
-	//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
 	// 各モデルおよびリグの初期化・ロード
 	chara.Load("data/Main/model.pmx");
-	gun.Load("data/Mod870/model.pmx");
+	chara.gun.Load("data/Mod870/model.pmx");
 	for (auto& a : ammo) {
 		a.Load("data/Ammo/model.pmx");
 	}
 	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
-
-	//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-	/*
-	gun.LoadByVMD("data/Mod870/model000.vmd");
-	chara.LoadByVMD("data/Rig/model_rig000.vmd");
-	//*/
-	chara.m_animList.Load("data/anim.dat");
-	chara.m_motionList.Load("data/motion.dat");
-	gun.m_motionList.Load("data/gunmotion.dat");
+	//dat空のモーションデータのロード
+	chara.Load("data");
 	{
+		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
+		//chara.gun.LoadByVMD("data/Mod870/model000.vmd");
+		//chara.LoadByVMD("data/Rig/model_rig000.vmd");
+		//リファレンスオブジェクトからベイクが必要な場合に使用する処理
+		/*
 		ReferenceChara referenceChara;
 		referenceChara.Setup();
 		//chara.BakeFingerAnim(&referenceChara); 
-		chara.BakeUpperBodyMotion(&referenceChara);
-		chara.BakeArmIk(&referenceChara);
+		//chara.BakeUpperBodyMotion(&referenceChara);
+		//chara.BakeArmIk(&referenceChara);
+		//*/
 	}
 	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
 	for (auto& track : chara.m_motionList.m_tracks) {
@@ -277,7 +272,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			prevMouseRight = isRightDown;
 
 			// UI更新
-			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, gun, currentFrame);
+			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, currentFrame);
 			if (uiResult.stopPlayback) {
 				isPlaying = false;
 			}
@@ -339,44 +334,20 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 			//モデルに反映
 			{
-				// 銃・弾薬の更新
-				{
-					// 手持ち位置(CalcGunBaseMat)と胸元スリング位置(GetSlingMat)をウェイトで補間
-					gun.model.SetAnim(0).SetTime(currentFrame);
-					gun.model.SetAnim(0).SetPer(1.f);
-					gun.model.FlipAnimAll();
-					gun.model.SetMatrix(Util::Lerp(
-						chara.GetGunBaseMat(currentFrame),
-						chara.GetSlingMat(),
-						chara.m_animList.GetOrCreate("Sling")->Evaluate(currentFrame).GetWeight()
-					));
-					//弾の座標を渡す
-					for (auto& a : ammo) {
-						std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-						a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * gun.model.GetMatrix());
-					}
-					//薬莢のアニメは銃本体側の機能として用意
-					{
-						// 空薬莢は銃の中心基準でアニメーション再生
-						emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
-						emptyAmmo.model.SetAnim(0).SetPer(1.f);
-						emptyAmmo.model.FlipAnimAll();
-						emptyAmmo.model.SetMatrix(gun.model.GetMatrix());
-					}
-				}
 				// キャラクター更新
+				chara.ApplyFrame(currentFrame);
+				//弾の座標を渡す
+				for (auto& a : ammo) {
+					std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
+					a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
+				}
+				//薬莢のアニメは銃本体側の機能として用意
 				{
-					chara.SetRightArmMat(Util::Lerp(
-						chara.m_motionList.GetOrCreate("RIGHTARM")->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame),
-						gun.CalcRightHandGripMat(),
-						chara.m_animList.GetOrCreate("RightGun")->Evaluate(currentFrame).GetWeight()
-					));
-					chara.SetLeftArmMat(Util::Lerp(
-						chara.m_motionList.GetOrCreate("LEFTARM")->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame),
-						gun.CalcLeftHandGripMat(),
-						chara.m_animList.GetOrCreate("LeftGun")->Evaluate(currentFrame).GetWeight()
-					));
-					chara.ApplyFrame(currentFrame);
+					// 空薬莢は銃の中心基準でアニメーション再生
+					emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
+					emptyAmmo.model.SetAnim(0).SetPer(1.f);
+					emptyAmmo.model.FlipAnimAll();
+					emptyAmmo.model.SetMatrix(chara.gun.model.GetMatrix());
 				}
 			}
 
@@ -384,7 +355,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			{
 				for (const auto& a : ammo) { a.model.DrawModel(); }
 				emptyAmmo.model.DrawModel();
-				gun.model.DrawModel();
+				chara.gun.model.DrawModel();
 				chara.model.DrawModel();
 			}
 
@@ -395,9 +366,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	}
 
 	// 終了時にアニメーション・モーションデータを保存
-	chara.m_animList.Save("data/anim.dat");
-	chara.m_motionList.Save("data/motion.dat");
-	gun.m_motionList.Save("data/gunmotion.dat");
+	chara.Save("data");
+	chara.SaveRange("data/div", 0, 100);
 	return 0;
 }
  
@@ -910,7 +880,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 }
 
 MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-	Chara& chara, Gun& gun, float& currentFrame) {
+	Chara& chara, float& currentFrame) {
 	UpdateResult result{};
 	m_mouseX = mouseX;
 	m_mouseY = mouseY;
@@ -977,9 +947,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 
 	m_keyS.Update();
 	if (isCtrlDown && m_keyS.Press()) {
-		chara.m_animList.Save("data/anim.dat");
-		chara.m_motionList.Save("data/motion.dat");
-		gun.m_motionList.Save("data/gunmotion.dat");
+		chara.Save("data");
 		m_saveNoticeTimer = 120;
 	}
 
@@ -1025,6 +993,9 @@ FILE: Chara.h
 #include "DxLib.h"
 #include "Util/MV1.hpp"
 
+//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
+//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
+
 static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& outputPath,
 	const std::string& targetPrefix, const std::string& newName) {
 	if (newName.size() > 14) {
@@ -1058,6 +1029,11 @@ static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& 
 		offset += recordSize;
 	}
 
+	// 親ディレクトリが指定されていて、存在しない場合は作成
+	std::filesystem::path path = outputPath;
+	if (path.has_parent_path()) {
+		std::filesystem::create_directories(path.parent_path());
+	}
 	std::ofstream ofs(outputPath, std::ios::binary);
 	if (!ofs) return false;
 	ofs.write(buffer.data(), buffer.size());
@@ -1516,6 +1492,11 @@ public:
 	}
 	// 独自のテキスト形式(.dat)でファイル保存
 	void Save(const char* filePath) const {
+		// 親ディレクトリが指定されていて、存在しない場合は作成
+		std::filesystem::path path = filePath;
+		if (path.has_parent_path()) {
+			std::filesystem::create_directories(path.parent_path());
+		}
 		std::ofstream out(filePath);
 		if (!out.is_open()) return;
 		for (const auto& track : m_tracks) {
@@ -1561,6 +1542,46 @@ public:
 		OnAfterSetup();
 	}
 	virtual void OnAfterSetup() = 0;
+public:
+	// 指定区間 [startFrame, endFrame] を切り出し、0フレーム始まりにシフトしたトラックリストを生成
+	static void ExtractRange(const TrackListBase& base, TrackListBase* target, uint32_t startFrame, uint32_t endFrame) {
+		if (startFrame > endFrame) return;
+		const uint32_t duration = endFrame - startFrame;
+
+		for (const auto& track : base.m_tracks) {
+			if (track.keys.empty()) continue;
+
+			AnimTrack<T> newTrack;
+			newTrack.name = track.name;
+			newTrack.targetId = track.targetId;
+
+			// 1. 開始境界 (0F) のキーを補間値で打点（区間全体の初期姿勢を確定）
+			T startItem = track.Evaluate(static_cast<float>(startFrame));
+			startItem.frameNo = 0;
+			newTrack.keys.push_back(std::move(startItem));
+
+			// 2. 区間内部 (startFrame < f < endFrame) の既存キーをシフトしてコピー
+			for (const auto& key : track.keys) {
+				const uint32_t f = key.GetFrameNo();
+				if (f > startFrame && f < endFrame) {
+					T midItem = key;
+					midItem.frameNo = f - startFrame;
+					newTrack.keys.push_back(std::move(midItem));
+				}
+			}
+
+			// 3. 終了境界 (endFrame - startFrame) のキーを補間値で打点
+			if (duration > 0) {
+				T endItem = track.Evaluate(static_cast<float>(endFrame));
+				endItem.frameNo = duration;
+				newTrack.keys.push_back(std::move(endItem));
+			}
+
+			target->m_tracks.push_back(std::move(newTrack));
+		}
+
+		target->OnAfterSetup();
+	}
 };
 
 // ボーンアニメーションリスト
@@ -1826,20 +1847,55 @@ public:
 class Chara : public ModelBase<CharaBone> {
 public:
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
+	Gun gun;
 	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
+private:
+	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
+	const auto GetSlingMat() const noexcept {
+		Util::VECTOR3D pos = GetBoneWorldMat(CharaBone::SlingPos).pos();
+		Util::VECTOR3D yVec = GetBoneWorldMat(CharaBone::SlingYVec).pos() - pos;
+		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
+		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
+	}
+public:
+	void Load(const std::string& Path) {
+		m_animList.Load((Path + "/anim.dat").c_str());
+		gun.m_motionList.Load((Path + "/gunmotion.dat").c_str());
+		m_motionList.Load((Path + "/motion.dat").c_str());
+	}
+	void Save(const std::string& Path) {
+		m_animList.Save((Path + "/anim.dat").c_str());
+		gun.m_motionList.Save((Path + "/gunmotion.dat").c_str());
+		m_motionList.Save((Path + "/motion.dat").c_str());
+	}
+	void SaveRange(const std::string& Path, uint32_t startFrame, uint32_t endFrame) {
+		{
+			MorphList tmp;
+			MorphList::ExtractRange(m_animList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/anim.dat").c_str());
+		}
+		{
+			MotionList tmp;
+			MotionList::ExtractRange(gun.m_motionList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/gunmotion.dat").c_str());
+		}
+		{
+			MotionList tmp;
+			MotionList::ExtractRange(m_motionList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/motion.dat").c_str());
+		}
+	}
 public:
 	// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
 	void BakeFingerAnim(ReferenceChara* pReferenceChara);
 	void BakeUpperBodyMotion(ReferenceChara* pReferenceChara);
 	void BakeArmIk(ReferenceChara* pReferenceChara);
 
-	const auto GetAnimTotalTime() const noexcept {
-		return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime());
-	}
+	const auto GetAnimTotalTime() const noexcept { return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime()); }
 
 	// VMDファイルからボーンモーションデータのみを抽出してパース
 	void LoadByVMD(const std::string& filePath) {
@@ -1856,50 +1912,57 @@ public:
 		}
 	}
 
-	// 右腕（肩〜肘〜手首）に2ボーンIKを適用
-	void SetRightArmMat(const Util::Matrix4x4& targetMat) {
+	// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
+	void ApplyFrame(float frame) {
+		// キャラクター更新
+		{
+			for (const auto& track : m_motionList.GetList()) {
+				if (track.GetTargetId() == -1) continue;
+				CharaBone bone = static_cast<CharaBone>(track.GetTargetId());
+				ResetBoneLocalMatrix(bone);
+				SetBoneLocalMatrix(bone, track.Evaluate(frame).GetLocalMatrix() * GetBoneLocalMat(bone));
+			}
+			for (const auto& track : m_animList.GetList()) {
+				if (track.GetTargetId() == -1) continue;
+				model.SetAnim(track.GetTargetId()).SetPer(track.Evaluate(frame).GetWeight());
+			}
+			model.SetAnim(0).SetPer(1.f);
+			model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
+			model.FlipAnimAll();
+		}
+		auto gunBaseMat = m_motionList.GetOrCreate("GunBaseMat")->Evaluate(frame).GetLocalMatrix()* GetBoneWorldMat(CharaBone::UpperBody);
+		// 銃・弾薬の更新
+		{
+			gun.model.SetAnim(0).SetTime(frame);
+			gun.model.SetAnim(0).SetPer(1.f);
+			gun.model.FlipAnimAll();
+			gun.model.SetMatrix(Util::Lerp(
+				gunBaseMat,
+				GetSlingMat(),
+				m_animList.GetOrCreate("Sling")->Evaluate(frame).GetWeight()
+			));
+		}
+		//腕IK反映
 		Draw::IK_RightArm(&model,
 			GetBoneInfo(CharaBone::RightArm).boneId, GetBoneInfo(CharaBone::RightArm).localMat,
 			GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
 			GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
-			targetMat);
-	}
-
-	// 左腕（肩〜肘〜手首）に2ボーンIKを適用
-	void SetLeftArmMat(const Util::Matrix4x4& targetMat) {
+			Util::Lerp(
+				m_motionList.GetOrCreate("RIGHTARM")->Evaluate(frame).GetLocalMatrix() * gunBaseMat,
+				gun.CalcRightHandGripMat(),
+				m_animList.GetOrCreate("RightGun")->Evaluate(frame).GetWeight()
+			)
+		);
 		Draw::IK_LeftArm(&model,
 			GetBoneInfo(CharaBone::LeftArm).boneId, GetBoneInfo(CharaBone::LeftArm).localMat,
 			GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
 			GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
-			targetMat);
-	}
-
-	const auto GetGunBaseMat(float frame) noexcept {
-		return m_motionList.GetOrCreate("GunBaseMat")->Evaluate(frame).GetLocalMatrix() * GetBoneWorldMat(CharaBone::UpperBody);
-	}
-	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
-	const auto GetSlingMat() const noexcept {
-		Util::VECTOR3D pos = GetBoneWorldMat(CharaBone::SlingPos).pos();
-		Util::VECTOR3D yVec = GetBoneWorldMat(CharaBone::SlingYVec).pos() - pos;
-		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
-		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
-	}
-
-	// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
-	void ApplyFrame(float frame) {
-		for (const auto& track : m_motionList.GetList()) {
-			if (track.GetTargetId() == -1) continue;
-			CharaBone bone = static_cast<CharaBone>(track.GetTargetId());
-			ResetBoneLocalMatrix(bone);
-			SetBoneLocalMatrix(bone, track.Evaluate(frame).GetLocalMatrix() * GetBoneLocalMat(bone));
-		}
-		for (const auto& track : m_animList.GetList()) {
-			if (track.GetTargetId() == -1) continue;
-			model.SetAnim(track.GetTargetId()).SetPer(track.Evaluate(frame).GetWeight());
-		}
-		model.SetAnim(0).SetPer(1.f);
-		model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
-		model.FlipAnimAll();
+			Util::Lerp(
+				m_motionList.GetOrCreate("LEFTARM")->Evaluate(frame).GetLocalMatrix() * gunBaseMat,
+				gun.CalcLeftHandGripMat(),
+				m_animList.GetOrCreate("LeftGun")->Evaluate(frame).GetWeight()
+			)
+		);
 	}
 };
 
@@ -2043,7 +2106,7 @@ public:
 
 	void Init();
 	UpdateResult Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-		Chara& chara, Gun& gun, float& currentFrame);
+		Chara& chara, float& currentFrame);
 	void Draw(const Chara& chara, float currentFrame) const;
 };
  

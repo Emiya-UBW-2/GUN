@@ -12,35 +12,30 @@
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Chara chara;
-	Gun gun;
-	std::array<Ammo, 4> ammo; // リロード用の予備弾薬4発
-	Ammo emptyAmmo;           // 排莢用の空薬莢
+	std::array<Ammo, 4> ammo;
+	Ammo emptyAmmo;
 
-
-	//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
-	//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
 	// 各モデルおよびリグの初期化・ロード
 	chara.Load("data/Main/model.pmx");
-	gun.Load("data/Mod870/model.pmx");
+	chara.gun.Load("data/Mod870/model.pmx");
 	for (auto& a : ammo) {
 		a.Load("data/Ammo/model.pmx");
 	}
 	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
-
-	//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-	/*
-	gun.LoadByVMD("data/Mod870/model000.vmd");
-	chara.LoadByVMD("data/Rig/model_rig000.vmd");
-	//*/
-	chara.m_animList.Load("data/anim.dat");
-	chara.m_motionList.Load("data/motion.dat");
-	gun.m_motionList.Load("data/gunmotion.dat");
+	//dat空のモーションデータのロード
+	chara.Load("data");
 	{
+		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
+		//chara.gun.LoadByVMD("data/Mod870/model000.vmd");
+		//chara.LoadByVMD("data/Rig/model_rig000.vmd");
+		//リファレンスオブジェクトからベイクが必要な場合に使用する処理
+		/*
 		ReferenceChara referenceChara;
 		referenceChara.Setup();
 		//chara.BakeFingerAnim(&referenceChara); 
-		chara.BakeUpperBodyMotion(&referenceChara);
-		chara.BakeArmIk(&referenceChara);
+		//chara.BakeUpperBodyMotion(&referenceChara);
+		//chara.BakeArmIk(&referenceChara);
+		//*/
 	}
 	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
 	for (auto& track : chara.m_motionList.m_tracks) {
@@ -84,7 +79,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			prevMouseRight = isRightDown;
 
 			// UI更新
-			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, gun, currentFrame);
+			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, currentFrame);
 			if (uiResult.stopPlayback) {
 				isPlaying = false;
 			}
@@ -146,44 +141,20 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 			//モデルに反映
 			{
-				// 銃・弾薬の更新
-				{
-					// 手持ち位置(CalcGunBaseMat)と胸元スリング位置(GetSlingMat)をウェイトで補間
-					gun.model.SetAnim(0).SetTime(currentFrame);
-					gun.model.SetAnim(0).SetPer(1.f);
-					gun.model.FlipAnimAll();
-					gun.model.SetMatrix(Util::Lerp(
-						chara.GetGunBaseMat(currentFrame),
-						chara.GetSlingMat(),
-						chara.m_animList.GetOrCreate("Sling")->Evaluate(currentFrame).GetWeight()
-					));
-					//弾の座標を渡す
-					for (auto& a : ammo) {
-						std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-						a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * gun.model.GetMatrix());
-					}
-					//薬莢のアニメは銃本体側の機能として用意
-					{
-						// 空薬莢は銃の中心基準でアニメーション再生
-						emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
-						emptyAmmo.model.SetAnim(0).SetPer(1.f);
-						emptyAmmo.model.FlipAnimAll();
-						emptyAmmo.model.SetMatrix(gun.model.GetMatrix());
-					}
-				}
 				// キャラクター更新
+				chara.ApplyFrame(currentFrame);
+				//弾の座標を渡す
+				for (auto& a : ammo) {
+					std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
+					a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
+				}
+				//薬莢のアニメは銃本体側の機能として用意
 				{
-					chara.SetRightArmMat(Util::Lerp(
-						chara.m_motionList.GetOrCreate("RIGHTARM")->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame),
-						gun.CalcRightHandGripMat(),
-						chara.m_animList.GetOrCreate("RightGun")->Evaluate(currentFrame).GetWeight()
-					));
-					chara.SetLeftArmMat(Util::Lerp(
-						chara.m_motionList.GetOrCreate("LEFTARM")->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame),
-						gun.CalcLeftHandGripMat(),
-						chara.m_animList.GetOrCreate("LeftGun")->Evaluate(currentFrame).GetWeight()
-					));
-					chara.ApplyFrame(currentFrame);
+					// 空薬莢は銃の中心基準でアニメーション再生
+					emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
+					emptyAmmo.model.SetAnim(0).SetPer(1.f);
+					emptyAmmo.model.FlipAnimAll();
+					emptyAmmo.model.SetMatrix(chara.gun.model.GetMatrix());
 				}
 			}
 
@@ -191,7 +162,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			{
 				for (const auto& a : ammo) { a.model.DrawModel(); }
 				emptyAmmo.model.DrawModel();
-				gun.model.DrawModel();
+				chara.gun.model.DrawModel();
 				chara.model.DrawModel();
 			}
 
@@ -202,23 +173,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	}
 
 	// 終了時にアニメーション・モーションデータを保存
-	chara.m_animList.Save("data/anim.dat");
-	chara.m_motionList.Save("data/motion.dat");
-	gun.m_motionList.Save("data/gunmotion.dat");
-	{
-		MorphList tmp;
-		MorphList::ExtractRange(chara.m_animList, &tmp, 0, 100);
-		tmp.Save("data/div/anim.dat");
-	}
-	{
-		MotionList tmp;
-		MotionList::ExtractRange(gun.m_motionList, &tmp, 0, 100);
-		tmp.Save("data/div/gunmotion.dat");
-	}
-	{
-		MotionList tmp;
-		MotionList::ExtractRange(chara.m_motionList, &tmp, 0, 100);
-		tmp.Save("data/div/motion.dat");
-	}
+	chara.Save("data");
+	//chara.SaveRange("data/div", 0, 100);
 	return 0;
 }
