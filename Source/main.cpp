@@ -9,6 +9,44 @@
 #include "Chara.h"
 #include "UI.h"
 
+bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& outputPath,
+	const std::string& targetPrefix, const std::string& newName) {
+	if (newName.size() > 14) {
+		return false;
+	}
+
+	std::ifstream ifs(inputPath, std::ios::binary);
+	if (!ifs) return false;
+
+	std::vector<char> buffer((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	ifs.close();
+
+	// VMDヘッダ(30 + 20 = 50バイト)の直後にボーンフレーム数(4バイト)がある
+	if (buffer.size() < 54) return false;
+
+	uint32_t frameCount = 0;
+	std::memcpy(&frameCount, &buffer[50], sizeof(uint32_t));
+
+	size_t offset = 54;
+	const size_t recordSize = 111;
+
+	for (uint32_t i = 0; i < frameCount; ++i) {
+		if (offset + recordSize > buffer.size()) break;
+
+		// 先頭15バイトが targetPrefix で始まっているか判定
+		if (std::strncmp(&buffer[offset], targetPrefix.c_str(), targetPrefix.size()) == 0) {
+			// 15バイト領域を一度 0x00 でクリアしてから新しい名前をコピー
+			std::memset(&buffer[offset], 0, 15);
+			std::memcpy(&buffer[offset], newName.c_str(), newName.size());
+		}
+		offset += recordSize;
+	}
+
+	std::ofstream ofs(outputPath, std::ios::binary);
+	if (!ofs) return false;
+	ofs.write(buffer.data(), buffer.size());
+	return true;
+}
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	ReferenceChara referenceChara;
@@ -17,6 +55,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	std::array<Ammo, 4> ammo; // リロード用の予備弾薬4発
 	Ammo emptyAmmo;           // 排莢用の空薬莢
 
+
+	//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
+	//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
 	// 各モデルおよびリグの初期化・ロード
 	referenceChara.Setup();
 	chara.Load("data/Main/model.pmx");
@@ -34,7 +75,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	chara.m_motionList.Load("data/motion.dat");
 	//chara.BakeFingerAnim(&referenceChara); 
 	//chara.BakeUpperBodyMotion(&referenceChara);
-	//chara.BakeArmIk(&referenceChara);
+	chara.BakeArmIk(&referenceChara);
 
 	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
 	for (auto& track : chara.m_motionList.m_tracks) {
@@ -146,7 +187,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				gun.model.SetAnim(0).SetTime(currentFrame);
 				gun.model.SetAnim(0).SetPer(1.f);
 				gun.model.FlipAnimAll();
-				gun.model.SetFrameLocalMatrix(1, Util::Matrix4x4::identity());
 				// 手持ち位置(CalcGunBaseMat)と胸元スリング位置(GetSlingMat)をウェイトで補間
 				gun.model.SetMatrix(Util::Lerp(
 					referenceChara.CalcGunBaseMat(),

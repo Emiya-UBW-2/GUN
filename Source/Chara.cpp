@@ -98,7 +98,7 @@ void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
-			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist);
+			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist);// *GetBoneWorldMat(CharaBone::UpperBody).inverse();
 			key.interpolation = kDefaultVmdInterpolation;
 		};
 		addArmKey("LEFTARM", CharaBone::LeftWrist);
