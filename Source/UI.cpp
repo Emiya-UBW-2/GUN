@@ -503,7 +503,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 }
 
 MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-	Chara& chara, float& currentFrame) {
+	Chara& chara, Gun& gun, float& currentFrame) {
 	UpdateResult result{};
 	m_mouseX = mouseX;
 	m_mouseY = mouseY;
@@ -572,6 +572,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 	if (isCtrlDown && m_keyS.Press()) {
 		chara.m_animList.Save("data/anim.dat");
 		chara.m_motionList.Save("data/motion.dat");
+		gun.m_motionList.Save("data/gunmotion.dat");
 		m_saveNoticeTimer = 120;
 	}
 

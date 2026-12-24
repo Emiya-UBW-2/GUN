@@ -112,6 +112,6 @@ public:
 
 	void Init();
 	UpdateResult Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-		Chara& chara, float& currentFrame);
+		Chara& chara, Gun& gun, float& currentFrame);
 	void Draw(const Chara& chara, float currentFrame) const;
 };

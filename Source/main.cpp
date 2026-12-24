@@ -28,12 +28,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
 
 	//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-	/* 
-	chara.LoadByVMD("data/M870/model000.vmd");
+	/*
+	gun.LoadByVMD("data/Mod870/model000.vmd");
 	chara.LoadByVMD("data/Rig/model_rig000.vmd");
 	//*/
 	chara.m_animList.Load("data/anim.dat");
 	chara.m_motionList.Load("data/motion.dat");
+	gun.m_motionList.Load("data/gunmotion.dat");
 	{
 		ReferenceChara referenceChara;
 		referenceChara.Setup();
@@ -83,7 +84,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			prevMouseRight = isRightDown;
 
 			// UI更新
-			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, currentFrame);
+			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, gun, currentFrame);
 			if (uiResult.stopPlayback) {
 				isPlaying = false;
 			}
@@ -172,15 +173,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				}
 				// キャラクター更新
 				{
-					chara.model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
-					chara.model.FlipAnimAll();
 					chara.SetRightArmMat(Util::Lerp(
-						chara.m_motionList.GetOrCreate("RIGHTARM")->Evaluate(currentFrame).GetLocalMatrix() * gun.GetBoneWorldMat(GunBone::Center),
+						chara.m_motionList.GetOrCreate("RIGHTARM")->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame),
 						gun.CalcRightHandGripMat(),
 						chara.m_animList.GetOrCreate("RightGun")->Evaluate(currentFrame).GetWeight()
 					));
 					chara.SetLeftArmMat(Util::Lerp(
-						chara.m_motionList.GetOrCreate("LEFTARM")->Evaluate(currentFrame).GetLocalMatrix() * gun.GetBoneWorldMat(GunBone::Center),
+						chara.m_motionList.GetOrCreate("LEFTARM")->Evaluate(currentFrame).GetLocalMatrix() * chara.GetGunBaseMat(currentFrame),
 						gun.CalcLeftHandGripMat(),
 						chara.m_animList.GetOrCreate("LeftGun")->Evaluate(currentFrame).GetWeight()
 					));
@@ -205,5 +204,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 終了時にアニメーション・モーションデータを保存
 	chara.m_animList.Save("data/anim.dat");
 	chara.m_motionList.Save("data/motion.dat");
+	gun.m_motionList.Save("data/gunmotion.dat");
 	return 0;
 }

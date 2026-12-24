@@ -612,7 +612,6 @@ enum class CharaBone {
 	Dummy, // 腕IKダミー（リグ側での銃の基準位置）
 	Max,
 };
-
 // CharaBoneに対応するPMXモデル上の日本語ボーン名
 static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] = {
 	"センター",
@@ -645,7 +644,6 @@ enum class GunBone {
 	ADSPos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
 	Max,
 };
-
 // GunBoneに対応するPMXモデル上のボーン名
 static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
 	"センター",
@@ -659,11 +657,11 @@ enum class AmmoBone {
 	Center,
 	Max,
 };
-
 // AmmoBoneに対応するPMXモデル上のボーン名
 static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = {
 	"センター",
 };
+
 // MV1モデルとボーン配列を管理する共通基底クラス
 template<class BoneT>
 class ModelBase {
@@ -719,9 +717,26 @@ private:
 
 // 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
 class Gun : public ModelBase<GunBone> {
+public:
+	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
+public:
+	// VMDファイルからボーンモーションデータのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		std::ifstream file(filePath, std::ios::binary);
+		if (!file) return;
+
+		file.seekg(50, std::ios::beg);
+		uint32_t motionCount{};
+		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
+		if (motionCount > 0) {
+			std::vector<VmdMotionRecord> motion(motionCount);
+			file.read(reinterpret_cast<char*>(motion.data()), static_cast<std::streamsize>(motion.size() * sizeof(VmdMotionRecord)));
+			m_motionList.Parse(motion);
+		}
+	}
 public:
 	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
 	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
@@ -745,11 +760,11 @@ public:
 
 // 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）
 class ReferenceChara : public ModelBase<CharaBone> {
-public:
 	MorphList m_morphList;
+public:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
-
+public:
 	// 腕IKダミーボーンから銃の基準ワールド行列を算出
 	Util::Matrix4x4 CalcGunBaseMat() const noexcept {
 		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90)) * GetBoneWorldMat(CharaBone::Dummy);
@@ -777,8 +792,8 @@ public:
 
 	void Setup() {
 		Load("data/Rig/model_rig.pmx");
-		m_morphList.Load("data/morph.dat");
-		m_morphList.Save("data/morph.dat");
+		m_morphList.Load("data/Rig/morph.dat");
+		m_morphList.Save("data/Rig/morph.dat");
 	}
 
 	// 指定フレームでのリグ姿勢および手の握りモーフ（グー・パー）を更新
@@ -870,6 +885,8 @@ public:
 			if (track.GetTargetId() == -1) continue;
 			model.SetAnim(track.GetTargetId()).SetPer(track.Evaluate(frame).GetWeight());
 		}
+		model.SetAnim(0).SetPer(1.f);
+		model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
 		model.FlipAnimAll();
 	}
 };
