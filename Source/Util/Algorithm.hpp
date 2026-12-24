@@ -40,9 +40,7 @@ namespace Util {
 		}// サイズ
 		inline VECTOR2D normalized(void) const noexcept {
 			float Size = magnitude();
-			if (Size <= 0.0f) {
-				return vget(-1.0f, -1.0f);
-			}
+			if (Size <= 0.0f) { return zero(); }
 			return *this / Size;
 		}		// 正規化
 		inline float sqrMagnitude(void) const noexcept { return this->x * this->x + this->y * this->y; }		// サイズ

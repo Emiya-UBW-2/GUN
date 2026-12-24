@@ -427,6 +427,9 @@ namespace Util {
 	}
 }
 
+constexpr int kWindowWidth = 1280;
+constexpr int kWindowHeight = 720;
+
 class Manager {
 public:
 	int ScreenWidth{};
@@ -434,12 +437,13 @@ public:
 	int BufferScreen{};
 	LONGLONG	TickTime{ 0 };
 	int UpdateTickCount{ 1 };
+
 public:
 	Manager() {
 		DxLib::SetOutApplicationLogValidFlag(FALSE);
 		//DxLib::SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
 		DxLib::ChangeWindowMode(TRUE);
-		DxLib::SetGraphMode(1920, 1080, 32);
+		DxLib::SetGraphMode(kWindowWidth, kWindowHeight, 32);
 		DxLib::SetUseDirectInputFlag(TRUE);
 		DxLib::SetDirectInputMouseMode(TRUE);
 		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);
@@ -458,10 +462,10 @@ public:
 		ScreenWidth = GetSystemMetrics(SM_CXSCREEN);
 		ScreenHeight = GetSystemMetrics(SM_CYSCREEN);
 
-		DxLib::SetWindowPosition((ScreenWidth - 1920) / 2, (ScreenHeight - 1080) / 2);
-		DxLib::SetWindowSize(1920, 1080);
+		DxLib::SetWindowPosition((ScreenWidth - kWindowWidth) / 2, (ScreenHeight - kWindowHeight) / 2);
+		DxLib::SetWindowSize(kWindowWidth, kWindowHeight);
 
-		BufferScreen = MakeScreen(1920, 1080, FALSE);
+		BufferScreen = MakeScreen(kWindowWidth, kWindowHeight, FALSE);
 	}
 	~Manager() {
 		DxLib::DxLib_End();
@@ -496,7 +500,7 @@ public:
 		{
 			DxLib::DrawExtendGraph(
 				0, 0,
-				1920 * Util::BaseDPI / Util::GetDPI(), 1080 * Util::BaseDPI / Util::GetDPI(),
+				kWindowWidth * Util::BaseDPI / Util::GetDPI(), kWindowHeight * Util::BaseDPI / Util::GetDPI(),
 				BufferScreen, FALSE);
 		}
 		DxLib::ScreenFlip();

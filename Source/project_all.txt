@@ -1,0 +1,3737 @@
+================================================== 
+FILE: Chara.cpp 
+================================================== 
+﻿#include "Chara.h"
+
+namespace {
+	// ReferenceChara を 0 フレームから終了時間まで step 刻みで進めつつ各フレームをベイクする共通ヘルパー
+	template<typename Func>
+	void BakeFrames(ReferenceChara* pRef, float step, Func&& callback) {
+		const float maxTime = pRef->ReferenceMaxTime();
+		float frame = 0.f;
+		while (true) {
+			pRef->UpdatePose(frame);
+			callback(frame);
+			if (frame >= maxTime) break;
+			frame = std::clamp(frame + step, 0.f, maxTime);
+		}
+	}
+}
+
+// リグキャラクターの各指関節の曲げ角度から、メインキャラクター用の指アニメーションブレンド率(14〜23)をベイク
+void Chara::BakeFingerAnim(ReferenceChara* pReferenceChara) {
+	for (const auto& finger : kFingerList) {
+		m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
+	}
+
+	constexpr float maxRad = Util::deg2rad(60); // 100%曲げとみなす平均角度（60度）
+	constexpr float minPer = -1.0f;
+	constexpr float maxPer = 1.0f;
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		for (const auto& finger : kFingerList) {
+			const int startIdx = static_cast<int>(finger.startBone);
+			const int endIdx = static_cast<int>(finger.endBone);
+			const int maxCount = endIdx - startIdx + 1;
+
+			// 対象指の複数関節の回転角を合算して平均化
+			float rad = 0.f;
+			for (int i = startIdx; i <= endIdx; ++i) {
+				CharaBone bone = static_cast<CharaBone>(i);
+				if (pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+
+				rad += MathUtil::GetSignedMatrixRotationAngle(
+					pReferenceChara->GetBoneLocalMat(bone).rotation().get(),
+					finger.bendAxis
+				);
+			}
+
+			rad /= static_cast<float>(maxCount);
+			// 割合(-1.0～1.0)に正規化し、小数点第2位で丸める
+			float ratio = std::clamp(rad / maxRad, minPer, maxPer);
+			ratio = std::round(ratio * 100.f) / 100.f;
+
+			auto* targetTrack = m_animList.GetOrCreate(std::to_string(finger.animIndex));
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.weight = ratio;
+		}
+	});
+
+	m_animList.OnAfterSetup();
+}
+
+// リグキャラクターの上半身〜右手捩までのボーン回転をメインキャラクターの m_motionList へベイク
+void Chara::BakeUpperBodyMotion(ReferenceChara* pReferenceChara) {
+	constexpr int startBone = static_cast<int>(CharaBone::UpperBody);
+	constexpr int endBone = static_cast<int>(CharaBone::RightHandTwist);
+
+	for (int i = startBone; i <= endBone; ++i) {
+		CharaBone bone = static_cast<CharaBone>(i);
+		if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+		m_motionList.GetOrCreate(GetBoneName(bone))->keys.clear();
+	}
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		for (int i = startBone; i <= endBone; ++i) {
+			CharaBone bone = static_cast<CharaBone>(i);
+			if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+
+			auto* targetTrack = m_motionList.GetOrCreate(GetBoneName(bone));
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->GetBoneLocalMat(bone).rotation();
+			key.interpolation = kDefaultVmdInterpolation;
+		}
+	});
+
+	m_motionList.OnAfterSetup();
+}
+
+// リグキャラクターの左右手首のワールド姿勢を IK ターゲット軌道("LEFTARM", "RIGHTARM")としてベイク
+void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
+	m_motionList.GetOrCreate("LEFTARM")->keys.clear();
+	m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		auto addArmKey = [&](const char* name, CharaBone wrist) {
+			auto* targetTrack = m_motionList.GetOrCreate(name);
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist);
+			key.interpolation = kDefaultVmdInterpolation;
+		};
+		addArmKey("LEFTARM", CharaBone::LeftWrist);
+		addArmKey("RIGHTARM", CharaBone::RightWrist);
+	});
+
+	m_motionList.OnAfterSetup();
+}
+ 
+ 
+================================================== 
+FILE: main.cpp 
+================================================== 
+﻿#define NOMINMAX
+#include <string>
+#include <vector>
+#include <array>
+#include <algorithm>
+#include <format>
+#include "DxLib.h"
+#include "Util/MV1.hpp"
+#include "Chara.h"
+
+namespace {
+	// キー入力状態管理用ヘルパー（1フレームにつき1回 Update() を呼んで使用）
+	class KeyInput {
+		static constexpr int kRepeatStartFrame = 30; // リピート開始までの待機フレーム数
+		static constexpr int kRepeatInterval = 3;    // リピート発生間隔（フレーム）
+
+		int m_keyCode;
+		int m_holdFrames = 0; // 押し続けられているフレーム数（0: 未押下, 1: 押した瞬間, 2以上: 押し続け）
+	public:
+		explicit KeyInput(int keyCode) noexcept : m_keyCode(keyCode) {}
+
+		// 毎フレーム1回呼び出して入力状態を更新
+		void Update() noexcept {
+			if (DxLib::CheckHitKey(m_keyCode) != 0) {
+				++m_holdFrames;
+			}
+			else {
+				m_holdFrames = 0;
+			}
+		}
+
+		// 押した瞬間（従来の Trigger に相当）
+		bool Press() const noexcept {
+			return m_holdFrames == 1;
+		}
+
+		// 押し続けている間ずっと有効
+		bool Down() const noexcept {
+			return m_holdFrames > 0;
+		}
+
+		// 押した瞬間(1F)と、押してから30F経過後(31F目以降)に3F間隔で有効
+		bool Repeat() const noexcept {
+			if (m_holdFrames == 1) return true;
+			if (m_holdFrames > kRepeatStartFrame) {
+				return ((m_holdFrames - (kRepeatStartFrame + 1)) % kRepeatInterval) == 0;
+			}
+			return false;
+		}
+	};
+
+	// モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
+	class MorphUndoHistory {
+		static constexpr size_t kMaxHistory = 50;
+		std::vector<std::vector<AnimTrack<MorphKey>>> m_snapshots;
+
+	public:
+		// 編集操作の直前に現在のトラック状態を保存
+		void PushSnapshot(const MorphList& animList) {
+			if (m_snapshots.size() >= kMaxHistory) {
+				m_snapshots.erase(m_snapshots.begin());
+			}
+			m_snapshots.push_back(animList.m_tracks);
+		}
+
+		// 直前の状態へ復元（履歴があれば true を返す）
+		bool Undo(MorphList& animList) {
+			if (m_snapshots.empty()) return false;
+			animList.m_tracks = std::move(m_snapshots.back());
+			m_snapshots.pop_back();
+			return true;
+		}
+
+		size_t GetCount() const noexcept { return m_snapshots.size(); }
+	};
+
+	// モーフ値調整用スライダーUI
+	class MorphSlider {
+		std::string m_label;     // 表示名
+		std::string m_trackName; // m_animList 内のトラック名（指の場合は "14"〜"23"）
+		int m_x, m_y, m_w, m_h;
+		float m_minVal, m_maxVal;
+		bool m_isDragging = false;
+		bool m_isHovered = false;
+
+	public:
+		MorphSlider(std::string label, std::string trackName, int x, int y, int w = 175, int h = 18, float minVal = -1.0f, float maxVal = 1.0f)
+			: m_label(std::move(label)), m_trackName(std::move(trackName)), m_x(x), m_y(y), m_w(w), m_h(h), m_minVal(minVal), m_maxVal(maxVal) {
+		}
+
+		bool IsHovered(int mouseX, int mouseY) const noexcept {
+			return (mouseX >= m_x && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
+		}
+
+		const std::string& GetLabel() const noexcept { return m_label; }
+		const std::string& GetTrackName() const noexcept { return m_trackName; }
+		float GetMinVal() const noexcept { return m_minVal; }
+		float GetMaxVal() const noexcept { return m_maxVal; }
+
+		bool Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
+			MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory) {
+			m_isHovered = (mouseX >= m_x && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
+
+			if (isRightPress && m_isHovered) {
+				selectedTrackName = (selectedTrackName == m_trackName) ? "" : m_trackName;
+			}
+
+			const int delBtnX1 = m_x + m_w - 16;
+			bool hoveredDelete = (mouseX >= delBtnX1 && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
+
+			if (isLeftPress && m_isHovered) {
+				auto* track = animList.GetOrCreate(m_trackName);
+				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
+					return k.GetFrameNo() == frameNo;
+					});
+
+				// 削除またはドラッグ編集を開始する直前にスナップショットを保存
+				undoHistory.PushSnapshot(animList);
+
+				if (it != track->keys.end() && hoveredDelete) {
+					track->keys.erase(it);
+					return false;
+				}
+				m_isDragging = true;
+			}
+			if (!isLeftDown) {
+				m_isDragging = false;
+			}
+
+			if (m_isDragging) {
+				float ratio = std::clamp(static_cast<float>(mouseX - m_x) / static_cast<float>(m_w), 0.0f, 1.0f);
+				float newVal = m_minVal + (m_maxVal - m_minVal) * ratio;
+				newVal = std::round(newVal * 100.f) / 100.f;
+
+				auto* track = animList.GetOrCreate(m_trackName);
+				if (track->targetId == -1) {
+					try {
+						std::size_t pos = 0;
+						int value = std::stoi(track->name, &pos);
+						if (pos == track->name.length()) track->targetId = value;
+					}
+					catch (...) {}
+				}
+
+				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
+					return k.GetFrameNo() == frameNo;
+					});
+
+				if (it != track->keys.end()) {
+					it->weight = newVal;
+				}
+				else {
+					MorphKey key{};
+					key.frameNo = frameNo;
+					key.weight = newVal;
+					track->keys.push_back(key);
+					track->Sort();
+				}
+			}
+			return m_isDragging;
+		}
+
+		// スライダー描画
+		void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const {
+			float currentVal = 0.0f;
+			bool hasKey = false;
+			const uint32_t frameNo = static_cast<uint32_t>(currentFrame);
+
+			for (const auto& track : animList.GetList()) {
+				if (track.name == m_trackName) {
+					currentVal = track.Evaluate(currentFrame).GetWeight();
+					hasKey = std::any_of(track.keys.begin(), track.keys.end(), [frameNo](const MorphKey& k) {
+						return k.GetFrameNo() == frameNo;
+						});
+					break;
+				}
+			}
+
+			// 背景枠
+			DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, GetColor(35, 35, 40), TRUE);
+
+			// 双方向ゲージ（0.0 基準）
+			float clampedVal = std::clamp(currentVal, m_minVal, m_maxVal);
+			if (m_minVal < 0.0f && m_maxVal > 0.0f) {
+				float zeroRatio = (0.0f - m_minVal) / (m_maxVal - m_minVal);
+				float valRatio = (clampedVal - m_minVal) / (m_maxVal - m_minVal);
+				int zeroX = m_x + static_cast<int>(m_w * zeroRatio);
+				int valX = m_x + static_cast<int>(m_w * valRatio);
+
+				unsigned int barColor = m_isDragging ? GetColor(255, 180, 50)
+					: (clampedVal >= 0.0f ? GetColor(70, 160, 230) : GetColor(210, 90, 130));
+				DxLib::DrawBox(std::min(zeroX, valX), m_y, std::max(zeroX, valX), m_y + m_h, barColor, TRUE);
+				DxLib::DrawLine(zeroX, m_y, zeroX, m_y + m_h, GetColor(180, 180, 180));
+			}
+			else {
+				float ratio = (clampedVal - m_minVal) / (m_maxVal - m_minVal);
+				int fillW = static_cast<int>(m_w * ratio);
+				unsigned int barColor = m_isDragging ? GetColor(255, 180, 50) : GetColor(70, 160, 230);
+				DxLib::DrawBox(m_x, m_y, m_x + fillW, m_y + m_h, barColor, TRUE);
+			}
+
+			// 外枠線（右クリック選択中はシアン太枠、キー有りは黄色、通常はグレー）
+			if (isSelected) {
+				DxLib::DrawBox(m_x - 1, m_y - 1, m_x + m_w + 1, m_y + m_h + 1, GetColor(0, 235, 255), FALSE);
+				DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, GetColor(0, 235, 255), FALSE);
+			}
+			else {
+				unsigned int borderColor = hasKey ? GetColor(255, 220, 60) : GetColor(150, 150, 150);
+				DxLib::DrawBox(m_x, m_y, m_x + m_w, m_y + m_h, borderColor, FALSE);
+			}
+
+			// 現在フレームにキーがある場合：右端にマーカー描画（ホバーや選択中で削除可能な時は赤＋DrawLineでバツ）
+			if (hasKey) {
+				bool canDelete = (m_isHovered || isSelected);
+				int cx = m_x + m_w - 8;
+				int cy = m_y + m_h / 2;
+				unsigned int markerColor = canDelete ? GetColor(235, 55, 55) : GetColor(255, 220, 60);
+
+				DxLib::DrawBox(cx - 5, cy - 5, cx + 6, cy + 6, markerColor, TRUE);
+				if (canDelete) {
+					// DrawLine でバツ（×）を描画
+					DxLib::DrawLine(cx - 3, cy - 3, cx + 4, cy + 4, GetColor(255, 255, 255));
+					DxLib::DrawLine(cx + 3, cy - 3, cx - 4, cy + 4, GetColor(255, 255, 255));
+				}
+			}
+
+			// ラベルと現在値テキスト
+			DxLib::DrawFormatStringToHandle(m_x + 4, m_y + 1, GetColor(255, 255, 255), fontHandle, "%s: %.2f", m_label.c_str(), currentVal);
+		}
+	};
+
+	// 波形グラフの配置・表示範囲定数（更新処理と描画処理で共有）
+	constexpr int kGraphX = 16;
+	constexpr int kGraphY = kWindowHeight - 172;
+	constexpr int kGraphW = 360;
+	constexpr int kGraphH = 140;
+	constexpr float kGraphHalfRangeF = 60.0f; // 前後60F
+
+	// グラフのドラッグ・ダブルクリック状態管理用構造体
+	struct WaveformGraphState {
+		enum class DragMode { None, Seek, DragKey };
+		DragMode mode = DragMode::None;
+		float dragStartFrame = 0.0f;
+		uint32_t draggingKeyFrame = 0;
+
+		// ダブルクリック検出用
+		int framesSinceLastClick = 999;
+		int lastClickX = 0;
+		int lastClickY = 0;
+	};
+
+	// グラフ領域内かの判定
+	inline bool IsMouseOverGraph(int mouseX, int mouseY) noexcept {
+		return (mouseX >= kGraphX && mouseX <= kGraphX + kGraphW && mouseY >= kGraphY && mouseY <= kGraphY + kGraphH);
+	}
+
+	// グラフ上の操作更新（キー上下ドラッグ・ダブルクリック追加・フレームシーク）
+	inline bool UpdateMorphWaveformGraph(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
+		MorphList& animList, const MorphSlider& selectedSlider,
+		float& currentFrame, float maxFrame, WaveformGraphState& state, MorphUndoHistory& undoHistory) {
+		++state.framesSinceLastClick;
+
+		const float minVal = selectedSlider.GetMinVal();
+		const float maxVal = selectedSlider.GetMaxVal();
+		const float startF = currentFrame - kGraphHalfRangeF;
+		const float endF = currentFrame + kGraphHalfRangeF;
+
+		auto valToY = [&](float val) -> int {
+			float t = std::clamp((val - minVal) / (maxVal - minVal), 0.0f, 1.0f);
+			return kGraphY + kGraphH - static_cast<int>(t * kGraphH);
+			};
+		auto yToVal = [&](int y) -> float {
+			float t = std::clamp(static_cast<float>((kGraphY + kGraphH) - y) / static_cast<float>(kGraphH), 0.0f, 1.0f);
+			float v = minVal + (maxVal - minVal) * t;
+			return std::round(v * 100.f) / 100.f;
+			};
+		auto frameToX = [&](float f) -> int {
+			float t = (f - startF) / (endF - startF);
+			return kGraphX + static_cast<int>(t * kGraphW);
+			};
+
+		auto* track = animList.GetOrCreate(selectedSlider.GetTrackName());
+		// 指トラック("14"〜"23"等)が未バインドなら targetId を設定
+		if (track->targetId == -1) {
+			try {
+				std::size_t pos = 0;
+				int value = std::stoi(track->name, &pos);
+				if (pos == track->name.length()) track->targetId = value;
+			}
+			catch (...) {}
+		}
+
+		if (isLeftPress && IsMouseOverGraph(mouseX, mouseY)) {
+			// ダブルクリック判定（20F以内 かつ 移動距離5px以内）
+			bool isDoubleClick = (state.framesSinceLastClick <= 20 &&
+				std::abs(mouseX - state.lastClickX) <= 5 &&
+				std::abs(mouseY - state.lastClickY) <= 5);
+			state.framesSinceLastClick = 0;
+			state.lastClickX = mouseX;
+			state.lastClickY = mouseY;
+
+			// 1. まず既存のキー打点にヒットするか判定（優先度高）
+			const MorphKey* hitKey = nullptr;
+			int minDistSq = 8 * 8; // ヒット半径 8px
+			for (const auto& key : track->keys) {
+				float kf = static_cast<float>(key.GetFrameNo());
+				if (kf < startF || kf > endF) continue;
+				int dx = mouseX - frameToX(kf);
+				int dy = mouseY - valToY(key.GetWeight());
+				int distSq = dx * dx + dy * dy;
+				if (distSq <= minDistSq) {
+					minDistSq = distSq;
+					hitKey = &key;
+				}
+			}
+			if (hitKey) {
+				// キー打点を掴んで上下ドラッグモードへ（編集しやすいよう該当フレームにもシーク）
+				undoHistory.PushSnapshot(animList); // キー編集開始前に保存
+				state.mode = WaveformGraphState::DragMode::DragKey;
+				state.draggingKeyFrame = hitKey->GetFrameNo();
+				currentFrame = static_cast<float>(hitKey->GetFrameNo());
+			}
+			else if (isDoubleClick) {
+				// 2. ダブルクリックならその位置のフレーム・値で新規キーを追加して即ドラッグ編集可能に
+				undoHistory.PushSnapshot(animList); // 新規キー追加前に保存
+				float ratioX = std::clamp(static_cast<float>(mouseX - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
+				float clickedF = std::clamp(std::round(startF + (endF - startF) * ratioX), 0.0f, maxFrame);
+				uint32_t newFrameNo = static_cast<uint32_t>(clickedF);
+				float newVal = yToVal(mouseY);
+
+				auto it = std::find_if(track->keys.begin(), track->keys.end(), [newFrameNo](const MorphKey& k) {
+					return k.GetFrameNo() == newFrameNo;
+					});
+				if (it != track->keys.end()) {
+					it->weight = newVal;
+				}
+				else {
+					MorphKey key{};
+					key.frameNo = newFrameNo;
+					key.weight = newVal;
+					track->keys.push_back(key);
+					track->Sort();
+				}
+
+				currentFrame = clickedF;
+				state.mode = WaveformGraphState::DragMode::DragKey;
+				state.draggingKeyFrame = newFrameNo;
+			}
+			else {
+				// 3. 通常のシングルクリックならフレームシークモードへ
+				state.mode = WaveformGraphState::DragMode::Seek;
+				state.dragStartFrame = currentFrame;
+			}
+		}
+
+		if (!isLeftDown) {
+			state.mode = WaveformGraphState::DragMode::None;
+		}
+
+		// ドラッグ中の継続処理
+		if (state.mode == WaveformGraphState::DragMode::DragKey) {
+			float newVal = yToVal(mouseY);
+			auto it = std::find_if(track->keys.begin(), track->keys.end(), [&](const MorphKey& k) {
+				return k.GetFrameNo() == state.draggingKeyFrame;
+				});
+			if (it != track->keys.end()) {
+				it->weight = newVal;
+			}
+		}
+		else if (state.mode == WaveformGraphState::DragMode::Seek) {
+			float ratio = std::clamp(static_cast<float>(mouseX - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
+			float sF = state.dragStartFrame - kGraphHalfRangeF;
+			float eF = state.dragStartFrame + kGraphHalfRangeF;
+			currentFrame = std::clamp(std::round(sF + (eF - sF) * ratio), 0.0f, maxFrame);
+		}
+
+		return state.mode != WaveformGraphState::DragMode::None;
+	}
+
+	// 選択中スライダーの前後60F波形グラフを画面左下に描画
+	void DrawMorphWaveformGraph(int fontHandle, const MorphList& animList, const MorphSlider& selectedSlider,
+		float currentFrame, int mouseX, int mouseY, const WaveformGraphState& state) {
+		const float minVal = selectedSlider.GetMinVal();
+		const float maxVal = selectedSlider.GetMaxVal();
+		const float startF = currentFrame - kGraphHalfRangeF;
+		const float endF = currentFrame + kGraphHalfRangeF;
+
+		// 背景パネル
+		DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(20, 22, 28), TRUE);
+
+		auto valToY = [&](float val) -> int {
+			float t = std::clamp((val - minVal) / (maxVal - minVal), 0.0f, 1.0f);
+			return kGraphY + kGraphH - static_cast<int>(t * kGraphH);
+			};
+		auto frameToX = [&](float f) -> int {
+			float t = (f - startF) / (endF - startF);
+			return kGraphX + static_cast<int>(t * kGraphW);
+			};
+
+		// --- グリッド線（控えめな明度で描画） ---
+		// 縦グリッド：10F刻み（30F＝1秒刻みは少し明るく）
+		int firstGridF = static_cast<int>(std::ceil(startF / 10.0f)) * 10;
+		for (int gf = firstGridF; gf <= static_cast<int>(endF); gf += 10) {
+			if (gf < 0) continue;
+			int gx = frameToX(static_cast<float>(gf));
+			unsigned int gridColor = (gf % 30 == 0) ? GetColor(62, 66, 78) : GetColor(38, 41, 48);
+			DxLib::DrawLine(gx, kGraphY, gx, kGraphY + kGraphH, gridColor);
+		}
+
+		// 横グリッド：+0.5 / -0.5 補助線と 0.0 基準線
+		if (minVal < -0.5f) {
+			int yNegHalf = valToY(-0.5f);
+			DxLib::DrawLine(kGraphX, yNegHalf, kGraphX + kGraphW, yNegHalf, GetColor(42, 45, 54));
+		}
+		if (maxVal > 0.5f) {
+			int yPosHalf = valToY(0.5f);
+			DxLib::DrawLine(kGraphX, yPosHalf, kGraphX + kGraphW, yPosHalf, GetColor(42, 45, 54));
+		}
+		int zeroY = valToY(0.0f);
+		DxLib::DrawLine(kGraphX, zeroY, kGraphX + kGraphW, zeroY, GetColor(105, 110, 122));
+
+		// 中央（現在フレーム）縦カーソル線
+		int centerX = kGraphX + kGraphW / 2;
+		DxLib::DrawLine(centerX, kGraphY, centerX, kGraphY + kGraphH, GetColor(220, 85, 85));
+
+		// 対象トラックを検索して補間波形とキー打点を描画
+		const AnimTrack<MorphKey>* targetTrack = nullptr;
+		for (const auto& track : animList.GetList()) {
+			if (track.name == selectedSlider.GetTrackName()) {
+				targetTrack = &track;
+				break;
+			}
+		}
+
+		if (targetTrack && !targetTrack->keys.empty()) {
+			int prevPx = kGraphX;
+			int prevPy = valToY(targetTrack->Evaluate(std::max(0.0f, startF)).GetWeight());
+			for (int dx = 1; dx <= kGraphW; ++dx) {
+				float sampleF = startF + (endF - startF) * (static_cast<float>(dx) / static_cast<float>(kGraphW));
+				float val = (sampleF < 0.0f) ? 0.0f : targetTrack->Evaluate(sampleF).GetWeight();
+				int px = kGraphX + dx;
+				int py = valToY(val);
+				DxLib::DrawLine(prevPx, prevPy, px, py, GetColor(80, 210, 255));
+				prevPx = px;
+				prevPy = py;
+			}
+
+			const uint32_t nowFrameNo = static_cast<uint32_t>(currentFrame);
+			for (const auto& key : targetTrack->keys) {
+				float kf = static_cast<float>(key.GetFrameNo());
+				if (kf < startF || kf > endF) continue;
+
+				int kx = frameToX(kf);
+				int ky = valToY(key.GetWeight());
+				bool isNowKey = (key.GetFrameNo() == nowFrameNo);
+				bool isDraggingThis = (state.mode == WaveformGraphState::DragMode::DragKey && state.draggingKeyFrame == key.GetFrameNo());
+				bool isHoveredKey = (std::abs(mouseX - kx) <= 7 && std::abs(mouseY - ky) <= 7);
+
+				if (isDraggingThis || isHoveredKey) {
+					// ドラッグ中またはマウスホバー中のキー打点は白枠＋オレンジで強調
+					DxLib::DrawBox(kx - 5, ky - 5, kx + 6, ky + 6, GetColor(255, 170, 40), TRUE);
+					DxLib::DrawBox(kx - 5, ky - 5, kx + 6, ky + 6, GetColor(255, 255, 255), FALSE);
+				}
+				else if (isNowKey) {
+					DxLib::DrawBox(kx - 4, ky - 4, kx + 5, ky + 5, GetColor(235, 55, 55), TRUE);
+					DxLib::DrawLine(kx - 3, ky - 3, kx + 4, ky + 4, GetColor(255, 255, 255));
+					DxLib::DrawLine(kx + 3, ky - 3, kx - 4, ky + 4, GetColor(255, 255, 255));
+				}
+				else {
+					DxLib::DrawBox(kx - 3, ky - 3, kx + 4, ky + 4, GetColor(255, 220, 60), TRUE);
+				}
+			}
+		}
+
+		// 外枠線
+		DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(0, 235, 255), FALSE);
+
+		// グラフの下にテキストを描画
+		DxLib::DrawFormatStringToHandle(kGraphX, kGraphY + kGraphH + 6, GetColor(0, 235, 255), fontHandle,
+			"[%s] %dF ~ %dF (DblClick: Add / DragKey: Edit / Del: Remove)", selectedSlider.GetLabel().c_str(),
+			static_cast<int>(std::max(0.0f, startF)), static_cast<int>(endF));
+	}
+}
+
+int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
+	Manager manager;
+	ReferenceChara referenceChara;
+	Chara chara;
+	Gun gun;
+	std::array<Ammo, 4> ammo; // リロード用の予備弾薬4発
+	Ammo emptyAmmo;           // 排莢用の空薬莢
+
+	// 各モデルおよびリグの初期化・ロード
+	referenceChara.Setup();
+	chara.Load("data/Main/model.pmx");
+	gun.Load("data/Mod870/model.pmx");
+	for (auto& a : ammo) {
+		a.Load("data/Ammo/model.pmx");
+	}
+	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
+
+	/* VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
+	chara.LoadByVMD("data/M500/model000.vmd");
+	chara.LoadByVMD("data/Rig/model_rig000.vmd");
+	//*/
+	chara.m_animList.Load("data/anim.dat");
+	chara.m_motionList.Load("data/motion.dat");
+	//chara.BakeFingerAnim(&referenceChara); 
+	//chara.BakeUpperBodyMotion(&referenceChara);
+	//chara.BakeArmIk(&referenceChara);
+
+	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
+	for (auto& track : chara.m_motionList.m_tracks) {
+		track.targetId = chara.FindBoneIndexByName(track.name);
+	}
+
+	int fontHandle = CreateFontToHandle("MSゴシック", 16, 10, DX_FONTTYPE_EDGE);
+
+	// 画面右上に配置するモーフ・指調整スライダー一覧
+	constexpr int kSliderW = 175;
+	constexpr int kSliderCol2X = kWindowWidth - kSliderW - 10;      // 右列（指10本）
+	constexpr int kSliderCol1X = kSliderCol2X - kSliderW - 10;      // 左列（銃・弾薬）
+
+	std::vector<MorphSlider> sliders = {
+		// 左列：銃・弾薬ウェイト（0.0 〜 1.0）
+		MorphSlider("Sling",    "Sling",    kSliderCol1X, 20,  kSliderW),
+		MorphSlider("RightGun", "RightGun", kSliderCol1X, 42,  kSliderW),
+		MorphSlider("LeftGun",  "LeftGun",  kSliderCol1X, 64,  kSliderW),
+
+		MorphSlider("Ammo0_0",  "Ammo0_0",  kSliderCol1X, 96,  kSliderW),
+		MorphSlider("Ammo0_1",  "Ammo0_1",  kSliderCol1X, 118, kSliderW),
+		MorphSlider("Ammo0_2",  "Ammo0_2",  kSliderCol1X, 140, kSliderW),
+
+		MorphSlider("Ammo1_0",  "Ammo1_0",  kSliderCol1X, 172, kSliderW),
+		MorphSlider("Ammo1_1",  "Ammo1_1",  kSliderCol1X, 194, kSliderW),
+
+		MorphSlider("Ammo2_0",  "Ammo2_0",  kSliderCol1X, 226, kSliderW),
+		MorphSlider("Ammo2_1",  "Ammo2_1",  kSliderCol1X, 248, kSliderW),
+
+		MorphSlider("Ammo3_0",  "Ammo3_0",  kSliderCol1X, 280, kSliderW),
+		MorphSlider("Ammo3_1",  "Ammo3_1",  kSliderCol1X, 302, kSliderW),
+
+		// 右列：左右10本の指モーフ（-1.0 〜 1.0、番号は kFingerList に準拠）
+		MorphSlider("R_Thumb",  "14", kSliderCol2X, 20,  kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("R_Index",  "15", kSliderCol2X, 42,  kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("R_Middle", "16", kSliderCol2X, 64,  kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("R_Ring",   "17", kSliderCol2X, 86,  kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("R_Little", "18", kSliderCol2X, 108, kSliderW, 18, -1.0f, 1.0f),
+
+		MorphSlider("L_Thumb",  "19", kSliderCol2X, 140, kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("L_Index",  "20", kSliderCol2X, 162, kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("L_Middle", "21", kSliderCol2X, 184, kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("L_Ring",   "22", kSliderCol2X, 206, kSliderW, 18, -1.0f, 1.0f),
+		MorphSlider("L_Little", "23", kSliderCol2X, 228, kSliderW, 18, -1.0f, 1.0f),
+	};
+
+	std::string selectedTrackName;
+	bool prevMouseLeft = false;
+	bool prevMouseRight = false;
+	bool isCameraRotating = false;
+	KeyInput keyDelete(KEY_INPUT_DELETE);
+	bool isDraggingGraph = false;
+	float graphDragStartFrame = 0.0f;
+	WaveformGraphState graphState;
+
+	MorphUndoHistory undoHistory;
+	KeyInput keyZ(KEY_INPUT_Z);
+	KeyInput keyS(KEY_INPUT_S);
+	int saveNoticeTimer = 0; // 保存完了メッセージの表示残りフレーム数
+
+	KeyInput keyH(KEY_INPUT_H);
+	bool showHelp = true; // 操作説明の表示フラグ
+
+	// カメラ回転・フレーム再生状態
+	int prevMouseX = 0, prevMouseY = 0;
+	DxLib::GetMousePoint(&prevMouseX, &prevMouseY);
+	float xrad = 0.f, yrad = 0.f;
+	float currentFrame = 0.f;
+	bool isPlaying = false;
+
+	KeyInput keySpace(KEY_INPUT_SPACE);
+	KeyInput keyA(KEY_INPUT_A);
+	KeyInput keyD(KEY_INPUT_D);
+	KeyInput keyB(KEY_INPUT_B);
+
+	// 60FPSのメインループ上で30FPS基準のMMDアニメーションを進めるための比率
+	constexpr float kAnimFpsRatio = 30.f / 60.f;
+
+	manager.Start();
+
+	int mouseX = 0, mouseY = 0;
+
+	while (DxLib::ProcessMessage() == 0) {
+		manager.UpdateStart();
+		for (int count = 0; count < manager.UpdateTickCount; ++count) {
+			// カメラ更新（マウス移動によるオービット回転）
+			{
+				DxLib::GetMousePoint(&mouseX, &mouseY);
+				int mouseInput = DxLib::GetMouseInput();
+				bool isLeftDown = (mouseInput & MOUSE_INPUT_LEFT) != 0;
+				bool isLeftPress = isLeftDown && !prevMouseLeft;
+				bool isRightDown = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
+				bool isRightPress = isRightDown && !prevMouseRight;
+				prevMouseLeft = isLeftDown;
+				prevMouseRight = isRightDown;
+
+				// スライダーUI・波形グラフ更新
+				bool anyUiRightClicked = false;
+				{
+					uint32_t frameNo = static_cast<uint32_t>(currentFrame);
+					for (auto& slider : sliders) {
+						if (isRightPress && slider.IsHovered(mouseX, mouseY)) {
+							anyUiRightClicked = true;
+						}
+						if (slider.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara.m_animList, frameNo, selectedTrackName, undoHistory)) {
+							isPlaying = false;
+						}
+					}
+
+					// 強調表示中（グラフ表示中）のグラフ操作（キー上下ドラッグ・ダブルクリック追加・シーク）
+					if (!selectedTrackName.empty()) {
+						if (isRightPress && IsMouseOverGraph(mouseX, mouseY)) {
+							anyUiRightClicked = true;
+						}
+						for (const auto& slider : sliders) {
+							if (slider.GetTrackName() == selectedTrackName) {
+								if (UpdateMorphWaveformGraph(mouseX, mouseY, isLeftDown, isLeftPress,
+									chara.m_animList, slider, currentFrame, static_cast<float>(chara.GetAnimTotalTime()), graphState, undoHistory)) {
+									isPlaying = false;
+								}
+								break;
+							}
+						}
+					}
+					else {
+						graphState.mode = WaveformGraphState::DragMode::None;
+					}
+
+					// スライダー・グラフ以外の場所を右クリックしたら強調表示をオフ
+					if (isRightPress && !anyUiRightClicked) {
+						selectedTrackName.clear();
+					}
+
+					// Deleteキーでも選択中トラックの現在フレームキーを削除可能にする
+					keyDelete.Update();
+					if (keyDelete.Press() && !selectedTrackName.empty()) {
+						auto* track = chara.m_animList.GetOrCreate(selectedTrackName);
+						auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
+							return k.GetFrameNo() == frameNo;
+							});
+						if (it != track->keys.end()) {
+							undoHistory.PushSnapshot(chara.m_animList);
+							track->keys.erase(it);
+						}
+					}
+				}
+
+				bool isCtrlDown = (DxLib::CheckHitKey(KEY_INPUT_LCONTROL) != 0 || DxLib::CheckHitKey(KEY_INPUT_RCONTROL) != 0);
+
+				// Ctrl + Z でアンドゥ実行
+				keyZ.Update();
+				if (isCtrlDown && keyZ.Press()) {
+					if (undoHistory.Undo(chara.m_animList)) {
+						isPlaying = false;
+					}
+				}
+
+				keyS.Update();
+
+				// Ctrl + S で即時保存
+				if (isCtrlDown && keyS.Press()) {
+					chara.m_animList.Save("data/anim.dat");
+					chara.m_motionList.Save("data/motion.dat");
+					saveNoticeTimer = 120; // 約2秒間（60FPS × 2）通知を表示
+				}
+
+				keyH.Update();
+				if (keyH.Press()) {
+					showHelp = !showHelp;
+				}
+
+				if (saveNoticeTimer > 0) {
+					--saveNoticeTimer;
+				}
+
+				// カメラ更新（スライダー以外の場所で右ドラッグ開始した時のみ回転）
+				{
+					if (isRightPress && !anyUiRightClicked) {
+						isCameraRotating = true;
+					}
+					if (!isRightDown) {
+						isCameraRotating = false;
+					}
+					if (isCameraRotating) {
+						yrad += Util::deg2rad(mouseX - prevMouseX);
+						xrad = std::clamp(xrad + Util::deg2rad(mouseY - prevMouseY), Util::deg2rad(-45.f), Util::deg2rad(45.f));
+					}
+					prevMouseX = mouseX;
+					prevMouseY = mouseY;
+
+					Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
+					Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
+					manager.SetScreen(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target);
+				}
+			}
+
+			// 再生フレーム制御（Space: 再生/一時停止、A/D: 1フレーム送り、B: 0フレームへリセット）
+			{
+				keySpace.Update();
+				keyA.Update();
+				keyD.Update();
+				keyB.Update();
+
+				// 再生フレーム制御（A/Dキー長押しでコマ送りできるように Repeat() を使用）
+				if (keySpace.Press()) {
+					isPlaying = !isPlaying;
+				}
+				if (keyA.Repeat()) {
+					currentFrame -= 1.f;
+					isPlaying = false;
+				}
+				if (keyD.Repeat()) {
+					currentFrame += 1.f;
+					isPlaying = false;
+				}
+				if (keyB.Press()) {
+					currentFrame = 0.f;
+					isPlaying = false;
+				}
+				if (isPlaying) {
+					currentFrame += kAnimFpsRatio;
+				}
+				currentFrame = std::clamp(currentFrame, 0.f, static_cast<float>(chara.GetAnimTotalTime()));
+			}
+
+			// リグキャラクターの姿勢を更新（外部親や銃基準位置の取得用）
+			referenceChara.UpdatePose(currentFrame);
+
+			// 銃・弾薬の更新
+			{
+				gun.model.SetAnim(0).SetTime(currentFrame);
+				gun.model.SetAnim(0).SetPer(1.f);
+				gun.model.FlipAnimAll();
+				gun.model.SetFrameLocalMatrix(1, Util::Matrix4x4::identity());
+				// 手持ち位置(CalcGunBaseMat)と胸元スリング位置(GetSlingMat)をウェイトで補間
+				gun.model.SetMatrix(Util::Lerp(
+					referenceChara.CalcGunBaseMat(),
+					chara.GetSlingMat(),
+					chara.m_animList.GetOrCreate("Sling")->Evaluate(currentFrame).GetWeight()
+				));
+
+				// 弾薬の親候補となる各ボーンのワールド行列を取得
+				const auto rightP = referenceChara.GetBoneWorldMat(CharaBone::RightP);
+				const auto leftP = referenceChara.GetBoneWorldMat(CharaBone::LeftP);
+				const auto upperBody = referenceChara.GetBoneWorldMat(CharaBone::UpperBody);
+				const auto gunCenter = gun.GetBoneWorldMat(GunBone::Center);
+
+				// 弾薬0～3を「弾帯(上半身) -> 手(外部親) -> 銃本体」の順で多段階補間して配置
+				Util::Matrix4x4 leftHandToGunMat{};
+				Util::Matrix4x4 rightHandToGunMat{};
+				Util::Matrix4x4 bodyToGunMat{};
+				{
+					rightHandToGunMat = Util::Lerp(rightP, gunCenter, chara.m_animList.GetOrCreate("Ammo0_0")->Evaluate(currentFrame).GetWeight());
+					bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, chara.m_animList.GetOrCreate("Ammo0_1")->Evaluate(currentFrame).GetWeight());
+					leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, chara.m_animList.GetOrCreate("Ammo0_2")->Evaluate(currentFrame).GetWeight());
+					ammo.at(0).model.SetAnim(0).SetTime(currentFrame);
+					ammo.at(0).model.SetAnim(0).SetPer(1.f);
+					ammo.at(0).model.FlipAnimAll();
+					ammo.at(0).model.SetMatrix(leftHandToGunMat);
+				}
+				{
+					leftHandToGunMat = Util::Lerp(leftP, gunCenter, chara.m_animList.GetOrCreate("Ammo1_0")->Evaluate(currentFrame).GetWeight());
+					bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, chara.m_animList.GetOrCreate("Ammo1_1")->Evaluate(currentFrame).GetWeight());
+					ammo.at(1).model.SetAnim(1).SetTime(currentFrame);
+					ammo.at(1).model.SetAnim(1).SetPer(1.f);
+					ammo.at(1).model.FlipAnimAll();
+					ammo.at(1).model.SetMatrix(bodyToGunMat);
+				}
+				{
+					leftHandToGunMat = Util::Lerp(leftP, gunCenter, chara.m_animList.GetOrCreate("Ammo2_0")->Evaluate(currentFrame).GetWeight());
+					bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, chara.m_animList.GetOrCreate("Ammo2_1")->Evaluate(currentFrame).GetWeight());
+					ammo.at(2).model.SetAnim(2).SetTime(currentFrame);
+					ammo.at(2).model.SetAnim(2).SetPer(1.f);
+					ammo.at(2).model.FlipAnimAll();
+					ammo.at(2).model.SetMatrix(bodyToGunMat);
+				}
+				{
+					leftHandToGunMat = Util::Lerp(leftP, gunCenter, chara.m_animList.GetOrCreate("Ammo3_0")->Evaluate(currentFrame).GetWeight());
+					bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, chara.m_animList.GetOrCreate("Ammo3_1")->Evaluate(currentFrame).GetWeight());
+					ammo.at(3).model.SetAnim(3).SetTime(currentFrame);
+					ammo.at(3).model.SetAnim(3).SetPer(1.f);
+					ammo.at(3).model.FlipAnimAll();
+					ammo.at(3).model.SetMatrix(bodyToGunMat);
+				}
+
+				// 空薬莢は銃の中心基準でアニメーション再生
+				emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
+				emptyAmmo.model.SetAnim(0).SetPer(1.f);
+				emptyAmmo.model.FlipAnimAll();
+				emptyAmmo.model.SetMatrix(gunCenter);
+			}
+
+			// キャラクター更新（ベースポーズ適用後、両腕IKターゲットを自由軌道と銃グリップ間で補間）
+			{
+				chara.model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
+				chara.model.FlipAnimAll();
+				chara.SetRightArmMat(Util::Lerp(
+					chara.m_motionList.GetOrCreate("RIGHTARM")->Evaluate(currentFrame).GetLocalMatrix(),
+					gun.CalcRightHandGripMat(),
+					chara.m_animList.GetOrCreate("RightGun")->Evaluate(currentFrame).GetWeight()
+				));
+				chara.SetLeftArmMat(Util::Lerp(
+					chara.m_motionList.GetOrCreate("LEFTARM")->Evaluate(currentFrame).GetLocalMatrix(),
+					gun.CalcLeftHandGripMat(),
+					chara.m_animList.GetOrCreate("LeftGun")->Evaluate(currentFrame).GetWeight()
+				));
+				chara.ApplyFrame(currentFrame);
+			}
+
+			// 描画・UI
+			{
+				chara.model.DrawModel();
+				for (const auto& a : ammo) a.model.DrawModel();
+				emptyAmmo.model.DrawModel();
+				gun.model.DrawModel();
+			}
+			// 描画・UI
+			{
+				for (const auto& slider : sliders) {
+					bool isSelected = (!selectedTrackName.empty() && slider.GetTrackName() == selectedTrackName);
+					slider.Draw(fontHandle, chara.m_animList, currentFrame, isSelected);
+					if (isSelected) {
+						DrawMorphWaveformGraph(fontHandle, chara.m_animList, slider, currentFrame, mouseX, mouseY, graphState);
+					}
+				}
+
+				DxLib::DrawFormatStringToHandle(0, 0, GetColor(255, 255, 255), fontHandle, "%5.2f fps", DxLib::GetFPS());
+				DxLib::DrawFormatStringToHandle(0, 18, GetColor(255, 255, 255), fontHandle, "%d/%d frame(%5.2f s)",
+					static_cast<int>(currentFrame), chara.GetAnimTotalTime(), currentFrame / 30.f);
+
+				if (saveNoticeTimer > 0) {
+					DxLib::DrawFormatStringToHandle(0, 36, GetColor(100, 255, 140), fontHandle, "Saved! (data/anim.dat, data/motion.dat)");
+				}
+
+				// 左上ステータス・操作説明UI
+				{
+					DxLib::DrawFormatStringToHandle(0, 0, GetColor(255, 255, 255), fontHandle, "%5.2f fps", DxLib::GetFPS());
+					DxLib::DrawFormatStringToHandle(0, 18, GetColor(255, 255, 255), fontHandle, "%d/%d frame(%5.2f s)",
+						static_cast<int>(currentFrame), chara.GetAnimTotalTime(), currentFrame / 30.f);
+
+					if (saveNoticeTimer > 0) {
+						DxLib::DrawFormatStringToHandle(0, 36, GetColor(100, 255, 140), fontHandle, "Saved! (data/anim.dat, data/motion.dat)");
+					}
+
+					if (showHelp) {
+						constexpr std::array<const char*, 9> kHelpLines = {
+							"[H] 操作説明 表示/非表示",
+							"[Space] 再生 / 一時停止",
+							"[A / D] 1F戻る / 進む (長押し連続)",
+							"[B] 先頭(0F)へリセット",
+							"[右ドラッグ] カメラ回転",
+							"[左ドラッグ] スライダー値変更",
+							"[右クリック] グラフ表示切替 (背景で解除)",
+							"[グラフ] クリック:シーク / 点ドラッグ:編集 / DblClick:追加",
+							"[Del] キー削除  [Ctrl+Z] 元に戻す  [Ctrl+S] 保存",
+						};
+
+						constexpr int kHelpX = 6;
+						constexpr int kHelpY = 58;
+						constexpr int kLineH = 18;
+						constexpr int kBoxW = 430;
+						const int boxH = static_cast<int>(kHelpLines.size()) * kLineH + 8;
+
+						// 半透明の黒背景で3Dモデルと重なっても文字を読みやすくする
+						DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 160);
+						DxLib::DrawBox(kHelpX, kHelpY, kHelpX + kBoxW, kHelpY + boxH, GetColor(15, 18, 24), TRUE);
+						DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+						DxLib::DrawBox(kHelpX, kHelpY, kHelpX + kBoxW, kHelpY + boxH, GetColor(90, 100, 115), FALSE);
+
+						for (size_t i = 0; i < kHelpLines.size(); ++i) {
+							DxLib::DrawStringToHandle(kHelpX + 6, kHelpY + 4 + static_cast<int>(i) * kLineH,
+								kHelpLines[i], GetColor(225, 230, 240), fontHandle);
+						}
+					}
+					else {
+						DxLib::DrawStringToHandle(6, 58, "[H] 操作説明を表示", GetColor(180, 185, 195), fontHandle);
+					}
+				}
+			}
+		}
+		manager.Flip();
+	}
+
+	// 終了時にアニメーション・モーションデータを保存
+	chara.m_animList.Save("data/anim.dat");
+	chara.m_motionList.Save("data/motion.dat");
+	return 0;
+}
+ 
+ 
+================================================== 
+FILE: Chara.h 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#include <string>
+#include <vector>
+#include <array>
+#include <cmath>
+#include <algorithm>
+#include <fstream>
+#include <format>
+#include <sstream>
+#include <cstring>
+
+#include "DxLib.h"
+#include "Util/MV1.hpp"
+
+// ==========================================
+// 数学・クォータニオンユーティリティ
+// ==========================================
+namespace MathUtil {
+	struct Quat {
+		float x{ 0.f }, y{ 0.f }, z{ 0.f }, w{ 1.f };
+	};
+
+	// MMD(VMD)のクォータニオンからDxLibの回転行列を生成
+	inline MATRIX CreateRotationMatrixFromMMDQuaternion(float x, float y, float z, float w) noexcept {
+		w = std::clamp(w, -1.0f, 1.0f);
+		float angle = 2.0f * std::acos(w);
+		float sinHalfAngle = std::sqrt(x * x + y * y + z * z);
+
+		if (sinHalfAngle < 1e-6f) {
+			return MGetIdent();
+		}
+		VECTOR axis = VGet(x / sinHalfAngle, y / sinHalfAngle, z / sinHalfAngle);
+		return MGetRotAxis(axis, angle);
+	}
+
+	// クォータニオンの正規化
+	inline Quat Normalize(const Quat& q) noexcept {
+		float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+		if (len <= 1e-6f) return { 0.0f, 0.0f, 0.0f, 1.0f };
+		float inv = 1.0f / len;
+		return { q.x * inv, q.y * inv, q.z * inv, q.w * inv };
+	}
+
+	// 回転行列からMMD形式のクォータニオンへ逆変換（datファイル保存用）
+	inline Quat CreateMMDQuaternionFromRotationMatrix(const MATRIX& mat) noexcept {
+		const auto& m = mat.m;
+		Quat q{};
+		float trace = m[0][0] + m[1][1] + m[2][2];
+
+		if (trace > 0.0f) {
+			float s = 0.5f / std::sqrt(trace + 1.0f);
+			q.w = 0.25f / s;
+			q.x = (m[1][2] - m[2][1]) * s;
+			q.y = (m[2][0] - m[0][2]) * s;
+			q.z = (m[0][1] - m[1][0]) * s;
+		}
+		else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+			float s = 2.0f * std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]);
+			q.w = (m[1][2] - m[2][1]) / s;
+			q.x = 0.25f * s;
+			q.y = (m[0][1] + m[1][0]) / s;
+			q.z = (m[0][2] + m[2][0]) / s;
+		}
+		else if (m[1][1] > m[2][2]) {
+			float s = 2.0f * std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]);
+			q.w = (m[2][0] - m[0][2]) / s;
+			q.x = (m[0][1] + m[1][0]) / s;
+			q.y = 0.25f * s;
+			q.z = (m[1][2] + m[2][1]) / s;
+		}
+		else {
+			float s = 2.0f * std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]);
+			q.w = (m[0][1] - m[1][0]) / s;
+			q.x = (m[0][2] + m[2][0]) / s;
+			q.y = (m[1][2] + m[2][1]) / s;
+			q.z = 0.25f * s;
+		}
+		return Normalize(q);
+	}
+
+	// クォータニオンの球面線形補間（Slerp）
+	inline Quat Slerp(const Quat& q1, const Quat& q2, float t) noexcept {
+		float dot = q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w;
+		Quat target = q2;
+		// 最短経路を通るように符号を反転
+		if (dot < 0.0f) {
+			dot = -dot;
+			target = { -q2.x, -q2.y, -q2.z, -q2.w };
+		}
+		dot = std::clamp(dot, -1.0f, 1.0f);
+
+		// 角度差が極めて小さい場合は線形補間（NLerp）で代用
+		if (dot > 0.9995f) {
+			return Normalize({
+				q1.x + (target.x - q1.x) * t,
+				q1.y + (target.y - q1.y) * t,
+				q1.z + (target.z - q1.z) * t,
+				q1.w + (target.w - q1.w) * t
+			});
+		}
+
+		float theta0 = std::acos(dot);
+		float theta = theta0 * t;
+		float sinTheta = std::sin(theta);
+		float sinTheta0 = std::sin(theta0);
+
+		float s0 = std::cos(theta) - dot * sinTheta / sinTheta0;
+		float s1 = sinTheta / sinTheta0;
+
+		return {
+			s0 * q1.x + s1 * target.x,
+			s0 * q1.y + s1 * target.y,
+			s0 * q1.z + s1 * target.z,
+			s0 * q1.w + s1 * target.w
+		};
+	}
+
+	// 2つのクォータニオン間の角度差（ラジアン）を算出（キーフレーム間引きの誤差判定用）
+	inline float CalcAngleDiff(const Quat& q1, const Quat& q2) noexcept {
+		float dot = std::abs(q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w);
+		return 2.0f * std::acos(std::clamp(dot, 0.0f, 1.0f));
+	}
+
+	// 回転行列から指定の曲げ軸（bendAxis）に対する符号付き回転角を抽出（指の曲げ具合算出用）
+	inline float GetSignedMatrixRotationAngle(const MATRIX& mat, const VECTOR& bendAxis) noexcept {
+		float trace = mat.m[0][0] + mat.m[1][1] + mat.m[2][2];
+		float cosTheta = std::clamp((trace - 1.0f) * 0.5f, -1.0f, 1.0f);
+		float angle = std::acos(cosTheta);
+
+		VECTOR rotAxis{
+			mat.m[1][2] - mat.m[2][1],
+			mat.m[2][0] - mat.m[0][2],
+			mat.m[0][1] - mat.m[1][0]
+		};
+
+		float dot = rotAxis.x * bendAxis.x + rotAxis.y * bendAxis.y + rotAxis.z * bendAxis.z;
+		return (dot < 0.0f) ? -angle : angle;
+	}
+}
+
+// ==========================================
+// VMD補間・バイナリ構造体
+// ==========================================
+// MMDの3次ベジェ補間曲線パラメータ
+struct BezierParam {
+	float x1, y1;
+	float x2, y2;
+
+	// 時間割合 t (0.0～1.0) に対するベジェ曲線上の補間値 y を二分探索で計算
+	float EvaluateBezier(float t) const noexcept {
+		if (t <= 0.0f) return 0.0f;
+		if (t >= 1.0f) return 1.0f;
+		if (x1 == y1 && x2 == y2) return t; // 直線補間なら即リターン
+
+		float low = 0.0f, high = 1.0f, s = t;
+		for (int i = 0; i < 16; ++i) {
+			s = (low + high) * 0.5f;
+			float invS = 1.0f - s;
+			float x = 3.0f * invS * invS * s * x1 + 3.0f * invS * s * s * x2 + s * s * s;
+			if (x < t) low = s;
+			else high = s;
+		}
+		float invS = 1.0f - s;
+		return 3.0f * invS * invS * s * y1 + 3.0f * invS * s * s * y2 + s * s * s;
+	}
+};
+
+// xyz移動および回転(R)の4軸分の補間曲線
+struct VmdInterpolation {
+	BezierParam x, y, z, r;
+
+	// VMDの64バイト補間データから各軸の制御点(0～127)を0.0～1.0に正規化して抽出
+	static VmdInterpolation FromRawData(const uint8_t raw[64]) noexcept {
+		auto extract = [&](int idx) -> BezierParam {
+			return {
+				raw[16 + idx + 0] / 127.0f,
+				raw[16 + idx + 4] / 127.0f,
+				raw[16 + idx + 8] / 127.0f,
+				raw[16 + idx + 12] / 127.0f
+			};
+		};
+		return { extract(0), extract(1), extract(2), extract(3) };
+	}
+};
+
+// MMD標準のデフォルト線形補間パラメータ (20, 20, 107, 107)
+constexpr BezierParam kDefaultBezierParam = { 20.0f / 127.0f, 20.0f / 127.0f, 107.0f / 127.0f, 107.0f / 127.0f };
+constexpr VmdInterpolation kDefaultVmdInterpolation = { kDefaultBezierParam, kDefaultBezierParam, kDefaultBezierParam, kDefaultBezierParam };
+
+// VMDバイナリファイルのレコード構造体（パディングなし1バイトアライメント）
+#pragma pack(push, 1)
+struct VmdMotionRecord {
+	char name[15];
+	uint32_t frameNo;
+	float posX, posY, posZ;
+	float rotX, rotY, rotZ, rotW;
+	uint8_t easingData[64];
+};
+struct VmdMorphRecord {
+	char name[15];
+	uint32_t frameNo;
+	float weight;
+};
+#pragma pack(pop)
+
+// ==========================================
+// キーフレーム基底・派生クラス
+// ==========================================
+// ボーン(MotionKey)とモーフ(MorphKey)のキーフレーム共通基底クラス（CRTP）
+template<class T, class BaseT>
+class KeyframeBase {
+public:
+	uint32_t frameNo{};
+	virtual ~KeyframeBase() = default;
+protected:
+	virtual void LerpSub(const T* startKey, const T* endKey, float ratio) = 0;
+	virtual void GetSub(const BaseT& data) = 0;
+public:
+	virtual std::string SerializePayload() const = 0;
+	virtual bool DeserializePayload(const std::vector<std::string>& parts) = 0;
+	virtual bool IsDefault(float epsilon) const = 0;
+
+	uint32_t GetFrameNo() const noexcept { return frameNo; }
+	void FromVmd(const BaseT& data) {
+		frameNo = data.frameNo;
+		GetSub(data);
+	}
+
+	// 前後のキーフレームから現在フレーム(targetFrame)の補間済みキーフレームを生成
+	static T Interpolate(const T* startKey, const T* endKey, uint32_t targetFrame) {
+		T result{};
+		if (endKey) {
+			float ratio = 0.f;
+			if (endKey->frameNo != startKey->frameNo) {
+				ratio = static_cast<float>(targetFrame - startKey->frameNo) / static_cast<float>(endKey->frameNo - startKey->frameNo);
+				ratio = std::clamp(ratio, 0.f, 1.f);
+			}
+			result.LerpSub(startKey, endKey, ratio);
+		}
+		else {
+			result = *startKey;
+		}
+		result.frameNo = targetFrame;
+		return result;
+	}
+};
+
+// ボーン用キーフレームデータ（ローカル変換行列＋VMDベジェ補間）
+class MotionKey : public KeyframeBase<MotionKey, VmdMotionRecord> {
+	friend class KeyframeBase<MotionKey, VmdMotionRecord>;
+public:
+	Util::Matrix4x4 localMatrix{};
+	VmdInterpolation interpolation{ kDefaultVmdInterpolation };
+protected:
+	void LerpSub(const MotionKey* pStart, const MotionKey* pEnd, float ratio) override {
+		float x = Util::Lerp(pStart->localMatrix.pos().x, pEnd->localMatrix.pos().x, pStart->interpolation.x.EvaluateBezier(ratio));
+		float y = Util::Lerp(pStart->localMatrix.pos().y, pEnd->localMatrix.pos().y, pStart->interpolation.y.EvaluateBezier(ratio));
+		float z = Util::Lerp(pStart->localMatrix.pos().z, pEnd->localMatrix.pos().z, pStart->interpolation.z.EvaluateBezier(ratio));
+		auto rot = Util::Lerp(pStart->localMatrix.rotation(), pEnd->localMatrix.rotation(), pStart->interpolation.r.EvaluateBezier(ratio));
+		localMatrix = rot * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(x, y, z));
+	}
+	void GetSub(const VmdMotionRecord& data) override {
+		localMatrix = static_cast<Util::Matrix4x4>(MathUtil::CreateRotationMatrixFromMMDQuaternion(data.rotX, data.rotY, data.rotZ, data.rotW)) *
+			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(data.posX, data.posY, data.posZ));
+		interpolation = VmdInterpolation::FromRawData(data.easingData);
+	}
+public:
+	// テキスト形式（posX:posY:posZ:rotX:rotY:rotZ:rotW）へのシリアライズ
+	std::string SerializePayload() const override {
+		auto q = MathUtil::CreateMMDQuaternionFromRotationMatrix(localMatrix.rotation().get());
+		auto pos = localMatrix.pos();
+		auto TruncateTo5Decimals = [](float v) { return static_cast<float>(static_cast<int>(v * 100000.f)) / 100000.f; };
+		return std::format("{:.5f}:{:.5f}:{:.5f}:{:.5f}:{:.5f}:{:.5f}:{:.5f}",
+			TruncateTo5Decimals(pos.x), TruncateTo5Decimals(pos.y), TruncateTo5Decimals(pos.z),
+			TruncateTo5Decimals(q.x), TruncateTo5Decimals(q.y), TruncateTo5Decimals(q.z), TruncateTo5Decimals(q.w));
+	}
+	bool DeserializePayload(const std::vector<std::string>& parts) override {
+		if (parts.size() < 9) return false;
+		try {
+			Util::VECTOR3D pos = Util::VECTOR3D::vget(std::stof(parts[2]), std::stof(parts[3]), std::stof(parts[4]));
+			Util::Matrix4x4 rot = MathUtil::CreateRotationMatrixFromMMDQuaternion(
+				std::stof(parts[5]), std::stof(parts[6]), std::stof(parts[7]), std::stof(parts[8]));
+			localMatrix = rot * Util::Matrix4x4::Mtrans(pos);
+			return true;
+		}
+		catch (...) {
+			return false;
+		}
+	}
+	bool IsDefault(float /*epsilon*/) const override {
+		return localMatrix.isIdentity();
+	}
+	const auto& GetLocalMatrix() const noexcept { return localMatrix; }
+
+	// SimplifyByRDP法によるキーフレーム削減用の正規化誤差計算（位置誤差と回転角度差の最大比を返す）
+	static float CalcNormalizedError(const MotionKey& p, const MotionKey& p1, const MotionKey& p2, float posEps, float rotEpsRad) {
+		if (p1.GetFrameNo() == p2.GetFrameNo()) return 0.0f;
+		float t = static_cast<float>(p.GetFrameNo() - p1.GetFrameNo()) / static_cast<float>(p2.GetFrameNo() - p1.GetFrameNo());
+
+		auto pos = p.localMatrix.pos(), pos1 = p1.localMatrix.pos(), pos2 = p2.localMatrix.pos();
+		float posErr = Util::VECTOR3D::Distance(pos, pos1 + (pos2 - pos1) * t);
+
+		auto rot = MathUtil::CreateMMDQuaternionFromRotationMatrix(p.localMatrix.rotation().get());
+		auto rot1 = MathUtil::CreateMMDQuaternionFromRotationMatrix(p1.localMatrix.rotation().get());
+		auto rot2 = MathUtil::CreateMMDQuaternionFromRotationMatrix(p2.localMatrix.rotation().get());
+		float rotErr = MathUtil::CalcAngleDiff(rot, MathUtil::Slerp(rot1, rot2, t));
+
+		return std::max(posErr / posEps, rotErr / rotEpsRad);
+	}
+};
+
+// モーフ（表情・カスタムウェイトトラック）用キーフレームデータ
+class MorphKey : public KeyframeBase<MorphKey, VmdMorphRecord> {
+	friend class KeyframeBase<MorphKey, VmdMorphRecord>;
+public:
+	float weight{};
+protected:
+	void LerpSub(const MorphKey* pStart, const MorphKey* pEnd, float ratio) override {
+		weight = Util::Lerp(pStart->weight, pEnd->weight, ratio);
+	}
+	void GetSub(const VmdMorphRecord& data) override { weight = data.weight; }
+public:
+	std::string SerializePayload() const override { return std::format("{:.2f}", weight); }
+	bool DeserializePayload(const std::vector<std::string>& parts) override {
+		if (parts.size() < 3) return false;
+		try {
+			weight = std::stof(parts[2]);
+			return true;
+		}
+		catch (...) {
+			return false;
+		}
+	}
+	bool IsDefault(float epsilon) const override { return std::abs(weight) <= epsilon; }
+	const auto& GetWeight() const noexcept { return weight; }
+
+	// SimplifyByRDP法によるキーフレーム削減用の正規化誤差計算
+	static float CalcNormalizedError(const MorphKey& p, const MorphKey& p1, const MorphKey& p2, float epsilon, float /*unused*/) {
+		if (p1.GetFrameNo() == p2.GetFrameNo()) return std::abs(p.weight - p1.weight) / epsilon;
+		float t = static_cast<float>(p.GetFrameNo() - p1.GetFrameNo()) / static_cast<float>(p2.GetFrameNo() - p1.GetFrameNo());
+		float interp = p1.weight + (p2.weight - p1.weight) * t;
+		return std::abs(p.weight - interp) / epsilon;
+	}
+};
+
+// ==========================================
+// トラック・リスト管理
+// ==========================================
+// 1つのボーンまたはモーフに対応するキーフレーム列（トラック）
+template<class T>
+class AnimTrack {
+public:
+	std::string name;
+	int targetId = -1; // モデル側のフレームIDまたはアニメーションインデックス
+	std::vector<T> keys;
+private:
+	// Ramer-Douglas-Peucker法による再帰的なキーフレーム間引き処理
+	static void SimplifyRDP(const std::vector<T>& points, size_t startIdx, size_t endIdx, float eps1, float eps2, std::vector<bool>& keep) {
+		if (endIdx <= startIdx + 1) return;
+		float maxNormErr = 0.0f;
+		size_t maxIdx = startIdx;
+
+		for (size_t i = startIdx + 1; i < endIdx; ++i) {
+			float normErr = T::CalcNormalizedError(points[i], points[startIdx], points[endIdx], eps1, eps2);
+			if (normErr > maxNormErr) {
+				maxNormErr = normErr;
+				maxIdx = i;
+			}
+		}
+		// 許容誤差(1.0)を超えるキーのみ残し、区間を分割して再帰
+		if (maxNormErr > 1.0f) {
+			keep[maxIdx] = true;
+			SimplifyRDP(points, startIdx, maxIdx, eps1, eps2, keep);
+			SimplifyRDP(points, maxIdx, endIdx, eps1, eps2, keep);
+		}
+	}
+public:
+	void Sort() noexcept {
+		std::sort(keys.begin(), keys.end(), [](const T& a, const T& b) { return a.GetFrameNo() < b.GetFrameNo(); });
+	}
+	bool IsDefault(float eps1) const noexcept {
+		return std::all_of(keys.begin(), keys.end(), [eps1](const T& item) { return item.IsDefault(eps1); });
+	}
+	// 不要な中間キーフレームを削減してデータ量を圧縮
+	void SimplifyByRDP(float eps1, float eps2) {
+		if (keys.size() <= 2) return;
+		std::vector<bool> keep(keys.size(), false);
+		keep.front() = keep.back() = true;
+		SimplifyRDP(keys, 0, keys.size() - 1, eps1, eps2, keep);
+
+		std::vector<T> buffer;
+		buffer.reserve(keys.size());
+		for (size_t i = 0; i < keys.size(); ++i) {
+			if (keep[i]) buffer.push_back(std::move(keys[i]));
+		}
+		keys = std::move(buffer);
+	}
+	uint32_t GetTotalTime() const noexcept {
+		uint32_t frameMax = 0;
+		for (const auto& key : keys) frameMax = std::max(frameMax, key.GetFrameNo());
+		return frameMax;
+	}
+	int GetTargetId() const noexcept { return targetId; }
+
+	// 指定時間(AnimTime)における補間済みのキーフレーム値を取得
+	T Evaluate(float frameTime) const {
+		if (keys.empty()) return T{};
+		uint32_t nowFrame = static_cast<uint32_t>(frameTime);
+		if (keys.front().GetFrameNo() > nowFrame) return keys.front();
+		if (nowFrame >= keys.back().GetFrameNo()) return keys.back();
+
+		auto it = std::upper_bound(keys.begin(), keys.end(), nowFrame, [](uint32_t val, const T& item) {
+			return item.GetFrameNo() > val;
+		});
+		return T::Interpolate(&(*(it - 1)), &(*it), nowFrame);
+	}
+};
+
+// 複数トラックの保持・最適化・テキスト形式(.dat)での永続化を担う基底リスト
+template<class T, class BaseT>
+class TrackListBase {
+public:
+	std::vector<AnimTrack<T>> m_tracks{};
+	virtual ~TrackListBase() = default;
+protected:
+	static std::vector<std::string> SplitString(const std::string& str, char delim) {
+		std::vector<std::string> elems;
+		std::stringstream ss(str);
+		std::string item;
+		while (std::getline(ss, item, delim)) elems.push_back(item);
+		return elems;
+	}
+	// 初期値のみのトラック削除とSimplifyByRDPによるキーフレーム間引き
+	void Optimize(float eps1, float eps2 = 0.0f) {
+		std::erase_if(m_tracks, [eps1](const AnimTrack<T>& track) { return track.IsDefault(eps1); });
+		for (auto& track : m_tracks) track.SimplifyByRDP(eps1, eps2);
+	}
+public:
+	const auto& GetList() const noexcept { return m_tracks; }
+	uint32_t GetTotalTime() const noexcept {
+		uint32_t frameMax = 0;
+		for (const auto& track : m_tracks) frameMax = std::max(frameMax, track.GetTotalTime());
+		return frameMax;
+	}
+	// 名前でトラックを検索（存在しない場合は新規作成して返す）
+	AnimTrack<T>* GetOrCreate(const std::string& name) {
+		for (auto& track : m_tracks) {
+			if (track.name == name) return &track;
+		}
+		m_tracks.emplace_back();
+		m_tracks.back().name = name;
+		return &m_tracks.back();
+	}
+	// VMDバイナリ配列からのパース
+	void Parse(const std::vector<BaseT>& base) {
+		if (base.empty()) return;
+		m_tracks.clear();
+		for (const auto& m : base) {
+			std::string name(m.name, strnlen(m.name, sizeof(m.name)));
+			auto* targetTrack = GetOrCreate(name);
+			targetTrack->keys.emplace_back();
+			targetTrack->keys.back().FromVmd(m);
+		}
+	}
+	// 独自のテキスト形式(.dat)でファイル保存
+	void Save(const char* filePath) const {
+		std::ofstream out(filePath);
+		if (!out.is_open()) return;
+		for (const auto& track : m_tracks) {
+			std::string shortName = track.name.substr(0, 14);
+			for (const auto& key : track.keys) {
+				out << shortName << ":" << key.GetFrameNo() << ":" << key.SerializePayload() << "\n";
+			}
+			out << "\n";
+		}
+	}
+	// 独自のテキスト形式(.dat)からファイル読み込み
+	void Load(const char* filePath) {
+		std::ifstream in(filePath);
+		if (!in.is_open()) return;
+
+		m_tracks.clear();
+		std::string line;
+		AnimTrack<T>* targetTrack = nullptr;
+
+		while (std::getline(in, line)) {
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			if (line.empty()) {
+				targetTrack = nullptr;
+				continue;
+			}
+			auto parts = SplitString(line, ':');
+			if (parts.size() >= 3) {
+				if (!targetTrack || targetTrack->name != parts[0]) {
+					targetTrack = GetOrCreate(parts[0]);
+				}
+				if (targetTrack) {
+					try {
+						T item{};
+						item.frameNo = static_cast<uint32_t>(std::stoul(parts[1]));
+						if (item.DeserializePayload(parts)) {
+							targetTrack->keys.emplace_back(std::move(item));
+						}
+					}
+					catch (...) {}
+				}
+			}
+		}
+		OnAfterSetup();
+	}
+	virtual void OnAfterSetup() = 0;
+};
+
+// ボーンアニメーションリスト
+class MotionList : public TrackListBase<MotionKey, VmdMotionRecord> {
+public:
+	void OnAfterSetup() override {
+		for (auto& track : m_tracks) track.Sort();
+		// 位置誤差0.01、回転誤差0.5度以内のキーを最適化で間引く
+		Optimize(0.01f, Util::deg2rad(0.5f));
+	}
+};
+
+// モーフ・カスタムウェイトトラックリスト（スリング・手持ち・弾薬補間ウェイト等もここで管理）
+class MorphList : public TrackListBase<MorphKey, VmdMorphRecord> {
+public:
+	void OnAfterSetup() override {
+		for (auto& track : m_tracks) track.Sort();
+		Optimize(0.005f);
+		// トラック名が数値（"14"～"23"の指アニメーション番号など）ならtargetIdにバインド
+		for (auto& track : m_tracks) {
+			try {
+				std::size_t pos = 0;
+				int value = std::stoi(track.name, &pos);
+				if (pos == track.name.length()) track.targetId = value;
+			}
+			catch (...) {}
+		}
+	}
+};
+
+// ==========================================
+// モデル・ボーン定義
+// ==========================================
+struct BoneInfo {
+	int boneId{ InvalidID };
+	Util::Matrix4x4 localMat{}; // 初期ローカル行列
+	Util::Matrix4x4 worldMat{}; // 初期ワールド行列
+};
+
+// キャラクターおよびリグモデルのボーン識別子
+enum class CharaBone {
+	Center,
+	SlingPos, SlingZVec, SlingYVec, // スリング（銃を吊るす位置・向き）用ダミーボーン
+	RightArm, RightArm2, RightWrist,
+	LeftArm, LeftArm2, LeftWrist,
+	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
+	RightEye,
+	UpperBody, UpperBody2, Neck, Head, Eyes,
+	LeftShoulderP, LeftHandTwist,
+	RightShoulderP, RightHandTwist,
+	LeftThumb0, LeftThumb1, LeftThumb2,
+	LeftIndex0, LeftIndex1, LeftIndex2, LeftIndex3,
+	LeftMiddle0, LeftMiddle1, LeftMiddle2, LeftMiddle3,
+	LeftRing0, LeftRing1, LeftRing2, LeftRing3,
+	LeftLittle0, LeftLittle1, LeftLittle2, LeftLittle3,
+	RightThumb0, RightThumb1, RightThumb2,
+	RightIndex1, RightIndex2, RightIndex3,
+	RightMiddle0, RightMiddle1, RightMiddle2, RightMiddle3,
+	RightRing0, RightRing1, RightRing2, RightRing3,
+	RightLittle0, RightLittle1, RightLittle2, RightLittle3,
+	Dummy, // 腕IKダミー（リグ側での銃の基準位置）
+	Max,
+};
+
+// CharaBoneに対応するPMXモデル上の日本語ボーン名
+static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] = {
+	"センター",
+	"SlingPos", "SlingZVec", "SlingYVec",
+	"右腕", "右ひじ", "右手首",
+	"左腕", "左ひじ", "左手首",
+	"左手外部親", "右手外部親",
+	"右目",
+	"上半身", "上半身2", "首", "頭", "両目",
+	"左肩P", "左手捩",
+	"右肩P", "右手捩",
+	"左親指０", "左親指１", "左親指２",
+	"左人指０", "左人指１", "左人指２", "左人指３",
+	"左中指０", "左中指１", "左中指２", "左中指３",
+	"左薬指０", "左薬指１", "左薬指２", "左薬指３",
+	"左小指０", "左小指１", "左小指２", "左小指３",
+	"右親指０", "右親指１", "右親指２",
+	"右人指１", "右人指２", "右人指３",
+	"右中指０", "右中指１", "右中指２", "右中指３",
+	"右薬指０", "右薬指１", "右薬指２", "右薬指３",
+	"右小指０", "右小指１", "右小指２", "右小指３",
+	"腕IKダミー",
+};
+
+// 銃モデルのボーン・アタッチメント識別子
+enum class GunBone {
+	Center,
+	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
+	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
+	ADSPos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
+	Max,
+};
+
+// GunBoneに対応するPMXモデル上のボーン名
+static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
+	"センター",
+	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
+	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
+	"ADSPos", "muzzle", "case", "casevec", "magwel", "magin",
+};
+
+// MV1モデルとボーン配列を管理する共通基底クラス
+template<class BoneT>
+class ModelBase {
+public:
+	Draw::MV1 model;
+	std::vector<BoneInfo> m_BoneInfo;
+private:
+	virtual size_t GetBoneNum() const noexcept = 0;
+	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
+public:
+	// ボーン名からenumインデックス（m_BoneInfoの添字）を逆引き
+	int FindBoneIndexByName(const std::string& name) const noexcept {
+		int frameId = model.FindFrameByName(name);
+		if (frameId == -1) return -1;
+		for (size_t i = 0; i < m_BoneInfo.size(); ++i) {
+			if (m_BoneInfo[i].boneId == frameId) return static_cast<int>(i);
+		}
+		return -1;
+	}
+	const BoneInfo& GetBoneInfo(BoneT bone) const noexcept { return m_BoneInfo[static_cast<size_t>(bone)]; }
+	std::string GetBoneName(BoneT bone) const noexcept { return model.GetFrameName(GetBoneInfo(bone).boneId); }
+	Util::Matrix4x4 GetBoneLocalMat(BoneT bone) const noexcept { return model.GetFrameLocalMatrix(GetBoneInfo(bone).boneId); }
+	Util::Matrix4x4 GetBoneWorldMat(BoneT bone) const noexcept { return model.GetFrameLocalWorldMatrix(GetBoneInfo(bone).boneId); }
+	void SetBoneLocalMatrix(BoneT bone, const Util::Matrix4x4& mat) const noexcept { model.SetFrameLocalMatrix(GetBoneInfo(bone).boneId, mat); }
+	void ResetBoneLocalMatrix(BoneT bone) const noexcept { model.ResetFrameUserLocalMatrix(GetBoneInfo(bone).boneId); }
+
+	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
+	void Load(const char* filePath) {
+		Draw::MV1::Load(filePath, &model);
+		Draw::MV1::SetAnime(&model, model);
+
+		size_t num = GetBoneNum();
+		if (num > 0 && GetBoneNameStr(0)) {
+			m_BoneInfo.resize(num);
+			for (size_t i = 0; i < num; ++i) {
+				BoneT bone = static_cast<BoneT>(i);
+				m_BoneInfo[i].boneId = model.FindFrameByName(GetBoneNameStr(i));
+				if (m_BoneInfo[i].boneId != -1) {
+					m_BoneInfo[i].localMat = GetBoneLocalMat(bone);
+					m_BoneInfo[i].worldMat = GetBoneWorldMat(bone);
+				}
+			}
+		}
+	}
+};
+
+// 弾薬・空薬莢モデルクラス（ボーン定義なし）
+class Ammo : public ModelBase<size_t> {
+private:
+	size_t GetBoneNum() const noexcept override { return 0; }
+	const char* GetBoneNameStr(size_t) const noexcept override { return nullptr; }
+};
+
+// 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
+class Gun : public ModelBase<GunBone> {
+private:
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
+public:
+	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
+	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
+		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::LeftHandPos).pos();
+		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::LeftHandYVec).pos() - handPos;
+		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::LeftHandZVec).pos() - handPos;
+		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))) *
+			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
+	}
+	// 銃側の右手グリップ基準点・方向ベクトルから右手首のIK目標行列を算出
+	Util::Matrix4x4 CalcRightHandGripMat() const noexcept {
+		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::RightHandPos).pos();
+		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::RightHandYVec).pos() - handPos;
+		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::RightHandZVec).pos() - handPos;
+		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))) *
+			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
+	}
+};
+
+// 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）
+class ReferenceChara : public ModelBase<CharaBone> {
+public:
+	MorphList m_morphList;
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
+
+	// 腕IKダミーボーンから銃の基準ワールド行列を算出
+	Util::Matrix4x4 CalcGunBaseMat() const noexcept {
+		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90)) * GetBoneWorldMat(CharaBone::Dummy);
+	}
+
+	// VMDファイルからモーフ（表情）データのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		std::ifstream file(filePath, std::ios::binary);
+		if (!file) return;
+
+		file.seekg(50, std::ios::beg); // signature(30) + modelname(20)
+		uint32_t motionCount{};
+		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
+		if (motionCount > 0) {
+			file.seekg(static_cast<std::streamoff>(motionCount * sizeof(VmdMotionRecord)), std::ios::cur);
+		}
+		uint32_t morphCount{};
+		file.read(reinterpret_cast<char*>(&morphCount), sizeof(morphCount));
+		if (morphCount > 0) {
+			std::vector<VmdMorphRecord> morph(morphCount);
+			file.read(reinterpret_cast<char*>(morph.data()), static_cast<std::streamsize>(morph.size() * sizeof(VmdMorphRecord)));
+			m_morphList.Parse(morph);
+		}
+	}
+
+	void Setup() {
+		Load("data/Rig/model_rig.pmx");
+		m_morphList.Load("data/morph.dat");
+		m_morphList.Save("data/morph.dat");
+	}
+
+	// 指定フレームでのリグ姿勢および手の握りモーフ（グー・パー）を更新
+	void UpdatePose(float frame) {
+		model.SetAnim(0).SetTime(frame);
+		model.SetAnim(0).SetPer(1.f);
+		model.SetAnim(1).SetPer(m_morphList.GetOrCreate("右手グー")->Evaluate(frame).GetWeight());
+		model.SetAnim(2).SetPer(m_morphList.GetOrCreate("左手グー")->Evaluate(frame).GetWeight());
+		model.SetAnim(3).SetPer(m_morphList.GetOrCreate("右手パー")->Evaluate(frame).GetWeight());
+		model.FlipAnimAll();
+		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-1.f, 2.f, -3.0f)));
+	}
+
+	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
+};
+
+// 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
+class Chara : public ModelBase<CharaBone> {
+public:
+	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
+	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
+	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
+private:
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
+public:
+	// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
+	void BakeFingerAnim(ReferenceChara* pReferenceChara);
+	void BakeUpperBodyMotion(ReferenceChara* pReferenceChara);
+	void BakeArmIk(ReferenceChara* pReferenceChara);
+
+	uint32_t GetAnimTotalTime() const noexcept {
+		return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime());
+	}
+
+	// VMDファイルからボーンモーションデータのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		std::ifstream file(filePath, std::ios::binary);
+		if (!file) return;
+
+		file.seekg(50, std::ios::beg);
+		uint32_t motionCount{};
+		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
+		if (motionCount > 0) {
+			std::vector<VmdMotionRecord> motion(motionCount);
+			file.read(reinterpret_cast<char*>(motion.data()), static_cast<std::streamsize>(motion.size() * sizeof(VmdMotionRecord)));
+			m_motionList.Parse(motion);
+		}
+	}
+
+	// 右腕（肩〜肘〜手首）に2ボーンIKを適用
+	void SetRightArmMat(const Util::Matrix4x4& targetMat) {
+		Draw::IK_RightArm(&model,
+			GetBoneInfo(CharaBone::RightArm).boneId, GetBoneInfo(CharaBone::RightArm).localMat,
+			GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
+			GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
+			targetMat);
+	}
+
+	// 左腕（肩〜肘〜手首）に2ボーンIKを適用
+	void SetLeftArmMat(const Util::Matrix4x4& targetMat) {
+		Draw::IK_LeftArm(&model,
+			GetBoneInfo(CharaBone::LeftArm).boneId, GetBoneInfo(CharaBone::LeftArm).localMat,
+			GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
+			GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
+			targetMat);
+	}
+
+	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
+	Util::Matrix4x4 GetSlingMat() const noexcept {
+		Util::VECTOR3D pos = GetBoneWorldMat(CharaBone::SlingPos).pos();
+		Util::VECTOR3D yVec = GetBoneWorldMat(CharaBone::SlingYVec).pos() - pos;
+		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
+		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
+	}
+
+	// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
+	void ApplyFrame(float frame) {
+		for (const auto& track : m_motionList.GetList()) {
+			if (track.GetTargetId() == -1) continue;
+			CharaBone bone = static_cast<CharaBone>(track.GetTargetId());
+			ResetBoneLocalMatrix(bone);
+			SetBoneLocalMatrix(bone, track.Evaluate(frame).GetLocalMatrix() * GetBoneLocalMat(bone));
+		}
+		for (const auto& track : m_animList.GetList()) {
+			if (track.GetTargetId() == -1) continue;
+			model.SetAnim(track.GetTargetId()).SetPer(track.Evaluate(frame).GetWeight());
+		}
+		model.FlipAnimAll();
+	}
+};
+
+// 指アニメーションベイク用の定義情報（対象関節範囲、アニメ番号、曲げ回転軸）
+struct FingerAnimInfo {
+	CharaBone startBone;
+	CharaBone endBone;
+	int animIndex;
+	VECTOR bendAxis;
+};
+
+// 左右10本分の指定義テーブル（アニメ番号14〜23にマッピング）
+inline const std::array<FingerAnimInfo, 10> kFingerList = {{
+	{ CharaBone::RightThumb1,  CharaBone::RightThumb2,  14, VNorm(VGet(0.f,  0.5f,  1.f)) },
+	{ CharaBone::RightIndex1,  CharaBone::RightIndex3,  15, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightMiddle1, CharaBone::RightMiddle3, 16, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightRing1,   CharaBone::RightRing3,   17, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightLittle1, CharaBone::RightLittle3, 18, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::LeftThumb1,   CharaBone::LeftThumb2,   19, VNorm(VGet(0.f, -0.5f, -1.f)) },
+	{ CharaBone::LeftIndex1,   CharaBone::LeftIndex3,   20, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftMiddle1,  CharaBone::LeftMiddle3,  21, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftRing1,    CharaBone::LeftRing3,    22, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftLittle1,  CharaBone::LeftLittle3,  23, VGet(0.f,  0.f,  -1.f) },
+}};
+ 
+ 
+================================================== 
+FILE: Util\Algorithm.cpp 
+================================================== 
+﻿#include "Algorithm.hpp"
+
+#pragma warning(disable:4464)
+
+namespace Util {
+	float GetEasingRatio(float ratio) noexcept {
+		float DeltaTime = 1.f / 60.f;
+		return (1.f - std::powf(ratio, 60.f * DeltaTime));
+	}
+} 
+ 
+================================================== 
+FILE: Util\MV1.cpp 
+================================================== 
+﻿#include "MV1.hpp"
+namespace Draw {
+};
+ 
+ 
+================================================== 
+FILE: Util\Util.cpp 
+================================================== 
+﻿#pragma warning(disable:4464)
+#pragma warning(disable:5259)
+#include "Util.hpp"
+ 
+ 
+================================================== 
+FILE: Util\Algorithm.hpp 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#pragma warning(disable:4505)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:4710)
+#pragma warning(disable:5039)
+#pragma warning(disable:5045)
+#pragma warning( push, 3 )
+#include "DxLib.h"
+#include <vector>
+#include <cmath>
+#include <algorithm>
+#pragma warning( pop )
+
+namespace Util {
+	// --------------------------------------------------------------------------------------------------
+	// Vector2
+	// --------------------------------------------------------------------------------------------------
+	class VECTOR2D {
+	public:
+		float x{ 0 };
+		float y{ 0 };
+	public:
+		VECTOR2D(void) noexcept : x(0), y(0) {}
+		VECTOR2D(DxLib::VECTOR value) noexcept { this->Set(value.x, value.y); }
+		inline DxLib::VECTOR get(void) const noexcept { return DxLib::VGet(this->x, this->y, 0.f); }				// 変換
+		inline static const VECTOR2D vget(float x, float y) noexcept { return DxLib::VGet(x, y, 0.f); }	// 入力
+		// 
+		static const VECTOR2D down(void) noexcept { return vget(0.f, -1.f); }
+		static const VECTOR2D left(void) noexcept { return vget(-1.f, 0.f); }
+		static const VECTOR2D one(void) noexcept { return vget(1.f, 1.f); }
+		static const VECTOR2D right(void) noexcept { return vget(1.f, 0.f); }
+		static const VECTOR2D up(void) noexcept { return vget(0.f, 1.f); }
+		static const VECTOR2D zero(void) noexcept { return vget(0.f, 0.f); }
+		// 
+		inline float magnitude(void) const noexcept {
+			float Square = sqrMagnitude();
+			return Square < 0.0000001f ? 0.0f : std::sqrtf(Square);
+		}// サイズ
+		inline VECTOR2D normalized(void) const noexcept {
+			float Size = magnitude();
+			if (Size <= 0.0f) { return zero(); }
+			return *this / Size;
+		}		// 正規化
+		inline float sqrMagnitude(void) const noexcept { return this->x * this->x + this->y * this->y; }		// サイズ
+		// 
+		bool Equals(const VECTOR2D& obj) const noexcept { return *this == obj; }
+		void Set(float x1, float y1) noexcept {
+			this->x = x1;
+			this->y = y1;
+		}
+
+		inline static float			Angle(const VECTOR2D& A, const VECTOR2D& B) noexcept { return std::acos(Dot(A, B) / (A.magnitude() * B.magnitude())); }
+		inline static VECTOR2D		ClampMagnitude(const VECTOR2D& A, float Limit) noexcept { return A.normalized() * std::clamp(A.magnitude(), 0.f, Limit); }
+		inline static float			Cross(const VECTOR2D& A, const VECTOR2D& B) noexcept { return A.x * B.y - A.y * B.x; }
+		inline static float			Distance(const VECTOR2D& A, const VECTOR2D& B) noexcept { return (A - B).magnitude(); }
+		inline static float			Dot(const VECTOR2D& A, const VECTOR2D& B) noexcept { return A.x * B.x + A.y * B.y; }
+		//static VECTOR2D			LerpVector2DX(const VECTOR2D& A, const VECTOR2D& B, float Per) noexcept { return Lerp<VECTOR2D>(A, B, Per); }
+		//static VECTOR2D			LerpUnclampedVector2DX(const VECTOR2D& A, const VECTOR2D& B, float Per) noexcept { return Lerp<VECTOR2D>(A, B, Per); }
+		inline static VECTOR2D		Max(const VECTOR2D& A, const VECTOR2D& B) noexcept { return vget(std::max(A.x, B.x), std::max(A.y, B.y)); }
+		inline static VECTOR2D		Min(const VECTOR2D& A, const VECTOR2D& B) noexcept { return vget(std::min(A.x, B.x), std::min(A.y, B.y)); }
+		// MoveTowards
+		inline static VECTOR2D		Normalize(const VECTOR2D& A) noexcept { return A.normalized(); }
+		// OrthoNormalize
+		// Project
+		// ProjectOnPlane
+		inline static VECTOR2D		Reflect(const VECTOR2D& inDirection, const VECTOR2D& inNormal) noexcept { return inDirection + inNormal * (Dot(inNormal, inDirection * -1.f)) * 2.f; }
+		// RotateTowards
+		inline static VECTOR2D		Scale(const VECTOR2D& A, const VECTOR2D& B) noexcept { return vget((A.x * B.x), (A.y * B.y)); }
+		inline static float			SignedAngle(const VECTOR2D& A, const VECTOR2D& B) noexcept { return std::atan2f(Cross(A, B), Dot(A, B)); }
+		// Slerp
+		// SlerpUnclamped
+		// SmoothDamp
+
+		// 比較
+		inline bool operator==(const VECTOR2D& obj) const noexcept { return (*this - obj).magnitude() <= 0.001f; }
+		inline bool operator!=(const VECTOR2D& obj) const noexcept { return !(*this == obj); }
+		// 加算
+		inline VECTOR2D operator+(const VECTOR2D& obj) const noexcept { return vget(this->x + obj.x, this->y + obj.y); }
+		inline void operator+=(const VECTOR2D& obj) noexcept {
+			this->x += obj.x;
+			this->y += obj.y;
+		}
+		// 減算
+		inline VECTOR2D operator-(const VECTOR2D& obj) const noexcept { return vget(this->x - obj.x, this->y - obj.y); }
+		inline void operator-=(const VECTOR2D& obj) noexcept {
+			this->x -= obj.x;
+			this->y -= obj.y;
+		}
+		// 乗算
+		inline VECTOR2D operator*(float p1) const noexcept { return vget(this->x * p1, this->y * p1); }
+		inline void operator*=(float p1) noexcept {
+			this->x *= p1;
+			this->y *= p1;
+		}
+		// 除算
+		inline VECTOR2D operator/(float p1) const noexcept { return *this * (1.f / p1); }
+		inline void operator/=(float p1) noexcept { *this *= (1.f / p1); }
+	public:
+		inline VECTOR2D			Rotate(float Rad) const noexcept {
+			VECTOR2D Answer;
+			Answer.x = this->x * std::cos(Rad) - this->y * std::sin(Rad);
+			Answer.y = this->x * std::sin(Rad) + this->y * std::cos(Rad);
+			return Answer;
+		}
+		void SetByJson(const std::vector<float>& value) noexcept {
+			size_t loop = 0;
+			for (const float& dp : value) {
+				if (loop == 0) {
+					this->x = dp;
+				}
+				else if (loop == 1) {
+					this->y = dp;
+				}
+				++loop;
+			}
+		}
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// Vector3
+	// ---------------------------------------------------------------------------------------------
+	class VECTOR3D {
+	public:
+		float x{ 0 };
+		float y{ 0 };
+		float z{ 0 };
+	public:
+		VECTOR3D(void) noexcept : x(0), y(0), z(0) {}
+		VECTOR3D(DxLib::VECTOR value) noexcept { this->Set(value.x, value.y, value.z); }
+		inline DxLib::VECTOR get(void) const noexcept { return DxLib::VGet(this->x, this->y, this->z); }					// 変換
+		inline static const VECTOR3D vget(float x, float y, float z) noexcept { return DxLib::VGet(x, y, z); }	// 入力
+		// 
+		inline static const VECTOR3D back(void) noexcept { return vget(0.f, 0.f, -1.f); }
+		inline static const VECTOR3D down(void) noexcept { return vget(0.f, -1.f, 0.f); }
+		inline static const VECTOR3D forward(void) noexcept { return vget(0.f, 0.f, 1.f); }
+		inline static const VECTOR3D left(void) noexcept { return vget(-1.f, 0.f, 0.f); }
+
+		inline static const VECTOR3D one(void) noexcept { return vget(1.f, 1.f, 1.f); }
+
+		inline static const VECTOR3D right(void) noexcept { return vget(1.f, 0.f, 0.f); }
+		inline static const VECTOR3D up(void) noexcept { return vget(0.f, 1.f, 0.f); }
+		inline static const VECTOR3D zero(void) noexcept { return vget(0.f, 0.f, 0.f); }
+		// 
+		inline float magnitude(void) const noexcept {
+			float Square = sqrMagnitude();
+			return Square < 0.0000001f ? 0.0f : std::sqrtf(Square);
+		}// サイズ
+		inline VECTOR3D normalized(void) const noexcept {
+			float Size = magnitude();
+			if (Size <= 0.0f) {
+				return vget(-1.0f, -1.0f, -1.0f);
+			}
+			return *this / Size;
+		}		// 正規化
+		inline float sqrMagnitude(void) const noexcept { return this->x * this->x + this->y * this->y + this->z * this->z; }		// サイズ
+		// 
+		inline bool Equals(const VECTOR3D& obj) const noexcept { return *this == obj; }
+		inline void Set(float x1, float y1, float z1) noexcept {
+			this->x = x1;
+			this->y = y1;
+			this->z = z1;
+		}
+		// 
+		inline static float			Angle(const VECTOR3D& A, const VECTOR3D& B) noexcept { return std::acos(Dot(A, B) / (A.magnitude() * B.magnitude())); }
+		inline static VECTOR3D		ClampMagnitude(const VECTOR3D& A, float Limit) noexcept { return A.normalized() * std::clamp(A.magnitude(), 0.f, Limit); }
+		inline static VECTOR3D		Cross(const VECTOR3D& A, const VECTOR3D& B) noexcept { return vget(A.y * B.z - A.z * B.y, A.z * B.x - A.x * B.z, A.x * B.y - A.y * B.x); }
+		inline static float			Distance(const VECTOR3D& A, const VECTOR3D& B) noexcept { return (A - B).magnitude(); }
+		inline static float			Dot(const VECTOR3D& A, const VECTOR3D& B) noexcept { return A.x * B.x + A.y * B.y + A.z * B.z; }
+		//static VECTOR3D			LerpUtil::VECTOR3D(const VECTOR3D& A, const VECTOR3D& B, float Per) noexcept { return Lerp<VECTOR3D>(A, B, Per); }
+		//static VECTOR3D			LerpUnclampedUtil::VECTOR3D(const VECTOR3D& A, const VECTOR3D& B, float Per) noexcept { return Lerp<VECTOR3D>(A, B, Per); }
+		inline static VECTOR3D		Max(const VECTOR3D& A, const VECTOR3D& B) noexcept { return vget(std::max(A.x, B.x), std::max(A.y, B.y), std::max(A.z, B.z)); }
+		inline static VECTOR3D		Min(const VECTOR3D& A, const VECTOR3D& B) noexcept { return vget(std::min(A.x, B.x), std::min(A.y, B.y), std::min(A.z, B.z)); }
+		// MoveTowards
+		inline static VECTOR3D		Normalize(const VECTOR3D& A) noexcept { return A.normalized(); }
+		// OrthoNormalize
+		// Project
+		// ProjectOnPlane
+		inline static VECTOR3D		Reflect(const VECTOR3D& inDirection, const VECTOR3D& inNormal) noexcept { return inDirection + inNormal * (Dot(inNormal, inDirection * -1.f)) * 2.f; }
+		// RotateTowards
+		inline static VECTOR3D		Scale(const VECTOR3D& A, const VECTOR3D& B) noexcept { return vget((A.x * B.x), (A.y * B.y), (A.z * B.z)); }
+		inline static float			SignedAngle(const VECTOR3D& A, const VECTOR3D& B, const VECTOR3D& Axis) noexcept { return Angle(A, B) * (Dot(Cross(Axis, A), B) > 0.f ? 1.f : -1.f); }
+		// Slerp
+		// SlerpUnclamped
+		// SmoothDamp
+
+		// 比較
+		inline bool operator==(const VECTOR3D& obj) const noexcept { return (*this - obj).magnitude() <= 0.001f; }
+		inline bool operator!=(const VECTOR3D& obj) const noexcept { return !(*this == obj); }
+		// 加算
+		inline VECTOR3D operator+(const VECTOR3D& obj) const noexcept { return vget(this->x + obj.x, this->y + obj.y, this->z + obj.z); }
+		inline void operator+=(const VECTOR3D& obj) noexcept {
+			this->x += obj.x;
+			this->y += obj.y;
+			this->z += obj.z;
+		}
+		// 減算
+		inline VECTOR3D operator-(const VECTOR3D& obj) const noexcept { return vget(this->x - obj.x, this->y - obj.y, this->z - obj.z); }
+		inline void operator-=(const VECTOR3D& obj) noexcept {
+			this->x -= obj.x;
+			this->y -= obj.y;
+			this->z -= obj.z;
+		}
+		// 乗算
+		inline VECTOR3D operator*(float p1) const noexcept { return vget(this->x * p1, this->y * p1, this->z * p1); }
+		inline void operator*=(float p1) noexcept {
+			this->x *= p1;
+			this->y *= p1;
+			this->z *= p1;
+		}
+		// 除算
+		inline VECTOR3D operator/(float p1) const noexcept { return *this * (1.f / p1); }
+		inline void operator/=(float p1) noexcept { *this *= (1.f / p1); }
+
+		//
+		inline bool IsRangeSmaller(float Lange) const noexcept {
+			if (std::abs(this->x) + std::abs(this->y) + std::abs(this->z) > Lange * 3) {
+				return false;
+			}
+
+			return this->sqrMagnitude() < Lange * Lange;
+		}
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// Matrix 4x4バージョン
+	// ---------------------------------------------------------------------------------------------
+	class Matrix4x4 {
+		DxLib::MATRIX value;
+	public:
+		Matrix4x4(void) noexcept : value(DxLib::MGetIdent()) {}
+		Matrix4x4(DxLib::MATRIX value) noexcept { this->value = value; }
+		DxLib::MATRIX get(void) const noexcept { return this->value; }		// 変換
+		// 
+		static Matrix4x4 identity(void) noexcept { return DxLib::MGetIdent(); }
+
+		static Matrix4x4 Axis1(const VECTOR3D& yvec, const VECTOR3D& zvec, const VECTOR3D& pos = VECTOR3D::zero()) noexcept { return { DxLib::MGetAxis1(VECTOR3D::Cross(yvec, zvec).get(),yvec.get(),zvec.get(),pos.get()) }; }
+		static Matrix4x4 Axis2(const VECTOR3D& yvec, const VECTOR3D& zvec, const VECTOR3D& pos = VECTOR3D::zero()) noexcept { return { DxLib::MGetAxis2(VECTOR3D::Cross(yvec, zvec).get(),yvec.get(),zvec.get(),pos.get()) }; }
+		static Matrix4x4 RotAxis(const VECTOR3D& p1, float p2) noexcept { return DxLib::MGetRotAxis(p1.get(), p2); }
+		static Matrix4x4 RotVec2(const VECTOR3D& p1, const VECTOR3D& p2) noexcept { return { DxLib::MGetRotVec2(p1.get(), p2.get()) }; }
+		static Matrix4x4 GetScale(float scale) noexcept { return { DxLib::MGetScale(DxLib::VGet(scale,scale,scale)) }; }
+		static Matrix4x4 GetScale(const VECTOR3D& scale) noexcept { return { DxLib::MGetScale(scale.get()) }; }
+		static Matrix4x4 Mtrans(const VECTOR3D& p1) noexcept { return DxLib::MGetTranslate(p1.get()); }
+		static VECTOR3D Vtrans(const VECTOR3D& p1, const Matrix4x4& p2) noexcept { return DxLib::VTransform(p1.get(), p2.get()); }
+		// 
+		Matrix4x4 inverse(void) const noexcept { return DxLib::MInverse(this->get()); }		// 逆
+		bool isIdentity(void) const noexcept { return *this == DxLib::MGetIdent(); }		// 逆
+		// lossyScale
+		VECTOR3D lossyScale(void) const noexcept { return DxLib::MGetSize(this->get()); }
+		Matrix4x4 rotation(void) const noexcept { return DxLib::MGetRotElem(this->get()); }		// 逆
+		Matrix4x4 transpose(void) const noexcept { return DxLib::MTranspose(this->get()); }		// 逆
+
+		VECTOR3D pos(void) const noexcept { return Vtrans(VECTOR3D::zero(), this->get()); }
+		VECTOR3D xvec(void) const noexcept { return Vtrans(VECTOR3D::right(), rotation()); }
+		VECTOR3D yvec(void) const noexcept { return Vtrans(VECTOR3D::up(), rotation()); }
+		VECTOR3D zvec(void) const noexcept { return Vtrans(VECTOR3D::forward(), rotation()); }
+		VECTOR3D zvec2(void) const noexcept { return Vtrans(VECTOR3D::back(), rotation()); }//左手座標系で右手座標系のキャラを描画した際の正面
+		// 
+		void GetRadian(float* angle_x, float* angle_y, float* angle_z) const noexcept {
+			constexpr float threshold = 0.001f;
+			if (std::abs(value.m[1][2] - 1.0f) < threshold) { // R(2,1) = sin(x) = 1の時
+				if (angle_x) {
+					*angle_x = DX_PI_F / 2.f;
+				}
+				if (angle_y) {
+					*angle_y = 0.f;
+				}
+				if (angle_z) {
+					*angle_z = std::atan2f(value.m[0][1], value.m[0][0]);
+				}
+			}
+			else if (std::abs(value.m[1][2] + 1.0f) < threshold) { // R(2,1) = sin(x) = -1の時
+				if (angle_x) {
+					*angle_x = -DX_PI_F / 2.f;
+				}
+				if (angle_y) {
+					*angle_y = 0.f;
+				}
+				if (angle_z) {
+					*angle_z = std::atan2f(value.m[0][1], value.m[0][0]);
+				}
+			}
+			else {
+				if (angle_x) {
+					*angle_x = std::asinf(value.m[1][2]);
+				}
+				if (angle_y) {
+					*angle_y = std::atan2f(-value.m[0][2], value.m[2][2]);
+				}
+				if (angle_z) {
+					*angle_z = std::atan2f(-value.m[1][0], value.m[1][1]);
+				}
+			}
+		}
+		void SetRadian(float x, float y, float z) noexcept {
+			value.m[0][0] = std::cos(y) * std::cos(z) - std::sin(x) * std::sin(y) * std::sin(z);
+			value.m[1][0] = -std::cos(x) * std::sin(z);
+			value.m[2][0] = std::sin(y) * std::cos(z) + std::sin(x) * std::cos(y) * std::sin(z);
+			value.m[0][1] = std::cos(y) * std::sin(z) + std::sin(x) * std::sin(y) * std::cos(z);
+			value.m[1][1] = std::cos(x) * std::cos(z);
+			value.m[2][1] = std::sin(y) * std::sin(z) - std::sin(x) * std::cos(y) * std::cos(z);
+			value.m[0][2] = -std::cos(x) * std::sin(y);
+			value.m[1][2] = std::sin(x);
+			value.m[2][2] = std::cos(x) * std::cos(y);
+		}
+		// 比較
+		bool operator==(const Matrix4x4& obj) const noexcept {
+			for (int x = 0; x < 4; ++x) {
+				for (int y = 0; y < 4; ++y) {
+					if (this->get().m[x][y] != obj.get().m[x][y]) {
+						return false;
+					}
+				}
+			}
+			return true;
+
+
+		}
+		bool operator!=(const Matrix4x4& obj) const noexcept { return !(*this == obj); }
+		// 乗算
+		Matrix4x4 operator*(const Matrix4x4& obj)  const noexcept { return DxLib::MMult(this->get(), obj.get()); }
+		void operator*=(const Matrix4x4& obj) noexcept { *this = *this * obj; }
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// Matrix 3x3バージョン
+	// ---------------------------------------------------------------------------------------------
+	namespace MAT33 {
+		// 行列構造体
+		struct MATRIX33 {
+			float					m[3][3];
+		};
+		// 相互変換
+		static void M33toMATRIX(DxLib::MATRIX* pTarget, const MATRIX33& pAtr) noexcept {
+			*pTarget = DxLib::MGetIdent();
+			for (int x = 0; x < 3; ++x) {
+				for (int y = 0; y < 3; ++y) {
+					pTarget->m[x][y] = pAtr.m[x][y];
+				}
+			}
+		}
+		static void MATRIXtoM33(MATRIX33* pTarget, const DxLib::MATRIX& pAtr) noexcept {
+			for (int x = 0; x < 3; ++x) {
+				for (int y = 0; y < 3; ++y) {
+					pTarget->m[x][y] = pAtr.m[x][y];
+				}
+			}
+		}
+
+		// 単位行列を得る
+		static MATRIX33 M33GetIdent(void) noexcept {
+			static MATRIX33 Result =
+			{
+				{
+					{ 1.0f, 0.0f, 0.0f },
+					{ 0.0f, 1.0f, 0.0f },
+					{ 0.0f, 0.0f, 1.0f }
+				}
+			};
+			return Result;
+		}
+		// 指定の３軸ローカルのベクトルを基本軸上のベクトルに変換する行列を得る
+		// x' = XAxis.x * x + YAixs.x * y + ZAxis.z * z + Pos.x
+		// y' = XAxis.y * x + YAixs.y * y + ZAxis.y * z + Pos.y
+		// z' = XAxis.z * x + YAixs.z * y + ZAxis.z * z + Pos.z
+		static MATRIX33 M33GetAxis1(const VECTOR3D& XAxis, const VECTOR3D& YAxis, const VECTOR3D& ZAxis) noexcept {
+			MATRIX33 Result =
+			{
+				{
+					{ XAxis.x, XAxis.y, XAxis.z },
+					{ YAxis.x, YAxis.y, YAxis.z },
+					{ ZAxis.x, ZAxis.y, ZAxis.z }
+				}
+			};
+			return Result;
+		}
+		// 基本軸上のベクトルを指定の３軸上に投影したベクトルに変換する行列を得る
+		// x' = XAxis.x * ( x - Pos.x ) + XAxis.y * ( x - Pos.x ) + XAxis.z * ( x - Pos.x )
+		// y' = YAxis.x * ( x - Pos.x ) + YAxis.y * ( x - Pos.x ) + YAxis.z * ( x - Pos.x )
+		// z' = ZAxis.x * ( x - Pos.x ) + ZAxis.y * ( x - Pos.x ) + ZAxis.z * ( x - Pos.x )
+		static MATRIX33 M33GetAxis2(const VECTOR3D& XAxis, const VECTOR3D& YAxis, const VECTOR3D& ZAxis) noexcept {
+			MATRIX33 Result =
+			{
+				{
+					{ XAxis.x, YAxis.x, ZAxis.x },
+					{ XAxis.y, YAxis.y, ZAxis.y },
+					{ XAxis.z, YAxis.z, ZAxis.z }
+				}
+			};
+			return Result;
+		}
+		// 指定軸で指定角度回転する行列を得る
+		static MATRIX33 M33GetRotAxis(const VECTOR3D& RotateAxis, float Rotate) noexcept {
+			MATRIX33 Result{};
+			VECTOR3D xv = VECTOR3D::right(), yv = VECTOR3D::up(), zv = VECTOR3D::forward();
+			VECTOR3D xv2{}, yv2{}, zv2{}, xv3{}, yv3{}, zv3{};
+			float f{}, Sin{}, Cos{};
+
+			zv2 = RotateAxis.normalized();
+			yv2 = Util::VECTOR3D::vget(0.0f, 1.0f, 0.0f);
+			if (VECTOR3D::Cross(yv2, zv2).sqrMagnitude() < 0.00001f) {
+				yv2 = Util::VECTOR3D::vget(0.0f, 0.0f, 1.0f);
+			}
+			xv2 = VECTOR3D::Cross(zv2, yv2);
+			yv2 = VECTOR3D::Cross(xv2, zv2).normalized();
+			xv2 = xv2.normalized();
+
+			xv3.x = xv2.x * xv.x + xv2.y * xv.y + xv2.z * xv.z;
+			xv3.y = yv2.x * xv.x + yv2.y * xv.y + yv2.z * xv.z;
+			xv3.z = zv2.x * xv.x + zv2.y * xv.y + zv2.z * xv.z;
+
+			yv3.x = xv2.x * yv.x + xv2.y * yv.y + xv2.z * yv.z;
+			yv3.y = yv2.x * yv.x + yv2.y * yv.y + yv2.z * yv.z;
+			yv3.z = zv2.x * yv.x + zv2.y * yv.y + zv2.z * yv.z;
+
+			zv3.x = xv2.x * zv.x + xv2.y * zv.y + xv2.z * zv.z;
+			zv3.y = yv2.x * zv.x + yv2.y * zv.y + yv2.z * zv.z;
+			zv3.z = zv2.x * zv.x + zv2.y * zv.y + zv2.z * zv.z;
+
+			Sin = std::sinf(Rotate);
+			Cos = std::cosf(Rotate);
+
+			f = xv3.x * Cos - xv3.y * Sin;
+			xv3.y = xv3.x * Sin + xv3.y * Cos;
+			xv3.x = f;
+
+			f = yv3.x * Cos - yv3.y * Sin;
+			yv3.y = yv3.x * Sin + yv3.y * Cos;
+			yv3.x = f;
+
+			f = zv3.x * Cos - zv3.y * Sin;
+			zv3.y = zv3.x * Sin + zv3.y * Cos;
+			zv3.x = f;
+
+			Result.m[0][0] = xv2.x * xv3.x + yv2.x * xv3.y + zv2.x * xv3.z;
+			Result.m[1][0] = xv2.y * xv3.x + yv2.y * xv3.y + zv2.y * xv3.z;
+			Result.m[2][0] = xv2.z * xv3.x + yv2.z * xv3.y + zv2.z * xv3.z;
+
+			Result.m[0][1] = xv2.x * yv3.x + yv2.x * yv3.y + zv2.x * yv3.z;
+			Result.m[1][1] = xv2.y * yv3.x + yv2.y * yv3.y + zv2.y * yv3.z;
+			Result.m[2][1] = xv2.z * yv3.x + yv2.z * yv3.y + zv2.z * yv3.z;
+
+			Result.m[0][2] = xv2.x * zv3.x + yv2.x * zv3.y + zv2.x * zv3.z;
+			Result.m[1][2] = xv2.y * zv3.x + yv2.y * zv3.y + zv2.y * zv3.z;
+			Result.m[2][2] = xv2.z * zv3.x + yv2.z * zv3.y + zv2.z * zv3.z;
+
+			return Result;
+		}
+		// In1 の向きから In2 の向きへ変換する回転行列を得る
+		static MATRIX33 M33GetRotVec2(const VECTOR3D& In1, const VECTOR3D& In2) noexcept {
+			VECTOR3D av = VECTOR3D::Cross(In1, In2);
+			if (av.sqrMagnitude() < 0.0000001f) {
+				av = VECTOR3D::right();
+			}
+			float rad = DxLib::VRad(In1.get(), In2.get());
+			return M33GetRotAxis(av, rad);
+		}
+
+		// 逆行列を作成する
+		static int CreateInverseMatrix33(MATRIX33* Out, const MATRIX33& In) noexcept {
+			float detA =
+				In.m[0][0] * In.m[1][1] * In.m[2][2] +
+				In.m[0][1] * In.m[1][2] * In.m[2][0] +
+				In.m[0][2] * In.m[1][0] * In.m[2][1] -
+				In.m[0][0] * In.m[1][2] * In.m[2][1] -
+				In.m[0][1] * In.m[1][0] * In.m[2][2] -
+				In.m[0][2] * In.m[1][1] * In.m[2][0];
+
+			if (detA < 0.0000001f && detA > -0.0000001f) {
+				return FALSE;
+			}
+
+			Out->m[0][0] =
+				(
+					In.m[1][1] * In.m[2][2] -
+					In.m[1][2] * In.m[2][1]
+					) / detA;
+
+			Out->m[0][1] =
+				(
+
+					In.m[0][2] * In.m[2][1] -
+					In.m[0][1] * In.m[2][2]
+					) / detA;
+
+			Out->m[0][2] =
+				(
+					In.m[0][1] * In.m[1][2] -
+					In.m[0][2] * In.m[1][1]
+					) / detA;
+
+			Out->m[1][0] =
+				(
+
+					In.m[1][2] * In.m[2][0] -
+					In.m[1][0] * In.m[2][2]
+					) / detA;
+
+			Out->m[1][1] =
+				(
+					In.m[0][0] * In.m[2][2] -
+					In.m[0][2] * In.m[2][0]
+					) / detA;
+
+			Out->m[1][2] =
+				(
+
+					In.m[0][2] * In.m[1][0] -
+					In.m[0][0] * In.m[1][2]
+					) / detA;
+
+			Out->m[2][0] =
+				(
+					In.m[1][0] * In.m[2][1] -
+					In.m[1][1] * In.m[2][0]
+					) / detA;
+
+			Out->m[2][1] =
+				(
+
+					In.m[0][1] * In.m[2][0] -
+					In.m[0][0] * In.m[2][1]
+					) / detA;
+
+			Out->m[2][2] =
+				(
+					In.m[0][0] * In.m[1][1] -
+					In.m[0][1] * In.m[1][0]
+					) / detA;
+
+			return TRUE;
+		}
+		// 逆行列を得る
+		static MATRIX33 M33Inverse(const MATRIX33& InM) noexcept {
+			MATRIX33 Result;
+
+			if (!CreateInverseMatrix33(&Result, InM)) {
+				return M33GetIdent();
+			}
+
+			return Result;
+		}
+
+		// 転置行列を得る
+		static MATRIX33 M33Transpose(const MATRIX33& InM) noexcept {
+			MATRIX33 Result =
+			{
+				{
+					{ InM.m[0][0], InM.m[1][0], InM.m[2][0] },
+					{ InM.m[0][1], InM.m[1][1], InM.m[2][1] },
+					{ InM.m[0][2], InM.m[1][2], InM.m[2][2] }
+				}
+			};
+			return Result;
+		}
+		// 行列の乗算を行う
+		static MATRIX33 M33Mult(const MATRIX33& In1, const MATRIX33& In2) noexcept {
+			MATRIX33 Result =
+			{
+				{
+					{
+						In1.m[0][0] * In2.m[0][0] + In1.m[0][1] * In2.m[1][0] + In1.m[0][2] * In2.m[2][0],
+						In1.m[0][0] * In2.m[0][1] + In1.m[0][1] * In2.m[1][1] + In1.m[0][2] * In2.m[2][1],
+						In1.m[0][0] * In2.m[0][2] + In1.m[0][1] * In2.m[1][2] + In1.m[0][2] * In2.m[2][2]
+					},
+					{
+						In1.m[1][0] * In2.m[0][0] + In1.m[1][1] * In2.m[1][0] + In1.m[1][2] * In2.m[2][0],
+						In1.m[1][0] * In2.m[0][1] + In1.m[1][1] * In2.m[1][1] + In1.m[1][2] * In2.m[2][1],
+						In1.m[1][0] * In2.m[0][2] + In1.m[1][1] * In2.m[1][2] + In1.m[1][2] * In2.m[2][2],
+					},
+					{
+						In1.m[2][0] * In2.m[0][0] + In1.m[2][1] * In2.m[1][0] + In1.m[2][2] * In2.m[2][0],
+						In1.m[2][0] * In2.m[0][1] + In1.m[2][1] * In2.m[1][1] + In1.m[2][2] * In2.m[2][1],
+						In1.m[2][0] * In2.m[0][2] + In1.m[2][1] * In2.m[1][2] + In1.m[2][2] * In2.m[2][2],
+					}
+				}
+			};
+			return Result;
+		}
+		// 行列を使った座標変換
+		static const VECTOR3D V33Transform(const VECTOR3D& InV, const MATRIX33& InM) noexcept {
+			VECTOR3D Result{};
+			Result.x = InV.x * InM.m[0][0] + InV.y * InM.m[1][0] + InV.z * InM.m[2][0];
+			Result.y = InV.x * InM.m[0][1] + InV.y * InM.m[1][1] + InV.z * InM.m[2][1];
+			Result.z = InV.x * InM.m[0][2] + InV.y * InM.m[1][2] + InV.z * InM.m[2][2];
+			return Result;
+		}
+	}
+
+	class Matrix3x3 {
+		MAT33::MATRIX33	m_value;
+	public:
+		Matrix3x3(void) noexcept : m_value(MAT33::M33GetIdent()) {}
+		Matrix3x3(MAT33::MATRIX33 value) noexcept { this->m_value = value; }
+		MAT33::MATRIX33 get(void) const noexcept { return this->m_value; }		// 変換
+		MAT33::MATRIX33& get(void) noexcept { return this->m_value; }		// 変換
+		DxLib::MATRIX Get44(void) const noexcept {
+			DxLib::MATRIX Result;
+			MAT33::M33toMATRIX(&Result, this->m_value);
+			return Result;
+		}// 変換
+		Matrix4x4 Get44DX(void) const noexcept {
+			DxLib::MATRIX Result;
+			MAT33::M33toMATRIX(&Result, this->m_value);
+			return Result;
+		}// 変換
+		static Matrix3x3 Get33DX(const Matrix4x4& value) noexcept {
+			MAT33::MATRIX33 Result;
+			MAT33::MATRIXtoM33(&Result, value.get());
+			return Result;
+		}// 変換
+		// 
+		static Matrix3x3 identity(void) noexcept { return MAT33::M33GetIdent(); }
+
+		static Matrix3x3 Axis1(const VECTOR3D& yvec, const VECTOR3D& zvec) noexcept { return { MAT33::M33GetAxis1(VECTOR3D::Cross(yvec, zvec),yvec,zvec) }; }
+		static Matrix3x3 Axis2(const VECTOR3D& yvec, const VECTOR3D& zvec) noexcept { return { MAT33::M33GetAxis2(VECTOR3D::Cross(yvec, zvec),yvec,zvec) }; }
+		static Matrix3x3 RotAxis(const VECTOR3D& p1, float p2) noexcept { return MAT33::M33GetRotAxis(p1, p2); }
+		static Matrix3x3 RotVec2(const VECTOR3D& p1, const VECTOR3D& p2) noexcept { return { MAT33::M33GetRotVec2(p1, p2) }; }
+		static VECTOR3D Vtrans(const VECTOR3D& p1, const Matrix3x3& p2) noexcept { return MAT33::V33Transform(p1, p2.get()); }
+		// 
+		Matrix3x3 inverse(void) const noexcept { return M33Inverse(this->get()); }		// 逆
+		bool isIdentity(void) const noexcept { return *this == MAT33::M33GetIdent(); }		// 逆
+		// lossyScale
+		Matrix3x3 transpose(void) const noexcept { return MAT33::M33Transpose(this->get()); }		// 逆
+
+		VECTOR3D xvec(void) const noexcept { return Vtrans(VECTOR3D::right(), *this); }
+		VECTOR3D yvec(void) const noexcept { return Vtrans(VECTOR3D::up(), *this); }
+		VECTOR3D zvec(void) const noexcept { return Vtrans(VECTOR3D::forward(), *this); }
+		VECTOR3D zvec2(void) const noexcept { return Vtrans(VECTOR3D::back(), *this); }//左手座標系で右手座標系のキャラを描画した際の正面
+		// 
+		void GetRadian(float* angle_x, float* angle_y, float* angle_z) const noexcept {
+			constexpr float threshold = 0.001f;
+			if (std::abs(this->m_value.m[1][2] - 1.0f) < threshold) { // R(2,1) = sin(x) = 1の時
+				if (angle_x) {
+					*angle_x = DX_PI_F / 2.f;
+				}
+				if (angle_y) {
+					*angle_y = 0.f;
+				}
+				if (angle_z) {
+					*angle_z = std::atan2f(this->m_value.m[0][1], this->m_value.m[0][0]);
+				}
+			}
+			else if (std::abs(this->m_value.m[1][2] + 1.0f) < threshold) { // R(2,1) = sin(x) = -1の時
+				if (angle_x) {
+					*angle_x = -DX_PI_F / 2.f;
+				}
+				if (angle_y) {
+					*angle_y = 0.f;
+				}
+				if (angle_z) {
+					*angle_z = std::atan2f(this->m_value.m[0][1], this->m_value.m[0][0]);
+				}
+			}
+			else {
+				if (angle_x) {
+					*angle_x = std::asinf(this->m_value.m[1][2]);
+				}
+				if (angle_y) {
+					*angle_y = std::atan2f(-this->m_value.m[0][2], this->m_value.m[2][2]);
+				}
+				if (angle_z) {
+					*angle_z = std::atan2f(-this->m_value.m[1][0], this->m_value.m[1][1]);
+				}
+			}
+		}
+		void SetRadian(float x, float y, float z) noexcept {
+			this->m_value.m[0][0] = std::cos(y) * std::cos(z) - std::sin(x) * std::sin(y) * std::sin(z);
+			this->m_value.m[1][0] = -std::cos(x) * std::sin(z);
+			this->m_value.m[2][0] = std::sin(y) * std::cos(z) + std::sin(x) * std::cos(y) * std::sin(z);
+			this->m_value.m[0][1] = std::cos(y) * std::sin(z) + std::sin(x) * std::sin(y) * std::cos(z);
+			this->m_value.m[1][1] = std::cos(x) * std::cos(z);
+			this->m_value.m[2][1] = std::sin(y) * std::sin(z) - std::sin(x) * std::cos(y) * std::cos(z);
+			this->m_value.m[0][2] = -std::cos(x) * std::sin(y);
+			this->m_value.m[1][2] = std::sin(x);
+			this->m_value.m[2][2] = std::cos(x) * std::cos(y);
+		}
+		// 比較
+		bool operator==(const Matrix3x3& obj) const noexcept {
+			for (int x = 0; x < 3; ++x) {
+				for (int y = 0; y < 3; ++y) {
+					if (this->get().m[x][y] != obj.get().m[x][y]) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+		bool operator!=(const Matrix3x3& obj) const noexcept { return !(*this == obj); }
+		// 乗算
+		Matrix3x3 operator*(const Matrix3x3& obj)  const noexcept { return MAT33::M33Mult(this->get(), obj.get()); }
+		void operator*=(const Matrix3x3& obj) noexcept { *this = *this * obj; }
+	};
+	// ---------------------------------------------------------------------------------------------
+	// Vector3
+	// ---------------------------------------------------------------------------------------------
+
+	// 点と矩形との2D判定
+	static bool HitPointToRectangle(int xp, int yp, int x1, int y1, int x2, int y2) noexcept { return (xp >= x1 && xp <= x2 && yp >= y1 && yp <= y2); }
+	// 矩形と矩形との2D判定
+	static bool HitRectangleToRectangle(int xp1, int yp1, int xp2, int yp2, int x1, int y1, int x2, int y2) noexcept { return (xp1 < x2 && x1 < xp2) && (yp1 < y2 && y1 < yp2); }
+	// 点と四角形との2D判定
+	static bool HitPointToSquare(VECTOR2D point, VECTOR2D c1, VECTOR2D c2, VECTOR2D c3, VECTOR2D c4) noexcept {
+		if (0 > VECTOR2D::Cross(c2 - c1, point - c1)) { return false; }
+		if (0 > VECTOR2D::Cross(c3 - c2, point - c2)) { return false; }
+		if (0 > VECTOR2D::Cross(c4 - c3, point - c3)) { return false; }
+		if (0 > VECTOR2D::Cross(c1 - c4, point - c4)) { return false; }
+		return true;
+	}
+	// 球とカプセルとの判定
+	static bool GetHitSphereToCapsule(const VECTOR3D& pos, float size, const VECTOR3D& tri_p1, const VECTOR3D& tri_p2, float size2) noexcept {
+		return HitCheck_Sphere_Capsule(pos.get(), size, tri_p1.get(), tri_p2.get(), size2) == TRUE;
+	}
+	// 線分同士の交差判定
+	static bool GetSegmenttoSegment(const VECTOR3D& SegmentAPos1, const VECTOR3D& SegmentAPos2, const VECTOR3D& SegmentBPos1, const VECTOR3D& SegmentBPos2, SEGMENT_SEGMENT_RESULT* Result) noexcept {
+		VECTOR Pos1t = SegmentAPos1.get();
+		VECTOR Pos2t = SegmentAPos2.get();
+		VECTOR PosAt = SegmentBPos1.get();
+		VECTOR PosBt = SegmentBPos2.get();
+
+		Segment_Segment_Analyse(&Pos1t, &Pos2t, &PosAt, &PosBt, Result);
+		float len = 0.001f;
+		return (Result->SegA_SegB_MinDist_Square <= (len * len));
+	}
+
+	// 直線と点の一番近い点
+	static float GetMinLenSegmentToPoint(const Util::VECTOR3D& startpos, const Util::VECTOR3D& endpos, const Util::VECTOR3D& tgt) noexcept {
+		return Segment_Point_MinLength(startpos.get(), endpos.get(), tgt.get());
+	}
+	// 直線と直線の一番近い距離
+	static float GetMinLenSegmentToSegment(const Util::VECTOR3D& startpos, const Util::VECTOR3D& endpos, const Util::VECTOR3D& tgtstartpos, const Util::VECTOR3D& tgtendpos) noexcept {
+		return Segment_Segment_MinLength(startpos.get(), endpos.get(), tgtstartpos.get(), tgtendpos.get());
+	}
+
+	// 線形補完
+	template <class T>
+	inline T Lerp(const T& A, const T& B, float Per) noexcept {
+		if (Per == 0.f) {
+			return A;
+		}
+		else if (Per == 1.f) {
+			return B;
+		}
+		else {
+			return A + (T)((B - A) * Per);
+		}
+	}
+	// Matrix版の線形補完
+	inline Matrix4x4 Lerp(const Matrix4x4& A, const Matrix4x4& B, float Per) noexcept {
+		return Matrix4x4::Axis1(
+			Lerp(A.yvec(), B.yvec(), Per).normalized(),
+			Lerp(A.zvec(), B.zvec(), Per).normalized(),
+			Lerp(A.pos(), B.pos(), Per));
+	}
+	inline Matrix3x3 Lerp(const Matrix3x3& A, const Matrix3x3& B, float Per) noexcept {
+		return Matrix3x3::Axis1(
+			Lerp(A.yvec(), B.yvec(), Per).normalized(),
+			Lerp(A.zvec(), B.zvec(), Per).normalized());
+	}
+
+	extern float GetEasingRatio(float ratio) noexcept;
+
+	template <class T>
+	inline void Easing(T* A, const T& B, float Per) noexcept {
+		*A = Util::Lerp(*A, B, GetEasingRatio(Per));
+	}
+
+	inline float GetPer01(float Min, float Max, float Per) noexcept {
+		return std::clamp((Per - Min) / (Max - Min), 0.f, 1.f);
+	}
+	
+	// 0~2Piに収める
+	inline float AngleRange360(float value) noexcept {
+		if (value > 0.f) {
+			while (true) {
+				if (value < DX_PI_F * 2.f) { break; }
+				value -= DX_PI_F * 2.f;
+			}
+		}
+		if (value < 0.f) {
+			while (true) {
+				if (value > -DX_PI_F * 2.f) { break; }
+				value += DX_PI_F * 2.f;
+			}
+		}
+		return value;
+	}
+
+	// -Pi~Piに収める
+	inline float AngleRange180(float value) noexcept {
+		value = AngleRange360(value);
+		if (value >= DX_PI_F) {
+			value -= DX_PI_F * 2.f;
+		}
+		return value;
+	}
+	// --------------------------------------------------------------------------------------------------
+	// 角度変換
+	// --------------------------------------------------------------------------------------------------
+	// 角度からラジアンに
+	extern void* enabler;// ダミー変数
+	template <class T, typename std::enable_if<std::is_arithmetic<T>::value>::type*& = enabler>
+	constexpr float deg2rad(T p1) noexcept { return static_cast<float>(p1) * DX_PI_F / 180.f; }
+	// ラジアンから角度に
+	template <class T, typename std::enable_if<std::is_arithmetic<T>::value>::type*& = enabler>
+	constexpr float rad2deg(T p1) noexcept { return static_cast<float>(p1) * 180.f / DX_PI_F; }
+
+	// 余弦定理
+	constexpr float GetCosFormula(float a, float b, float c) noexcept {
+		if (b + c > a && c + a > b && a + b > c) {
+			return std::clamp((b * b + c * c - a * a) / (2.f * b * c), -1.f, 1.f);
+		}
+		return 1.f;
+	}
+} 
+ 
+================================================== 
+FILE: Util\Enum.hpp 
+================================================== 
+﻿#pragma once
+#pragma warning( push, 3 )
+#include <cstdint>
+#pragma warning( pop )
+
+static constexpr float		Scale3DRate{ 12.5f };							/*1mに相当する3D空間上の長さ*/
+static constexpr int		InvalidID{ -1 };								/*共通の無効値*/
+
+enum class EnumScene :size_t {
+	Title,
+	Main,
+	Movie,
+	ThankYou,
+	Continue,
+};
+
+enum class LanguageType :int {
+	Jpn,
+	Eng,
+};
+static const char* LanguageStr[] = {
+"Jpn",
+"Eng",
+};
+
+namespace ColorPalette {
+
+	// 固定でA8R8G8B8を出す
+	constexpr uint32_t GetColorFix(uint8_t Red, uint8_t Green, uint8_t Blue) {
+		return 0xff000000 | (((uint32_t)Red) << 16) | (((uint32_t)Green) << 8) | ((uint32_t)Blue);
+	}
+	// カラー指定
+	static constexpr unsigned int Red{ GetColorFix(255, 0, 0) };
+	static constexpr unsigned int Red25{ GetColorFix(192, 0, 0) };
+	static constexpr unsigned int Red50{ GetColorFix(128, 0, 0) };
+	static constexpr unsigned int Green{ GetColorFix(0, 255, 0) };// GetColorFix(43, 255, 91)
+	static constexpr unsigned int DarkGreen{ GetColorFix(0, 64, 0) };// GetColorFix(21, 128, 45)
+	static constexpr unsigned int UIGreen{ GetColorFix(0, 192, 0) };
+	static constexpr unsigned int UIDarkGreen{ GetColorFix(0, 32, 0) };
+	static constexpr unsigned int Blue{ GetColorFix(0, 0, 255) };
+	static constexpr unsigned int Yellow{ GetColorFix(255, 255, 0) };
+
+	static constexpr unsigned int White{ GetColorFix(255, 255, 255) };
+	static constexpr unsigned int Gray05{ GetColorFix(255 * 95 / 100, 255 * 95 / 100, 255 * 95 / 100) };
+	static constexpr unsigned int Gray10{ GetColorFix(255 * 90 / 100, 255 * 90 / 100, 255 * 90 / 100) };
+	static constexpr unsigned int Gray15{ GetColorFix(255 * 85 / 100, 255 * 85 / 100, 255 * 85 / 100) };
+	static constexpr unsigned int Gray20{ GetColorFix(255 * 80 / 100, 255 * 80 / 100, 255 * 80 / 100) };
+	static constexpr unsigned int Gray25{ GetColorFix(255 * 75 / 100, 255 * 75 / 100, 255 * 75 / 100) };
+	static constexpr unsigned int Gray30{ GetColorFix(255 * 70 / 100, 255 * 70 / 100, 255 * 70 / 100) };
+	static constexpr unsigned int Gray35{ GetColorFix(255 * 65 / 100, 255 * 65 / 100, 255 * 65 / 100) };
+	static constexpr unsigned int Gray40{ GetColorFix(255 * 60 / 100, 255 * 60 / 100, 255 * 60 / 100) };
+	static constexpr unsigned int Gray45{ GetColorFix(255 * 55 / 100, 255 * 55 / 100, 255 * 55 / 100) };
+	static constexpr unsigned int Gray50{ GetColorFix(255 * 50 / 100, 255 * 50 / 100, 255 * 50 / 100) };
+	static constexpr unsigned int Gray55{ GetColorFix(255 * 45 / 100, 255 * 45 / 100, 255 * 45 / 100) };
+	static constexpr unsigned int Gray60{ GetColorFix(255 * 40 / 100, 255 * 40 / 100, 255 * 40 / 100) };
+	static constexpr unsigned int Gray65{ GetColorFix(255 * 35 / 100, 255 * 35 / 100, 255 * 35 / 100) };
+	static constexpr unsigned int Gray70{ GetColorFix(255 * 30 / 100, 255 * 30 / 100, 255 * 30 / 100) };
+	static constexpr unsigned int Gray75{ GetColorFix(255 * 25 / 100, 255 * 25 / 100, 255 * 25 / 100) };
+	static constexpr unsigned int Gray80{ GetColorFix(255 * 20 / 100, 255 * 20 / 100, 255 * 20 / 100) };
+	static constexpr unsigned int Gray85{ GetColorFix(255 * 15 / 100, 255 * 15 / 100, 255 * 15 / 100) };
+	static constexpr unsigned int Gray90{ GetColorFix(255 * 10 / 100, 255 * 10 / 100, 255 * 10 / 100) };
+	static constexpr unsigned int Gray95{ GetColorFix(255 * 5 / 100, 255 * 5 / 100, 255 * 5 / 100) };
+	static constexpr unsigned int Black{ GetColorFix(0, 0, 0) };
+}
+ 
+ 
+================================================== 
+FILE: Util\MV1.hpp 
+================================================== 
+﻿#pragma warning(disable:4464)
+#pragma once
+#include "Enum.hpp"
+#include "Util.hpp"
+
+namespace Draw {
+	class MV1 : public Util::DXHandle {
+	public:
+		class AnimControler {
+			class MV1AnimeHandle : public Util::DXHandle {
+				const MV1*	m_pBaseModel{};
+			public:
+				MV1AnimeHandle(void) noexcept {}
+				MV1AnimeHandle(const MV1AnimeHandle& o) noexcept {
+					this->m_pBaseModel = o.m_pBaseModel;
+				}
+				MV1AnimeHandle(MV1AnimeHandle&& o) noexcept {
+					this->m_pBaseModel = o.m_pBaseModel;
+					Util::DXHandle::SetHandleDirect(o.get());
+				}
+				MV1AnimeHandle& operator=(const MV1AnimeHandle& o) noexcept {
+					this->m_pBaseModel = o.m_pBaseModel;
+					return *this;
+				}
+				MV1AnimeHandle& operator=(MV1AnimeHandle&& o) noexcept {
+					this->m_pBaseModel = o.m_pBaseModel;
+					Util::DXHandle::SetHandleDirect(o.get());
+					return *this;
+				}
+				virtual ~MV1AnimeHandle(void) noexcept {}
+			protected:
+				void			Dispose_Sub(void) noexcept override {
+					MV1DetachAnim(this->m_pBaseModel->get(), Util::DXHandle::get());
+					this->m_pBaseModel = nullptr;
+				}
+			public:
+				void			Attach(MV1* model, size_t AnimIndex, const MV1* model_haveanim = nullptr) noexcept {
+					this->m_pBaseModel = model;
+					if (model_haveanim && (this->m_pBaseModel->get() != model_haveanim->get())) {
+						Util::DXHandle::SetHandleDirect(MV1AttachAnim(this->m_pBaseModel->get(), static_cast<int>(AnimIndex), model_haveanim->get()));
+					}
+					else {
+						Util::DXHandle::SetHandleDirect(MV1AttachAnim(this->m_pBaseModel->get(), static_cast<int>(AnimIndex)));
+					}
+				}
+				float			GetTotalTime(void) const noexcept { return MV1GetAttachAnimTotalTime(this->m_pBaseModel->get(), Util::DXHandle::get()); }
+				void			SetTime(float Time) noexcept { MV1SetAttachAnimTime(this->m_pBaseModel->get(), Util::DXHandle::get(), Time); }
+				void			SetBlendRate(float Per) noexcept { MV1SetAttachAnimBlendRate(this->m_pBaseModel->get(), Util::DXHandle::get(), Per); }
+			};
+		private:
+			MV1AnimeHandle	m_handle;
+			float			m_per{ 0.f };
+			float			m_time{ 0.f };
+			float			m_AllTime{ 0.f };
+
+			float			m_per_prev{ -1.f };
+			float			m_time_prev{ -1.f };
+			char		padding[4]{};
+		public:
+			AnimControler(void) noexcept {}
+			AnimControler(const AnimControler&) = delete;
+			AnimControler(AnimControler&& o) noexcept {
+				this->m_handle = o.m_handle;
+				this->m_per = o.m_per;
+				this->m_time = o.m_time;
+				this->m_AllTime = o.m_AllTime;
+
+				this->m_per_prev = o.m_per_prev;
+				this->m_time_prev = o.m_time_prev;
+			}
+			AnimControler& operator=(const AnimControler&) = delete;
+			AnimControler& operator=(AnimControler&& o) noexcept {
+				this->m_handle = o.m_handle;
+				this->m_per = o.m_per;
+				this->m_time = o.m_time;
+				this->m_AllTime = o.m_AllTime;
+
+				this->m_per_prev = o.m_per_prev;
+				this->m_time_prev = o.m_time_prev;
+				return *this;
+			}
+			virtual ~AnimControler(void) noexcept {}
+		public:
+			const float&	GetPer(void) const noexcept { return this->m_per; }
+			const float&	GetTime(void) const noexcept { return this->m_time; }
+			float			GetTotalTime(void) const noexcept { return this->m_AllTime; }
+			float			GetTimePer(void) const noexcept { return (GetTotalTime() > 0) ? GetTime() / GetTotalTime() : 1.f; }
+		public:
+			void			Reset(void) noexcept {
+				this->m_per = 0.f;
+				this->m_time = 0.f;
+			}
+			void			SetPer(float value) noexcept { this->m_per = value; }
+			void			SetTime(float value) noexcept { this->m_time = value; }
+		public:
+			void			Set(MV1* model, size_t AnimIndex, const MV1* model_haveanim = nullptr) noexcept {
+				this->m_handle.Attach(model, AnimIndex, model_haveanim);
+				Reset();
+				FlipAnim();
+				this->m_AllTime = this->m_handle.GetTotalTime();
+			}
+			void			Update(bool loop, float speed) noexcept {
+				this->m_time += speed * 30.f / 60.f;
+				if (loop) {
+					if (speed >= 0.f) {
+						if (this->m_time >= GetTotalTime()) {
+							this->m_time = 0.f;
+						}
+					}
+					else {
+						if (this->m_time <= 0.f) {
+							this->m_time = GetTotalTime();
+						}
+					}
+				}
+				else {
+					this->m_time = std::clamp(this->m_time, 0.f, GetTotalTime());
+				}
+			}
+			void			FlipAnim(void) noexcept {
+				if (this->m_time_prev != GetTime()) {
+					this->m_time_prev = GetTime();
+					this->m_handle.SetTime(GetTime());
+				}
+				if (this->m_per_prev != GetPer()) {
+					this->m_per_prev = GetPer();
+					this->m_handle.SetBlendRate(GetPer());
+				}
+			}
+		};
+	private:
+		std::vector<AnimControler>	m_AnimControler;
+		size_t						m_AnimControlerSize{};
+	public:
+		MV1(void) noexcept {}
+		MV1(const MV1&) = delete;
+		MV1(MV1&&) = delete;
+		MV1& operator=(const MV1&) = delete;
+		MV1& operator=(MV1&&) = delete;
+		virtual ~MV1(void) noexcept {}
+	protected:
+		void			Dispose_Sub(void) noexcept override {
+			MV1DeleteModel(Util::DXHandle::get());
+			this->m_AnimControler.clear();
+			this->m_AnimControlerSize = 0;
+		}
+	public:
+		// 読み込み
+		static void		Load(std::basic_string_view<TCHAR> FileName, MV1* targetMV1, int mode = DX_LOADMODEL_PHYSICS_LOADCALC) noexcept {
+			if (mode != DX_LOADMODEL_PHYSICS_LOADCALC) {
+				MV1SetLoadModelUsePhysicsMode(mode);
+			}
+			targetMV1->SetHandleDirect(DxLib::MV1LoadModelWithStrLen(FileName.data(), FileName.length()));
+			if (mode != DX_LOADMODEL_PHYSICS_LOADCALC) {
+				MV1SetLoadModelUsePhysicsMode(DX_LOADMODEL_PHYSICS_LOADCALC);
+			}
+			targetMV1->m_AnimControler.clear();
+			targetMV1->m_AnimControlerSize = 0;
+			return;
+		}
+		static void		SetAnime(MV1* targetMV1, const MV1& animPaletteMV1) noexcept {
+			// モデルハンドルが読めていない場合は待つ
+			{
+				while (ProcessMessage() == 0) {
+					if ((CheckHandleASyncLoad(targetMV1->get()) == TRUE) && (CheckHandleASyncLoad(animPaletteMV1.get()) == TRUE)) {
+						continue;
+					}
+					break;
+				}
+			}
+			// エラー
+			if (MV1GetAnimNum(animPaletteMV1.get()) < 0) {
+				printfDx("error");
+				WaitKey();
+			}
+			targetMV1->m_AnimControlerSize = static_cast<size_t>(MV1GetAnimNum(animPaletteMV1.get()));
+			targetMV1->m_AnimControler.resize(targetMV1->m_AnimControlerSize);
+			if (targetMV1->GetAnimNum() > 0) {
+				for (size_t loop = 0; loop < targetMV1->GetAnimNum(); ++loop) {
+					targetMV1->SetAnim(loop).Set(targetMV1, loop, &animPaletteMV1);
+				}
+			}
+			return;
+		}
+		void			Duplicate(const MV1& o) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::MV1DuplicateModel(o.get()));
+		}
+	public: // getter
+		// 共通
+		float			GetOpacityRate(void) const noexcept { return MV1GetOpacityRate(Util::DXHandle::get()); }
+		Util::Matrix4x4	GetMatrix(void) const noexcept { return MV1GetMatrix(Util::DXHandle::get()); }
+		// currentFrame
+		Util::Matrix4x4	GetFrameLocalMatrix(int frame) const noexcept { return MV1GetFrameLocalMatrix(Util::DXHandle::get(), frame); }
+		Util::Matrix4x4	GetFrameLocalWorldMatrix(int frame) const noexcept { return MV1GetFrameLocalWorldMatrix(Util::DXHandle::get(), frame); }
+		Util::VECTOR3D	GetFramePosition(int frame) const noexcept { return MV1GetFramePosition(Util::DXHandle::get(), frame); }
+		int				GetBoneNum(void) const noexcept { return MV1GetFrameNum(Util::DXHandle::get()); }
+		int				GetFrameParent(int frame) const noexcept { return MV1GetFrameParent(Util::DXHandle::get(), frame); }
+		int				GetFrameChild(int frame, int p2) const noexcept { return MV1GetFrameChild(Util::DXHandle::get(), frame, p2); }
+		int				GetFrameChildNum(int frame) const noexcept { return MV1GetFrameChildNum(Util::DXHandle::get(), frame); }
+		std::string		GetFrameName(int frame) const noexcept { return MV1GetFrameName(Util::DXHandle::get(), frame); }
+
+		int FindFrameByName(const std::string& name) const noexcept {
+			for (int loop = 0,Max = GetBoneNum(); loop < Max; ++loop) {
+				if (GetFrameName(loop) == name) {
+					return loop;
+				}
+			}
+			return -1;
+		}
+
+		Util::Matrix4x4	GetParentFrameWorldMatrix(int frame) const noexcept { return GetFrameLocalWorldMatrix(GetFrameParent(frame)); }
+		Util::Matrix4x4	GetChildFrameWorldMatrix(int frame, int ID) const noexcept { return GetFrameLocalWorldMatrix(GetFrameChild(frame, ID)); }
+		// Material
+		int				GetMaterialNum(void) const noexcept { return MV1GetMaterialNum(Util::DXHandle::get()); }
+		std::string		GetMaterialName(int material) const noexcept { return MV1GetMaterialName(Util::DXHandle::get(), material); }
+		// Mesh
+		int				GetMeshNum(void) const noexcept { return MV1GetMeshNum(Util::DXHandle::get()); }
+		Util::VECTOR3D	GetMeshMaxPosition(int mesh) const noexcept { return MV1GetMeshMaxPosition(Util::DXHandle::get(), mesh); }
+		Util::VECTOR3D	GetMeshMinPosition(int mesh) const noexcept { return MV1GetMeshMinPosition(Util::DXHandle::get(), mesh); }
+		bool			GetMeshSemiTransState(int mesh) const noexcept { return (MV1GetMeshSemiTransState(Util::DXHandle::get(), mesh) == TRUE); }
+		// Shape
+		int				SearchShape(const char* str) const noexcept { return MV1SearchShape(Util::DXHandle::get(), str); }
+	public: // setter
+		// 描画
+		bool			DrawModel(void) const noexcept { return MV1DrawModel(Util::DXHandle::get()) == TRUE; }
+		bool			DrawFrame(int frame) const noexcept { return MV1DrawFrame(Util::DXHandle::get(), frame) == TRUE; }
+		bool			DrawMesh(int mesh) const noexcept { return MV1DrawMesh(Util::DXHandle::get(), mesh) == TRUE; }
+		void			Draw(bool IsBoned) noexcept {
+			for (int loop = 0, max = MV1GetTriangleListNum(this->get()); loop < max; ++loop) {
+				switch (MV1GetTriangleListVertexType(this->get(), loop)) {
+				case DX_MV1_VERTEX_TYPE_1FRAME:
+				case DX_MV1_VERTEX_TYPE_NMAP_1FRAME:
+					if (IsBoned) { continue; }
+					// 剛体メッシュの場合の処理
+					MV1DrawTriangleList(this->get(), loop);
+					break;
+				case DX_MV1_VERTEX_TYPE_4FRAME:
+				case DX_MV1_VERTEX_TYPE_NMAP_4FRAME:
+					if (!IsBoned) { continue; }
+					// スキニングメッシュの場合の処理
+					MV1DrawTriangleList(this->get(), loop);
+					break;
+				default:
+					break;
+				}
+			}
+		}
+		// 共通
+		bool			SetOpacityRate(float alpha) const noexcept { return MV1SetOpacityRate(Util::DXHandle::get(), alpha) == TRUE; }
+		bool			SetMatrix(const Util::Matrix4x4& mat) const noexcept { return MV1SetMatrix(Util::DXHandle::get(), mat.get()) == TRUE; }
+		// currentFrame
+		bool			SetFrameLocalMatrix(int frame, Util::Matrix4x4 mat) const noexcept { return MV1SetFrameUserLocalMatrix(Util::DXHandle::get(), frame, mat.get()) == TRUE; }
+		void			ResetFrameUserLocalMatrix(int frame) const noexcept { MV1ResetFrameUserLocalMatrix(Util::DXHandle::get(), frame); }
+		// Material
+		void			SetMaterialDrawAlphaTestAll(bool Enable, int mode, int param) const noexcept { MV1SetMaterialDrawAlphaTestAll(Util::DXHandle::get(), Enable ? TRUE : FALSE, mode, param); }
+		void			SetMaterialTypeAll(int mode) const noexcept { MV1SetMaterialTypeAll(Util::DXHandle::get(), mode); }
+		void			SetMaterialDifColor(int material, COLOR_F color) const noexcept { MV1SetMaterialDifColor(Util::DXHandle::get(), material, color); }
+		void			SetMaterialSpcColor(int material, COLOR_F color) const noexcept { MV1SetMaterialSpcColor(Util::DXHandle::get(), material, color); }
+		void			SetMaterialAmbColor(int material, COLOR_F color) const noexcept { MV1SetMaterialAmbColor(Util::DXHandle::get(), material, color); }
+		void			SetMaterialSpcPower(int material, float power) const noexcept { MV1SetMaterialSpcPower(Util::DXHandle::get(), material, power); }
+		void			SetMaterialDrawAddColorAll(int r, int g, int b) const noexcept { MV1SetMaterialDrawAddColorAll(Util::DXHandle::get(), r, g, b); }
+		void			SetMaterialOpacityRate(int material, float alpha) const noexcept { MV1SetMeshOpacityRate(Util::DXHandle::get(), material, alpha); }
+		// Shape
+		bool			SetShapeRate(int Shapeindex, float Per) const noexcept { return MV1SetShapeRate(Util::DXHandle::get(), Shapeindex, Per) == TRUE; }
+		// アニメーション
+		AnimControler&	SetAnim(size_t animeID) noexcept { return this->m_AnimControler[animeID]; }
+		const AnimControler&	GetAnim(size_t animeID) const noexcept { return this->m_AnimControler[animeID]; }
+		size_t			GetAnimNum(void) const noexcept { return this->m_AnimControlerSize; }
+		void			FlipAnim(size_t animeID) noexcept { SetAnim(animeID).FlipAnim(); }
+		void			FlipAnimAll(void) noexcept {
+			for (auto& a : this->m_AnimControler) {
+				a.FlipAnim();
+			}
+		}
+		// 物理演算
+		bool			PhysicsResetState(void) const noexcept { return MV1PhysicsResetState(Util::DXHandle::get()) == TRUE; }
+		bool			PhysicsCalculation(float TimeMS) const noexcept { return MV1PhysicsCalculation(Util::DXHandle::get(), TimeMS) == TRUE; }
+		// 当たり判定
+		bool			SetupCollInfo(int x = 32, int y = 8, int z = 32, int frame = InvalidID, int mesh = InvalidID) const noexcept { return MV1SetupCollInfo(Util::DXHandle::get(), frame, x, y, z, mesh) == 0; }
+		bool			TerminateCollInfo(int frame = InvalidID, int mesh = InvalidID) const noexcept { return MV1TerminateCollInfo(Util::DXHandle::get(), frame, mesh) == 0; }
+		bool			RefreshCollInfo(int frame = InvalidID, int mesh = InvalidID) const noexcept { return MV1RefreshCollInfo(Util::DXHandle::get(), frame, mesh) == 0; }
+		MV1_COLL_RESULT_POLY		CollCheck_Line(const Util::VECTOR3D& start, const Util::VECTOR3D& end, int frame = InvalidID, int mesh = InvalidID) const noexcept { return MV1CollCheck_Line(Util::DXHandle::get(), frame, start.get(), end.get(), mesh); }
+		MV1_COLL_RESULT_POLY_DIM	CollCheck_Sphere(const Util::VECTOR3D& start, float range, int frame = InvalidID, int mesh = InvalidID) const noexcept { return MV1CollCheck_Sphere(Util::DXHandle::get(), frame, start.get(), range, mesh); }
+		MV1_COLL_RESULT_POLY_DIM	CollCheck_Capsule(const Util::VECTOR3D& start, const Util::VECTOR3D& end, float range, int frame = InvalidID, int mesh = InvalidID) const noexcept { return MV1CollCheck_Capsule(Util::DXHandle::get(), frame, start.get(), end.get(), range, mesh); }
+		// その他
+		void			SetDifColorScale(COLOR_F color) const noexcept { MV1SetDifColorScale(Util::DXHandle::get(), color); }
+		void			SetAmbColorScale(COLOR_F color) const noexcept { MV1SetAmbColorScale(Util::DXHandle::get(), color); }
+		void			SetSpcColorScale(COLOR_F color) const noexcept { MV1SetSpcColorScale(Util::DXHandle::get(), color); }
+		void			SaveModelToMV1File(std::basic_string_view<TCHAR> FileName, int  SaveType = MV1_SAVETYPE_NORMAL, int AnimMHandle = InvalidID, int AnimNameCheck = TRUE, int Normal8BitFlag = 1, int Position16BitFlag = 1, int Weight8BitFlag = 0, int Anim16BitFlag = 1) const noexcept { MV1SaveModelToMV1FileWithStrLen(Util::DXHandle::get(), FileName.data(), FileName.length(), SaveType, AnimMHandle, AnimNameCheck, Normal8BitFlag, Position16BitFlag, Weight8BitFlag, Anim16BitFlag); }
+		void			SetPrioritizePhysicsOverAnimFlag(bool flag) const noexcept { MV1SetPrioritizePhysicsOverAnimFlag(Util::DXHandle::get(), flag ? TRUE : FALSE); }
+	};
+
+
+
+
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	// IK
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	static void			IK_move_Arm(
+		const Util::VECTOR3D& Localyvec,
+		const Util::VECTOR3D& Localzvec,
+		Draw::MV1* pObj,
+		float XPer,
+		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
+		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
+		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
+		const Util::VECTOR3D& DirPos, const Util::VECTOR3D& Diryvec, const Util::VECTOR3D& Dirzvec) noexcept {
+
+		pObj->ResetFrameUserLocalMatrix(Arm);
+		pObj->ResetFrameUserLocalMatrix(Arm2);
+		pObj->ResetFrameUserLocalMatrix(Wrist);
+
+		/*
+		pObj->SetFrameLocalMatrix(Arm, FrameBaseLocalMatArm);
+		pObj->SetFrameLocalMatrix(Arm2, FrameBaseLocalMatArm2);
+		pObj->SetFrameLocalMatrix(Wrist, FrameBaseLocalMatWrist);
+		//*/
+
+		Util::Matrix3x3 matBase = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm)).inverse();
+		// 基準
+		Util::VECTOR3D vec_a1 = Util::Matrix3x3::Vtrans((DirPos - pObj->GetFramePosition(Arm)).normalized(), matBase);// 基準
+		Util::VECTOR3D vec_a1L1 = Util::VECTOR3D::vget(XPer, -1.f, vec_a1.y / -abs(vec_a1.z)).normalized();// x=0とする
+		float cos_t = Util::GetCosFormula((pObj->GetFramePosition(Wrist) - pObj->GetFramePosition(Arm2)).magnitude(), (pObj->GetFramePosition(Arm2) - pObj->GetFramePosition(Arm)).magnitude(), (pObj->GetFramePosition(Arm) - DirPos).magnitude());
+		Util::VECTOR3D vec_t = vec_a1 * cos_t + vec_a1L1 * std::sqrtf(1.f - cos_t * cos_t);
+		// 上腕
+		pObj->SetFrameLocalMatrix(Arm, Util::Matrix3x3::RotVec2(
+			Util::Matrix3x3::Vtrans(pObj->GetFramePosition(Arm2) - pObj->GetFramePosition(Arm), matBase),
+			vec_t
+		).Get44DX() * FrameBaseLocalMatArm);
+		// 下腕
+		matBase = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm2)).inverse();
+		pObj->SetFrameLocalMatrix(Arm2, Util::Matrix3x3::RotVec2(
+			Util::Matrix3x3::Vtrans(pObj->GetFramePosition(Wrist) - pObj->GetFramePosition(Arm2), matBase),
+			Util::Matrix3x3::Vtrans(DirPos - pObj->GetFramePosition(Arm2), matBase)
+		).Get44DX() * FrameBaseLocalMatArm2);
+		// 手
+		matBase = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Wrist)).inverse();
+		{
+			Util::Matrix3x3 mat1;
+			mat1 = Util::Matrix3x3::RotVec2(
+				Util::Matrix3x3::Vtrans(
+					Util::Matrix3x3::Vtrans(
+						Localzvec,
+						Util::Matrix3x3::Get33DX(pObj->GetFrameLocalWorldMatrix(Wrist))
+					),
+					matBase
+				),
+				Util::Matrix3x3::Vtrans(Dirzvec, matBase)
+			);
+			pObj->SetFrameLocalMatrix(Wrist, mat1.Get44DX() * FrameBaseLocalMatWrist);
+			Util::VECTOR3D xvec = Util::Matrix3x3::Vtrans(Localyvec, Util::Matrix3x3::Get33DX(pObj->GetFrameLocalWorldMatrix(Wrist)));
+			mat1 = Util::Matrix3x3::RotAxis(
+				Localzvec,
+				Util::VECTOR3D::Angle(xvec, Util::VECTOR3D::Cross(Diryvec, Dirzvec)) * ((Util::VECTOR3D::Dot(Diryvec, xvec) > 0.f) ? -1.f : 1.f)
+			) *
+				mat1;
+			pObj->SetFrameLocalMatrix(Wrist, mat1.Get44DX() * FrameBaseLocalMatWrist);
+		}
+	}
+
+	static void			IK_RightArm(Draw::MV1* pObj,
+		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
+		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
+		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
+		const Util::Matrix4x4& DirMat) noexcept {
+		IK_move_Arm(
+			Util::VECTOR3D::left(),//X
+			Util::VECTOR3D::back(),//Z
+			pObj, -0.5f,
+			Arm,
+			FrameBaseLocalMatArm,
+			Arm2,
+			FrameBaseLocalMatArm2,
+			Wrist,
+			FrameBaseLocalMatWrist,
+			DirMat.pos(), DirMat.yvec(), DirMat.zvec() * -1.f);
+	}
+	static void			IK_LeftArm(Draw::MV1* pObj,
+		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
+		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
+		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
+		const Util::Matrix4x4& DirMat) noexcept {
+
+		IK_move_Arm(
+			Util::VECTOR3D::left(),//X
+			Util::VECTOR3D::back(),//Z
+			pObj, 0.5f,
+			Arm,
+			FrameBaseLocalMatArm,
+			Arm2,
+			FrameBaseLocalMatArm2,
+			Wrist,
+			FrameBaseLocalMatWrist,
+			DirMat.pos(), DirMat.yvec(), DirMat.zvec()*-1.f);
+	}
+	/*
+	static void			IK_RightArm(Draw::MV1* pObj,
+		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
+		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
+		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
+		const Util::Matrix4x4& DirMat) noexcept {
+		IK_move_Arm(
+			Util::VECTOR3D::vget(1.f, 1.f, 0.f).normalized(),
+			Util::VECTOR3D::vget(0.f, 0.f, -1.f).normalized(),//X
+			pObj, -0.5f,
+			Arm,
+			FrameBaseLocalMatArm,
+			Arm2,
+			FrameBaseLocalMatArm2,
+			Wrist,
+			FrameBaseLocalMatWrist,
+			DirMat.pos(), DirMat.yvec() * -1.f, DirMat.xvec());
+	}
+	static void			IK_LeftArm(Draw::MV1* pObj,
+		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
+		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
+		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
+		const Util::Matrix4x4& DirMat) noexcept {
+
+		IK_move_Arm(
+			Util::VECTOR3D::vget(-1.f, 1.f, 0.f).normalized(),//Y
+			Util::VECTOR3D::vget(0.f,0.f,-1.f).normalized(),//X
+			pObj, 0.5f,
+			Arm,
+			FrameBaseLocalMatArm,
+			Arm2,
+			FrameBaseLocalMatArm2,
+			Wrist,
+			FrameBaseLocalMatWrist,
+			DirMat.pos(), DirMat.yvec(), DirMat.xvec()*-1.f);
+	}
+	//*/
+};
+ 
+ 
+================================================== 
+FILE: Util\Util.hpp 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#pragma warning(disable:4464)
+#pragma warning(disable:4505)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:4710)
+#pragma warning(disable:4711)
+#pragma warning(disable:5039)
+#pragma warning(disable:5045)
+#pragma warning( push, 3 )
+#include "DxLib.h"
+#include<array>
+#include<string>
+#include<filesystem>
+#include <fstream>
+#pragma warning( pop )
+
+#include "Enum.hpp"
+#include "Algorithm.hpp"
+//#include "../File/FileStream.hpp"
+
+static float GetRandf(float arg) noexcept { return -arg + static_cast<float>(GetRand(static_cast<int>(arg * 2.f * 10000.f))) / 10000.f; }
+
+namespace Util {
+	// --------------------------------------------------------------------------------------------------
+	// シングルトン
+	// --------------------------------------------------------------------------------------------------
+	template <class T>
+	class SingletonBase {
+	private:
+		static const T*	s_Singleton;
+	public:
+		static void Create(void) noexcept {
+			s_Singleton = new T();
+		}
+		static T* Instance(void) noexcept {
+#if _DEBUG
+			if (s_Singleton == nullptr) {
+				MessageBox(NULL, "Failed Instance Create", "", MB_OK);
+				exit(-1);
+			}
+#endif
+			// if (s_Singleton == nullptr) { this->s_Singleton = new T(); }
+			return (T*)s_Singleton;
+		}
+		static void Release(void) noexcept {
+			delete s_Singleton;
+		}
+	protected:
+		SingletonBase(void) noexcept {}
+		virtual ~SingletonBase(void) noexcept {}
+	private:
+		SingletonBase(const SingletonBase&) = delete;
+		SingletonBase& operator=(const SingletonBase&) = delete;
+		SingletonBase(SingletonBase&&) = delete;
+		SingletonBase& operator=(SingletonBase&&) = delete;
+	};
+	// 子のサンプル
+	/*
+	class A : public SingletonBase<A> {
+	private:
+		friend class SingletonBase<A>;
+	}
+	//*/
+
+	// --------------------------------------------------------------------------------------------------
+	// RGBA
+	// --------------------------------------------------------------------------------------------------
+	class ColorRGBA {
+		uint32_t		color{};
+		char		padding[4]{};
+	public:
+		ColorRGBA(int R, int G, int B, int A) noexcept {
+			Set(R, G, B, A);
+		}
+
+		ColorRGBA(void) noexcept {}
+		ColorRGBA(const ColorRGBA& o) noexcept {
+			this->color = o.color;
+		}
+		ColorRGBA(ColorRGBA&& o) noexcept {
+			this->color = o.color;
+			o.color = 0;
+		}
+		ColorRGBA& operator=(const ColorRGBA& o) noexcept {
+			this->color = o.color;
+			return *this;
+		}
+		ColorRGBA& operator=(ColorRGBA&& o) noexcept {
+			this->color = o.color;
+			o.color = 0;
+			return *this;
+		}
+		virtual ~ColorRGBA(void) noexcept {}
+	public:
+		int GetA(void) const noexcept { return static_cast<int>((color & 0xff000000) >> (8 * 3)); }
+		int GetR(void) const noexcept { return static_cast<int>((color & 0x00ff0000) >> (8 * 2)); }
+		int GetG(void) const noexcept { return static_cast<int>((color & 0x0000ff00) >> (8 * 1)); }
+		int GetB(void) const noexcept { return static_cast<int>((color & 0x000000ff) >> (8 * 0)); }
+
+		uint32_t Get(void) const noexcept { return color; }
+
+		unsigned int GetColor(void) const noexcept { return	DxLib::GetColor(GetR(), GetG(), GetB()); }
+	public:
+		void SetA(int value) noexcept { color = (color & 0x00ffffff) | (static_cast<uint32_t>(std::clamp(value, 0, 255)) << (8 * 3)); }
+		void SetR(int value) noexcept { color = (color & 0xff00ffff) | (static_cast<uint32_t>(std::clamp(value, 0, 255)) << (8 * 2)); }
+		void SetG(int value) noexcept { color = (color & 0xffff00ff) | (static_cast<uint32_t>(std::clamp(value, 0, 255)) << (8 * 1)); }
+		void SetB(int value) noexcept { color = (color & 0xffffff00) | (static_cast<uint32_t>(std::clamp(value, 0, 255)) << (8 * 0)); }
+
+		void Set(int R, int G, int B, int A) noexcept {
+			SetR(R);
+			SetG(G);
+			SetB(B);
+			SetA(A);
+		}
+	public:
+		ColorRGBA GetMult(const ColorRGBA& Target) const noexcept {
+			ColorRGBA	Color{};
+			Color.SetR(static_cast<int>(255.f * (static_cast<float>(this->GetR()) / 255.f * static_cast<float>(Target.GetR()) / 255.f)));
+			Color.SetG(static_cast<int>(255.f * (static_cast<float>(this->GetG()) / 255.f * static_cast<float>(Target.GetG()) / 255.f)));
+			Color.SetB(static_cast<int>(255.f * (static_cast<float>(this->GetB()) / 255.f * static_cast<float>(Target.GetB()) / 255.f)));
+			Color.SetA(static_cast<int>(255.f * (static_cast<float>(this->GetA()) / 255.f * static_cast<float>(Target.GetA()) / 255.f)));
+			return Color;
+		}
+	public:
+		// 比較
+		inline bool operator==(const ColorRGBA& obj) const noexcept { return (this->color == obj.color); }
+		inline bool operator!=(const ColorRGBA& obj) const noexcept { return !(*this == obj); }
+		// 加算
+		inline ColorRGBA operator+(const ColorRGBA& obj) const noexcept {
+			ColorRGBA Answer;
+			Answer.SetR(this->GetR() + obj.GetR());
+			Answer.SetG(this->GetG() + obj.GetG());
+			Answer.SetB(this->GetB() + obj.GetB());
+			Answer.SetA(this->GetA() + obj.GetA());
+			return Answer;
+		}
+		inline void operator+=(const ColorRGBA& obj) noexcept {
+			(*this) = (*this) + obj;
+		}
+		// 減算
+		inline ColorRGBA operator-(const ColorRGBA& obj) const noexcept {
+			ColorRGBA Answer;
+			Answer.SetR(this->GetR() - obj.GetR());
+			Answer.SetG(this->GetG() - obj.GetG());
+			Answer.SetB(this->GetB() - obj.GetB());
+			Answer.SetA(this->GetA() - obj.GetA());
+			return Answer;
+		}
+		inline void operator-=(const ColorRGBA& obj) noexcept {
+			(*this) = (*this) - obj;
+		}
+		// 乗算
+		inline ColorRGBA operator*(float p1) const noexcept {
+			ColorRGBA Answer;
+			Answer.SetR(static_cast<int>(static_cast<float>(this->GetR()) * p1));
+			Answer.SetG(static_cast<int>(static_cast<float>(this->GetG()) * p1));
+			Answer.SetB(static_cast<int>(static_cast<float>(this->GetB()) * p1));
+			Answer.SetA(static_cast<int>(static_cast<float>(this->GetA()) * p1));
+			return Answer;
+		}
+		inline void operator*=(float p1) noexcept {
+			(*this) = (*this) * p1;
+		}
+		// 除算
+		inline ColorRGBA operator/(float p1) const noexcept { return *this * (1.f / p1); }
+		inline void operator/=(float p1) noexcept { *this *= (1.f / p1); }
+	public:
+		void SetByJson(const std::vector<int>& value) noexcept {
+			this->SetA(255);
+			size_t loop = 0;
+			for (const int& dp : value) {
+				if (loop == 0) {
+					this->SetR(dp);
+				}
+				else if (loop == 1) {
+					this->SetG(dp);
+				}
+				else if (loop == 2) {
+					this->SetB(dp);
+				}
+				else if (loop == 3) {
+					this->SetA(dp);
+				}
+				++loop;
+			}
+		}
+	};
+
+	inline ColorRGBA Lerp(const ColorRGBA& A, const ColorRGBA& B, float Per) noexcept {
+		ColorRGBA Answer;
+		Answer.SetR(static_cast<int>(Lerp(static_cast<float>(A.GetR()), static_cast<float>(B.GetR()), Per)));
+		Answer.SetG(static_cast<int>(Lerp(static_cast<float>(A.GetG()), static_cast<float>(B.GetG()), Per)));
+		Answer.SetB(static_cast<int>(Lerp(static_cast<float>(A.GetB()), static_cast<float>(B.GetB()), Per)));
+		Answer.SetA(static_cast<int>(Lerp(static_cast<float>(A.GetA()), static_cast<float>(B.GetA()), Per)));
+		return Answer;
+	}
+
+	// --------------------------------------------------------------------------------------------------
+	// 汎用ハンドル
+	// --------------------------------------------------------------------------------------------------
+	class DXHandle {
+	private:
+		int		m_handle{ InvalidID };
+		char		padding[4]{};
+	protected:
+		constexpr DXHandle(int h) noexcept : m_handle(h) {}
+	public:
+		constexpr DXHandle(void) noexcept : m_handle(InvalidID) {}
+		DXHandle(const DXHandle&) = delete;
+		DXHandle(DXHandle&& o) noexcept {
+			SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+		}
+		DXHandle& operator=(const DXHandle&) = delete;
+		DXHandle& operator=(DXHandle&& o) noexcept {
+			SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+			return *this;
+		}
+
+		virtual ~DXHandle(void) noexcept {
+			Dispose();
+		}
+	public:
+		int get(void) const noexcept { return this->m_handle; }
+		bool IsActive(void) const noexcept { return this->m_handle != InvalidID; }
+		operator bool(void) const noexcept { return IsActive(); }
+	public:
+		void Dispose(void) noexcept {
+			if (IsActive()) {
+				Dispose_Sub();
+				SetHandleDirect(InvalidID);
+			}
+		}
+	protected:
+		void SetHandleDirect(int handle) noexcept { this->m_handle = handle; }
+		virtual void Dispose_Sub(void) noexcept {}
+	};
+
+	//
+	static auto		UTF8toSjis(const std::string& srcUTF8) {
+		//Unicodeへ変換後の文字列長を得る
+		int lenghtUnicode = static_cast<int>(MultiByteToWideChar(CP_UTF8, 0, srcUTF8.c_str(), static_cast<int>(srcUTF8.size()) + 1, nullptr, 0));
+
+		//必要な分だけUnicode文字列のバッファを確保
+		wchar_t* bufUnicode = new wchar_t[static_cast<size_t>(lenghtUnicode)];
+
+		//UTF8からUnicodeへ変換
+		MultiByteToWideChar(CP_UTF8, 0, srcUTF8.c_str(), static_cast<int>(srcUTF8.size()) + 1, bufUnicode, lenghtUnicode);
+
+		//ShiftJISへ変換後の文字列長を得る
+		int lengthSJis = WideCharToMultiByte(CP_THREAD_ACP, 0, bufUnicode, -1, nullptr, 0, nullptr, nullptr);
+
+		//必要な分だけShiftJIS文字列のバッファを確保
+		char* bufShiftJis = new char[static_cast<size_t>(lengthSJis)];
+
+		//UnicodeからShiftJISへ変換
+		WideCharToMultiByte(CP_THREAD_ACP, 0, bufUnicode, lenghtUnicode + 1, bufShiftJis, lengthSJis, nullptr, nullptr);
+
+		std::string strSJis(bufShiftJis);
+
+		delete[] bufUnicode;
+		delete[] bufShiftJis;
+
+		return strSJis;
+	}
+	//
+	static auto		SjistoUTF8(const std::string& srcSjis) {
+		std::wstring wide;
+		{
+			int lengthSJis = MultiByteToWideChar(CP_ACP, 0U, srcSjis.c_str(), -1, nullptr, 0U);
+			std::vector<wchar_t> dest(static_cast<size_t>(lengthSJis), L'\0');
+			MultiByteToWideChar(CP_ACP, 0, srcSjis.c_str(), -1, dest.data(), static_cast<int>(dest.size()));
+			dest.resize(std::char_traits<wchar_t>::length(dest.data()));
+			dest.shrink_to_fit();
+			wide = std::wstring(dest.begin(), dest.end());
+		}
+		std::string ret;
+		{
+			int lenghtUnicode = static_cast<int>(WideCharToMultiByte(CP_UTF8, 0U, wide.c_str(), -1, nullptr, 0, nullptr, nullptr));
+			std::vector<char> dest(static_cast<size_t>(lenghtUnicode), '\0');
+			WideCharToMultiByte(CP_UTF8, 0U, wide.c_str(), -1, dest.data(), static_cast<int>(dest.size()), nullptr, nullptr);
+			dest.resize(std::char_traits<char>::length(dest.data()));
+			dest.shrink_to_fit();
+			ret = std::string(dest.begin(), dest.end());
+		}
+		return ret;
+	}
+
+	//
+
+	//	o1 Angleが0の場合の左上座標
+	//	o2 Angleが0の場合の右下座標
+	//	minp 左上角からの固定長さ
+	//	maxp 右下角からの固定長さ
+	//	Center　　: 画像を回転描画する画像上の中心座標(左上を(0.0f,0.0f)、右下を(1.0f,1.0f)とした割合)
+	//	Angle　　　: 描画角度（ラジアン指定）
+	//	GrHandle　 : 描画するグラフィックの識別番号（グラフィックハンドル）
+	//	TransFlag　: 画像の透明度を有効にするかどうか( TRUE：有効にする　FALSE：無効にする )
+	//	TilingFlag : 角以外の部分をタイリングするか拡縮させるか( TRUE：タイリング　FALSE：拡縮 )
+	static void Draw9SliceGraph(
+		VECTOR2D o1, VECTOR2D o2,
+		VECTOR2D minp, VECTOR2D maxp,
+		VECTOR2D Center, float Angle,
+		int GrHandle, bool TransFlag, bool TilingFlag) noexcept {
+		//最低限のサイズを指定
+		if (o2.x < o1.x + minp.x + maxp.x) { o2.x = o1.x + minp.x + maxp.x; }
+		if (o2.y < o1.y + minp.y + maxp.y) { o2.y = o1.y + minp.y + maxp.y; }
+		//用意する頂点情報
+		std::vector<VERTEX2D> Vertex;
+		std::vector<unsigned short> Index;
+
+		float xs = (o2.x - o1.x);
+		float ys = (o2.y - o1.y);
+
+		VECTOR2D center;
+		center.x = o1.x + xs * Center.x;
+		center.y = o1.y + ys * Center.y;
+
+		auto SetPoint = [&](float xper, float yper, int xc, int yc) {
+			Vertex.resize(Vertex.size() + 1);
+			VECTOR2D ofs;
+			ofs.x = o1.x + xs * xper;
+			ofs.y = o1.y + ys * yper;
+			VECTOR2D pos = center + (ofs - center).Rotate(Angle);
+			Vertex.back().pos = DxLib::VGet(pos.x, pos.y, 0.f);
+
+			Vertex.back().rhw = 1.0f;
+			Vertex.back().dif = DxLib::GetColorU8(255, 255, 255, 255);
+			Vertex.back().u = static_cast<float>(xc) / 3.f;
+			Vertex.back().v = static_cast<float>(yc) / 3.f;
+			return (unsigned short)(Vertex.size() - 1);
+			};
+		auto SetBox = [&](float xmin, float ymin, float xmax, float ymax, int xc, int yc) {
+			Index.emplace_back(SetPoint(xmin, ymin, xc, yc));// 左上の頂点の情報をセット
+			unsigned short RU = SetPoint(xmax, ymin, xc + 1, yc);
+			unsigned short LD = SetPoint(xmin, ymax, xc, yc + 1);
+			Index.emplace_back(RU);// 右上の頂点の情報をセット
+			Index.emplace_back(LD);// 左下の頂点の情報をセット
+			Index.emplace_back(SetPoint(xmax, ymax, xc + 1, yc + 1));// 右下の頂点の情報をセット
+			Index.emplace_back(LD);// 左下の頂点の情報をセット
+			Index.emplace_back(RU);// 右上の頂点の情報をセット
+			};
+
+		float xminpt = minp.x / xs;
+		float xmaxpt = maxp.x / xs;
+		float xmaxt = 1.f - xmaxpt;
+		float xmidt = xmaxt - xminpt;
+
+		float yminpt = minp.y / ys;
+		float ymaxpt = maxp.y / ys;
+		float ymaxt = 1.f - ymaxpt;
+		float ymidt = ymaxt - yminpt;
+
+		int xtile = 1;
+		int ytile = 1;
+		//タイリング
+		if (TilingFlag) {
+			xtile = static_cast<int>(xmidt / ((xminpt + xmaxpt) / 2.f)) + 1;
+			if (xtile <= 0) { xtile = 1; }
+			ytile = static_cast<int>(ymidt / ((yminpt + ymaxpt) / 2.f)) + 1;
+			if (ytile <= 0) { ytile = 1; }
+		}
+
+		Vertex.reserve((size_t)(3 * 2 * ((xtile + 2) * (ytile + 2))));
+		float xmin = 0.f;
+		float xmax = xminpt;
+		int xc = 0;
+		for (int x = 0; x < xtile + 2; ++x) {
+			float ymin = 0.f;
+			float ymax = yminpt;
+			int yc = 0;
+			for (int y = 0; y < ytile + 2; ++y) {
+				SetBox(xmin, ymin, xmax, ymax, xc, yc);
+				//次
+				ymin = ymax;
+				ymax = TilingFlag ? (ymin + ymidt / static_cast<float>(ytile)) : ymaxt;
+				if (y == 0) {
+					yc = 1;
+				}
+				if (y == ytile) {
+					ymax = 1.f;
+					yc = 2;
+				}
+			}
+			//次
+			xmin = xmax;
+			xmax = TilingFlag ? (xmin + xmidt / static_cast<float>(xtile)) : xmaxt;
+			if (x == 0) {
+				xc = 1;
+			}
+			if (x == xtile) {
+				xmax = 1.f;
+				xc = 2;
+			}
+		}
+		DxLib::DrawPolygonIndexed2D(Vertex.data(), static_cast<int>(Vertex.size()), Index.data(), static_cast<int>(Index.size()) / 3, GrHandle, TransFlag ? TRUE : FALSE);
+	}
+
+	// ディレクトリ内のファイル走査
+	static void GetFileNamesInDirectory(const char* pPath, std::vector<WIN32_FIND_DATA>* pData) noexcept {
+		pData->clear();
+		WIN32_FIND_DATA win32fdt;
+		HANDLE hFind = FindFirstFile(pPath, &win32fdt);
+		if (hFind != INVALID_HANDLE_VALUE) {
+			do {
+				if (win32fdt.cFileName[0] != '.') {
+					pData->emplace_back(win32fdt);
+				}
+
+			} while (FindNextFile(hFind, &win32fdt));
+		} // else{ return false; }
+		FindClose(hFind);
+	}
+
+
+	static const int		BaseDPI = 96;
+	static int GetDPI(void) noexcept {
+		int DPI = BaseDPI;
+		DxLib::GetMonitorDpi(NULL, &DPI);
+		if (DPI == 0) {
+			DPI = BaseDPI;
+		}
+		return DPI;
+	}
+}
+
+constexpr int kWindowWidth = 1280;
+constexpr int kWindowHeight = 720;
+
+class Manager {
+public:
+	int ScreenWidth{};
+	int ScreenHeight{};
+	int BufferScreen{};
+	LONGLONG	TickTime{ 0 };
+	int UpdateTickCount{ 1 };
+
+public:
+	Manager() {
+		DxLib::SetOutApplicationLogValidFlag(FALSE);
+		//DxLib::SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
+		DxLib::ChangeWindowMode(TRUE);
+		DxLib::SetGraphMode(kWindowWidth, kWindowHeight, 32);
+		DxLib::SetUseDirectInputFlag(TRUE);
+		DxLib::SetDirectInputMouseMode(TRUE);
+		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);
+		DxLib::SetWaitVSyncFlag(TRUE);
+
+		DxLib::SetMainWindowText("test");
+
+		DxLib::DxLib_Init();
+		DxLib::SetSysCommandOffFlag(TRUE);
+		DxLib::SetAlwaysRunFlag(TRUE);
+
+		SetUseZBufferFlag(TRUE);									// Zバッファーを使う
+		SetUseZBuffer3D(TRUE);										// 3DのZバッファーを使う
+		SetWriteZBuffer3D(TRUE);									// 3DのZバッファーに書き込む
+
+		ScreenWidth = GetSystemMetrics(SM_CXSCREEN);
+		ScreenHeight = GetSystemMetrics(SM_CYSCREEN);
+
+		DxLib::SetWindowPosition((ScreenWidth - kWindowWidth) / 2, (ScreenHeight - kWindowHeight) / 2);
+		DxLib::SetWindowSize(kWindowWidth, kWindowHeight);
+
+		BufferScreen = MakeScreen(kWindowWidth, kWindowHeight, FALSE);
+	}
+	~Manager() {
+		DxLib::DxLib_End();
+	}
+public:
+	void Start() {
+		TickTime = DxLib::GetNowHiPerformanceCount();
+	}
+	void UpdateStart() {
+		LONGLONG WaitTime = DxLib::GetNowHiPerformanceCount() - TickTime;
+		LONGLONG EndFrame = 1000LL * 1000LL / static_cast<LONGLONG>(60);
+		if (WaitTime > EndFrame) {
+			UpdateTickCount = static_cast<int>(WaitTime / EndFrame);
+			//UpdateTickCount = std::min(UpdateTickCount, 30);//3回(20FPS)未満は処理落ちさせる
+			TickTime += UpdateTickCount * EndFrame;
+		}
+		else {
+			UpdateTickCount = 0;
+		}
+	}
+
+	void SetScreen(const Util::VECTOR3D& camPos, const Util::VECTOR3D& camTarget) {
+		DxLib::SetDrawScreen(BufferScreen);
+		DxLib::ClearDrawScreen();
+		DxLib::SetupCamera_Perspective(Util::deg2rad(45));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
+		DxLib::SetCameraNearFar(12.5f * 0.01f, 12.5f * 10.f);		// 描画する奥行き範囲をセット
+		DxLib::SetCameraPositionAndTarget_UpVecY(camPos.get(), camTarget.get());
+	}
+	void Flip() {
+		DxLib::SetDrawScreen(DX_SCREEN_BACK);
+		DxLib::ClearDrawScreen();
+		{
+			DxLib::DrawExtendGraph(
+				0, 0,
+				kWindowWidth * Util::BaseDPI / Util::GetDPI(), kWindowHeight * Util::BaseDPI / Util::GetDPI(),
+				BufferScreen, FALSE);
+		}
+		DxLib::ScreenFlip();
+	}
+};
+ 
+ 

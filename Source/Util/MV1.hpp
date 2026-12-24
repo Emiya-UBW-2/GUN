@@ -189,15 +189,25 @@ namespace Draw {
 		// 共通
 		float			GetOpacityRate(void) const noexcept { return MV1GetOpacityRate(Util::DXHandle::get()); }
 		Util::Matrix4x4	GetMatrix(void) const noexcept { return MV1GetMatrix(Util::DXHandle::get()); }
-		// Frame
+		// currentFrame
 		Util::Matrix4x4	GetFrameLocalMatrix(int frame) const noexcept { return MV1GetFrameLocalMatrix(Util::DXHandle::get(), frame); }
 		Util::Matrix4x4	GetFrameLocalWorldMatrix(int frame) const noexcept { return MV1GetFrameLocalWorldMatrix(Util::DXHandle::get(), frame); }
 		Util::VECTOR3D	GetFramePosition(int frame) const noexcept { return MV1GetFramePosition(Util::DXHandle::get(), frame); }
-		int				GetFrameNum(void) const noexcept { return MV1GetFrameNum(Util::DXHandle::get()); }
+		int				GetBoneNum(void) const noexcept { return MV1GetFrameNum(Util::DXHandle::get()); }
 		int				GetFrameParent(int frame) const noexcept { return MV1GetFrameParent(Util::DXHandle::get(), frame); }
 		int				GetFrameChild(int frame, int p2) const noexcept { return MV1GetFrameChild(Util::DXHandle::get(), frame, p2); }
 		int				GetFrameChildNum(int frame) const noexcept { return MV1GetFrameChildNum(Util::DXHandle::get(), frame); }
 		std::string		GetFrameName(int frame) const noexcept { return MV1GetFrameName(Util::DXHandle::get(), frame); }
+
+		int FindFrameByName(const std::string& name) const noexcept {
+			for (int loop = 0,Max = GetBoneNum(); loop < Max; ++loop) {
+				if (GetFrameName(loop) == name) {
+					return loop;
+				}
+			}
+			return -1;
+		}
+
 		Util::Matrix4x4	GetParentFrameWorldMatrix(int frame) const noexcept { return GetFrameLocalWorldMatrix(GetFrameParent(frame)); }
 		Util::Matrix4x4	GetChildFrameWorldMatrix(int frame, int ID) const noexcept { return GetFrameLocalWorldMatrix(GetFrameChild(frame, ID)); }
 		// Material
@@ -238,7 +248,7 @@ namespace Draw {
 		// 共通
 		bool			SetOpacityRate(float alpha) const noexcept { return MV1SetOpacityRate(Util::DXHandle::get(), alpha) == TRUE; }
 		bool			SetMatrix(const Util::Matrix4x4& mat) const noexcept { return MV1SetMatrix(Util::DXHandle::get(), mat.get()) == TRUE; }
-		// Frame
+		// currentFrame
 		bool			SetFrameLocalMatrix(int frame, Util::Matrix4x4 mat) const noexcept { return MV1SetFrameUserLocalMatrix(Util::DXHandle::get(), frame, mat.get()) == TRUE; }
 		void			ResetFrameUserLocalMatrix(int frame) const noexcept { MV1ResetFrameUserLocalMatrix(Util::DXHandle::get(), frame); }
 		// Material

@@ -1,170 +1,109 @@
 ﻿#include "Chara.h"
 
-void Chara::MakeFinger(ReferenceChara* pReferenceChara) {
-	//当該のデータを消しとく
-	for (const auto& finger : fingerList) {
-		std::string nameStr = pReferenceChara->model.GetFrameName(pReferenceChara->m_Frames.at(static_cast<size_t>(finger.startFrame)).FrameID);
-
-		MorphAnim* pMorphP = anim.GetArmAnimP(nameStr);
-		if (pMorphP) {
-			pMorphP->morph.clear();
+namespace {
+	// ReferenceChara を 0 フレームから終了時間まで step 刻みで進めつつ各フレームをベイクする共通ヘルパー
+	template<typename Func>
+	void BakeFrames(ReferenceChara* pRef, float step, Func&& callback) {
+		const float maxTime = pRef->ReferenceMaxTime();
+		float frame = 0.f;
+		while (true) {
+			pRef->UpdatePose(frame);
+			callback(frame);
+			if (frame >= maxTime) break;
+			frame = std::clamp(frame + step, 0.f, maxTime);
 		}
-	}
-	float Frame = 0.f;
-	while (true) {
-		//リファレンス基をセットアップ
-		pReferenceChara->ReferenceSetup(Frame, &anim);
-		//指の回転を計算
-		{
-			constexpr float maxRad = Util::deg2rad(60);
-			constexpr float minPer = -1.0f; // 反り側の下限値（例: -1.0f で最大45度反りまで許容）
-			constexpr float maxPer = 1.0f; // 曲げ側の上限値
-
-			for (const auto& finger : fingerList) {
-				const int startIdx = static_cast<int>(finger.startFrame);
-				const int endIdx = static_cast<int>(finger.endFrame);
-				const int maxCount = endIdx - startIdx + 1;
-
-				float rad = 0.f;
-				for (int loop2 = startIdx; loop2 <= endIdx; ++loop2) {
-					if (pReferenceChara->m_Frames.at(loop2).FrameID == -1) { continue; }
-
-					rad += GetSignedMatrixRotationAngle(
-						pReferenceChara->GetFrameLocalMat((CharaFrame)loop2).rotation().get(),
-						finger.bendAxis
-					);
-				}
-
-				rad /= static_cast<float>(maxCount);
-				float per = std::clamp(rad / maxRad, minPer, maxPer);
-				per = static_cast<float>(static_cast<int>(per * 100.f)) / 100.f;
-				{
-					std::string nameStr = pReferenceChara->model.GetFrameName(pReferenceChara->m_Frames.at(startIdx).FrameID);
-
-					MorphAnim* pMorphP = anim.GetArmAnimP(nameStr);
-					// 新しいモーフの開始、または名前が変わった場合に要素を追加
-					if (pMorphP == nullptr) {
-						anim.armAnimP.emplace_back();
-						pMorphP = &anim.armAnimP.back();
-						pMorphP->Name = nameStr;
-						pMorphP->id = -1;
-					}
-
-					// フレームとウェイトを追加
-					pMorphP->morph.emplace_back();
-					auto& mpp = pMorphP->morph.back();
-					mpp.frameNo = (int)Frame;
-					mpp.weight = per;
-				}
-			}
-		}
-		//タイム更新
-		if (Frame >= pReferenceChara->model.GetAnim(0).GetTotalTime()) {
-			break;
-		}
-		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
 	}
 }
 
-void Chara::MakeAnim(ReferenceChara* pReferenceChara) {
-	//当該のデータを消しとく
-	for (int loop = static_cast<int>(CharaFrame::UpperBody); loop <= static_cast<int>(CharaFrame::RightHandTwist); ++loop) {
-		if (m_Frames.at(loop).FrameID == -1) { continue; }
-		if (pReferenceChara->m_Frames.at(loop).FrameID == -1) { continue; }
-		std::string nameStr = pReferenceChara->model.GetFrameName(pReferenceChara->m_Frames.at(loop).FrameID);
-		MotionAnim* pMotionP = anim.GetMotionP(nameStr);
-		if (pMotionP) {
-			pMotionP->motion.clear();
-		}
+// リグキャラクターの各指関節の曲げ角度から、メインキャラクター用の指アニメーションブレンド率(14〜23)をベイク
+void Chara::BakeFingerAnim(ReferenceChara* pReferenceChara) {
+	for (const auto& finger : kFingerList) {
+		m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
 	}
-	float Frame = 0.f;
-	while (true) {
-		//リファレンス基をセットアップ
-		pReferenceChara->ReferenceSetup(Frame, &anim);
-		//当該マトリクスを計算
-		for (int loop = static_cast<int>(CharaFrame::UpperBody); loop <= static_cast<int>(CharaFrame::RightHandTwist); ++loop) {
-			if (m_Frames.at(loop).FrameID == -1) { continue; }
-			if (pReferenceChara->m_Frames.at(loop).FrameID == -1) { continue; }
-			std::string nameStr = pReferenceChara->model.GetFrameName(pReferenceChara->m_Frames.at(loop).FrameID);
-			MotionAnim* pMotionP = anim.GetMotionP(nameStr);
-			if (!pMotionP) {
-				anim.motionP.emplace_back();
-				pMotionP = &anim.motionP.back();
-				pMotionP->id = -1;
-				pMotionP->Name = nameStr;
+
+	constexpr float maxRad = Util::deg2rad(60); // 100%曲げとみなす平均角度（60度）
+	constexpr float minPer = -1.0f;
+	constexpr float maxPer = 1.0f;
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		for (const auto& finger : kFingerList) {
+			const int startIdx = static_cast<int>(finger.startBone);
+			const int endIdx = static_cast<int>(finger.endBone);
+			const int maxCount = endIdx - startIdx + 1;
+
+			// 対象指の複数関節の回転角を合算して平均化
+			float rad = 0.f;
+			for (int i = startIdx; i <= endIdx; ++i) {
+				CharaBone bone = static_cast<CharaBone>(i);
+				if (pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+
+				rad += MathUtil::GetSignedMatrixRotationAngle(
+					pReferenceChara->GetBoneLocalMat(bone).rotation().get(),
+					finger.bendAxis
+				);
 			}
 
+			rad /= static_cast<float>(maxCount);
+			// 割合(-1.0～1.0)に正規化し、小数点第2位で丸める
+			float ratio = std::clamp(rad / maxRad, minPer, maxPer);
+			ratio = std::round(ratio * 100.f) / 100.f;
 
-			pMotionP->motion.emplace_back();
-			auto& mpp = pMotionP->motion.back();
-			mpp.frameNo = (int)Frame;
-
-			mpp.LocalMatrix = pReferenceChara->model.GetFrameLocalMatrix(pReferenceChara->m_Frames.at(loop).FrameID).rotation();
-
-
-			mpp.Interpolation = DEFAULT_VMD_INTERPOLATION;
+			auto* targetTrack = m_animList.GetOrCreate(std::to_string(finger.animIndex));
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.weight = ratio;
 		}
-		//タイム更新
-		if (Frame >= pReferenceChara->model.GetAnim(0).GetTotalTime()) {
-			break;
-		}
-		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
-	}
+	});
+
+	m_animList.OnAfterSetup();
 }
 
-void Chara::MakeArmAnim(ReferenceChara* pReferenceChara) {
-	//当該のデータを消しとく
-	{
-		MotionAnim* pMotionP = anim.GetMotionP("LEFTARM");
-		if (pMotionP) {
-			pMotionP->motion.clear();
-		}
+// リグキャラクターの上半身〜右手捩までのボーン回転をメインキャラクターの m_motionList へベイク
+void Chara::BakeUpperBodyMotion(ReferenceChara* pReferenceChara) {
+	constexpr int startBone = static_cast<int>(CharaBone::UpperBody);
+	constexpr int endBone = static_cast<int>(CharaBone::RightHandTwist);
+
+	for (int i = startBone; i <= endBone; ++i) {
+		CharaBone bone = static_cast<CharaBone>(i);
+		if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+		m_motionList.GetOrCreate(GetBoneName(bone))->keys.clear();
 	}
-	{
-		MotionAnim* pMotionP = anim.GetMotionP("RIGHTARM");
-		if (pMotionP) {
-			pMotionP->motion.clear();
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		for (int i = startBone; i <= endBone; ++i) {
+			CharaBone bone = static_cast<CharaBone>(i);
+			if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+
+			auto* targetTrack = m_motionList.GetOrCreate(GetBoneName(bone));
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->GetBoneLocalMat(bone).rotation();
+			key.interpolation = kDefaultVmdInterpolation;
 		}
-	}
-	float Frame = 0.f;
-	while (true) {
-		//リファレンス基をセットアップ
-		pReferenceChara->ReferenceSetup(Frame, &anim);
-		//当該マトリクスを計算
-		{
-			std::string nameStr = "LEFTARM";
-			MotionAnim* pMotionP = anim.GetMotionP(nameStr);
-			if (!pMotionP) {
-				anim.motionP.emplace_back();
-				pMotionP = &anim.motionP.back();
-				pMotionP->id = -1;
-				pMotionP->Name = nameStr;
-			}
-			pMotionP->motion.emplace_back();
-			auto& mpp = pMotionP->motion.back();
-			mpp.frameNo = (int)Frame;
-			mpp.LocalMatrix = pReferenceChara->GetFrameWorldMat(CharaFrame::LeftWrist);
-			mpp.Interpolation = DEFAULT_VMD_INTERPOLATION;
-		}
-		{
-			std::string nameStr = "RIGHTARM";
-			MotionAnim* pMotionP = anim.GetMotionP(nameStr);
-			if (!pMotionP) {
-				anim.motionP.emplace_back();
-				pMotionP = &anim.motionP.back();
-				pMotionP->id = -1;
-				pMotionP->Name = nameStr;
-			}
-			pMotionP->motion.emplace_back();
-			auto& mpp = pMotionP->motion.back();
-			mpp.frameNo = (int)Frame;
-			mpp.LocalMatrix = pReferenceChara->GetFrameWorldMat(CharaFrame::RightWrist);
-			mpp.Interpolation = DEFAULT_VMD_INTERPOLATION;
-		}
-		//タイム更新
-		if (Frame >= pReferenceChara->model.GetAnim(0).GetTotalTime()) {
-			break;
-		}
-		Frame = std::clamp(Frame + 60.f / 60.f, 0.f, pReferenceChara->model.GetAnim(0).GetTotalTime());
-	}
+	});
+
+	m_motionList.OnAfterSetup();
+}
+
+// リグキャラクターの左右手首のワールド姿勢を IK ターゲット軌道("LEFTARM", "RIGHTARM")としてベイク
+void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
+	m_motionList.GetOrCreate("LEFTARM")->keys.clear();
+	m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		auto addArmKey = [&](const char* name, CharaBone wrist) {
+			auto* targetTrack = m_motionList.GetOrCreate(name);
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist);
+			key.interpolation = kDefaultVmdInterpolation;
+		};
+		addArmKey("LEFTARM", CharaBone::LeftWrist);
+		addArmKey("RIGHTARM", CharaBone::RightWrist);
+	});
+
+	m_motionList.OnAfterSetup();
 }
