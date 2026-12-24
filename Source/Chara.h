@@ -46,6 +46,11 @@ static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& 
 		offset += recordSize;
 	}
 
+	// 親ディレクトリが指定されていて、存在しない場合は作成
+	std::filesystem::path path = outputPath;
+	if (path.has_parent_path()) {
+		std::filesystem::create_directories(path.parent_path());
+	}
 	std::ofstream ofs(outputPath, std::ios::binary);
 	if (!ofs) return false;
 	ofs.write(buffer.data(), buffer.size());
@@ -504,6 +509,11 @@ public:
 	}
 	// 独自のテキスト形式(.dat)でファイル保存
 	void Save(const char* filePath) const {
+		// 親ディレクトリが指定されていて、存在しない場合は作成
+		std::filesystem::path path = filePath;
+		if (path.has_parent_path()) {
+			std::filesystem::create_directories(path.parent_path());
+		}
 		std::ofstream out(filePath);
 		if (!out.is_open()) return;
 		for (const auto& track : m_tracks) {
@@ -549,6 +559,46 @@ public:
 		OnAfterSetup();
 	}
 	virtual void OnAfterSetup() = 0;
+public:
+	// 指定区間 [startFrame, endFrame] を切り出し、0フレーム始まりにシフトしたトラックリストを生成
+	static void ExtractRange(const TrackListBase& base, TrackListBase* target, uint32_t startFrame, uint32_t endFrame) {
+		if (startFrame > endFrame) return;
+		const uint32_t duration = endFrame - startFrame;
+
+		for (const auto& track : base.m_tracks) {
+			if (track.keys.empty()) continue;
+
+			AnimTrack<T> newTrack;
+			newTrack.name = track.name;
+			newTrack.targetId = track.targetId;
+
+			// 1. 開始境界 (0F) のキーを補間値で打点（区間全体の初期姿勢を確定）
+			T startItem = track.Evaluate(static_cast<float>(startFrame));
+			startItem.frameNo = 0;
+			newTrack.keys.push_back(std::move(startItem));
+
+			// 2. 区間内部 (startFrame < f < endFrame) の既存キーをシフトしてコピー
+			for (const auto& key : track.keys) {
+				const uint32_t f = key.GetFrameNo();
+				if (f > startFrame && f < endFrame) {
+					T midItem = key;
+					midItem.frameNo = f - startFrame;
+					newTrack.keys.push_back(std::move(midItem));
+				}
+			}
+
+			// 3. 終了境界 (endFrame - startFrame) のキーを補間値で打点
+			if (duration > 0) {
+				T endItem = track.Evaluate(static_cast<float>(endFrame));
+				endItem.frameNo = duration;
+				newTrack.keys.push_back(std::move(endItem));
+			}
+
+			target->m_tracks.push_back(std::move(newTrack));
+		}
+
+		target->OnAfterSetup();
+	}
 };
 
 // ボーンアニメーションリスト

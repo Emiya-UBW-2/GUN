@@ -205,5 +205,20 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	chara.m_animList.Save("data/anim.dat");
 	chara.m_motionList.Save("data/motion.dat");
 	gun.m_motionList.Save("data/gunmotion.dat");
+	{
+		MorphList tmp;
+		MorphList::ExtractRange(chara.m_animList, &tmp, 0, 100);
+		tmp.Save("data/div/anim.dat");
+	}
+	{
+		MotionList tmp;
+		MotionList::ExtractRange(gun.m_motionList, &tmp, 0, 100);
+		tmp.Save("data/div/gunmotion.dat");
+	}
+	{
+		MotionList tmp;
+		MotionList::ExtractRange(chara.m_motionList, &tmp, 0, 100);
+		tmp.Save("data/div/motion.dat");
+	}
 	return 0;
 }
