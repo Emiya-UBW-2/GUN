@@ -5,13 +5,13 @@
 #include <cstdint>
 #include "Chara.h"
 
-// 繧ｭ繝ｼ蜈･蜉帷憾諷狗ｮ｡逅・畑繝倥Ν繝代・・・繝輔Ξ繝ｼ繝縺ｫ縺､縺・蝗・Update() 繧貞他繧薙〒菴ｿ逕ｨ・・
+// キー入力状態管理用ヘルパー（1フレームにつき1回 Update() を呼んで使用）
 class KeyInput {
-	static constexpr int kRepeatStartFrame = 30; // 繝ｪ繝斐・繝磯幕蟋九∪縺ｧ縺ｮ蠕・ｩ溘ヵ繝ｬ繝ｼ繝謨ｰ
-	static constexpr int kRepeatInterval = 3;    // 繝ｪ繝斐・繝育匱逕滄俣髫費ｼ医ヵ繝ｬ繝ｼ繝・・
+	static constexpr int kRepeatStartFrame = 30; // リピート開始までの待機フレーム数
+	static constexpr int kRepeatInterval = 3;    // リピート発生間隔（フレーム）
 
 	int m_keyCode;
-	int m_holdFrames = 0; // 謚ｼ縺礼ｶ壹￠繧峨ｌ縺ｦ縺・ｋ繝輔Ξ繝ｼ繝謨ｰ・・: 譛ｪ謚ｼ荳・ 1: 謚ｼ縺励◆迸ｬ髢・ 2莉･荳・ 謚ｼ縺礼ｶ壹￠・・
+	int m_holdFrames = 0; // 押し続けられているフレーム数（0: 未押下, 1: 押した瞬間, 2以上: 押し続け）
 
 public:
 	explicit KeyInput(int keyCode) noexcept;
@@ -22,7 +22,7 @@ public:
 	bool Repeat() const noexcept;
 };
 
-// 繝｢繝ｼ繝慕ｷｨ髮・畑繧｢繝ｳ繝峨ぇ螻･豁ｴ邂｡逅・ｼ・trl+Z蟆ら畑・・
+// モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
 class MorphUndoHistory {
 	static constexpr size_t kMaxHistory = 50;
 	std::vector<std::vector<AnimTrack<MorphKey>>> m_snapshots;
@@ -33,10 +33,10 @@ public:
 	size_t GetCount() const noexcept { return m_snapshots.size(); }
 };
 
-// 繝｢繝ｼ繝募､隱ｿ謨ｴ逕ｨ繧ｹ繝ｩ繧､繝繝ｼUI
+// モーフ値調整用スライダーUI
 class MorphSlider {
-	std::string m_label;     // 陦ｨ遉ｺ蜷・
-	std::string m_trackName; // m_animList 蜀・・繝医Λ繝・け蜷搾ｼ域欠縺ｮ蝣ｴ蜷医・ "14"?"23"・・
+	std::string m_label;     // 表示名
+	std::string m_trackName; // m_animList 内のトラック名（指の場合は "14"~"23"）
 	int m_x, m_y, m_w, m_h;
 	float m_minVal, m_maxVal;
 	bool m_isDragging = false;
@@ -56,13 +56,24 @@ public:
 	void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const;
 };
 
-// 繝｢繝ｼ繝慕ｷｨ髮・I荳蠑擾ｼ医せ繝ｩ繧､繝繝ｼ繝ｻ豕｢蠖｢繧ｰ繝ｩ繝輔・繧｢繝ｳ繝峨ぇ繝ｻ繧ｷ繝ｧ繝ｼ繝医き繝・ヨ繝ｻ繧ｹ繝・・繧ｿ繧ｹ陦ｨ遉ｺ・峨ｒ邨ｱ蜷育ｮ｡逅・☆繧九け繝ｩ繧ｹ
+// モーフ編集UI一式（スライダー・波形グラフ・タイムライン切り出し・アンドゥ・ショートカット）を統合管理するクラス
 class MorphEditorUI {
+	// 全体シークバー＆範囲切り出しUIレイアウト（画面下部）
+	static constexpr int kTimelineX = 16;
+	static constexpr int kTimelineY = kWindowHeight - 36;
+	static constexpr int kTimelineW = kWindowWidth - 150;
+	static constexpr int kTimelineH = 18;
+	static constexpr int kExportBtnX = kTimelineX + kTimelineW + 10;
+	static constexpr int kExportBtnY = kTimelineY - 2;
+	static constexpr int kExportBtnW = 110;
+	static constexpr int kExportBtnH = 22;
+
+	// 選択トラック用波形グラフ（シークバーのすぐ上に配置）
 	static constexpr int kGraphX = 16;
-	static constexpr int kGraphY = kWindowHeight - 172;
+	static constexpr int kGraphY = kTimelineY - 166;
 	static constexpr int kGraphW = 360;
 	static constexpr int kGraphH = 140;
-	static constexpr float kGraphHalfRangeF = 60.0f; // 蜑榊ｾ・0F
+	static constexpr float kGraphHalfRangeF = 60.0f; // 前後60F
 
 	struct WaveformGraphState {
 		enum class DragMode { None, Seek, DragKey };
@@ -70,29 +81,50 @@ class MorphEditorUI {
 		float dragStartFrame = 0.0f;
 		uint32_t draggingKeyFrame = 0;
 
-		// 繝繝悶Ν繧ｯ繝ｪ繝・け讀懷・逕ｨ
+		// ダブルクリック検出用
 		int framesSinceLastClick = 999;
 		int lastClickX = 0;
 		int lastClickY = 0;
+	};
+
+	struct TimelineState {
+		enum class DragMode { None, Seek, RangeStart, RangeEnd };
+		DragMode mode = DragMode::None;
+		uint32_t rangeStart = 0;
+		uint32_t rangeEnd = 0;
+		bool initialized = false;
 	};
 
 	int m_fontHandle = -1;
 	std::vector<MorphSlider> m_sliders;
 	std::string m_selectedTrackName;
 	WaveformGraphState m_graphState;
+	TimelineState m_timelineState;
 	MorphUndoHistory m_undoHistory;
 
 	KeyInput m_keyDelete{ KEY_INPUT_DELETE };
 	KeyInput m_keyZ{ KEY_INPUT_Z };
 	KeyInput m_keyS{ KEY_INPUT_S };
+	KeyInput m_keyE{ KEY_INPUT_E };
 	KeyInput m_keyH{ KEY_INPUT_H };
+	KeyInput m_keyLBracket{ KEY_INPUT_LBRACKET }; // [ キー（@位置）
+	KeyInput m_keyRBracket{ KEY_INPUT_RBRACKET }; // ] キー（[位置）
 
-	int m_saveNoticeTimer = 0; // 菫晏ｭ伜ｮ御ｺ・Γ繝・そ繝ｼ繧ｸ縺ｮ陦ｨ遉ｺ谿九ｊ繝輔Ξ繝ｼ繝謨ｰ
-	bool m_showHelp = true;    // 謫堺ｽ懆ｪｬ譏弱・陦ｨ遉ｺ繝輔Λ繧ｰ
+	int m_saveNoticeTimer = 0; // 保存完了メッセージの表示残りフレーム数
+	std::string m_saveNoticeText;
+	bool m_showHelp = true;    // 操作説明の表示フラグ
 	int m_mouseX = 0;
 	int m_mouseY = 0;
 
 	static bool IsMouseOverGraph(int mouseX, int mouseY) noexcept;
+	static bool IsMouseOverTimeline(int mouseX, int mouseY) noexcept;
+	static bool IsMouseOverExportBtn(int mouseX, int mouseY) noexcept;
+	static bool SelectFolderDialog(std::string& outPath);
+
+	bool UpdateTimeline(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
+		Chara& chara, float& currentFrame, uint32_t totalFrames);
+	void DrawTimeline(float currentFrame, uint32_t totalFrames) const;
+
 	bool UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
 		MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame);
 	void DrawWaveformGraph(const MorphList& animList, const MorphSlider& selectedSlider, float currentFrame) const;
@@ -100,8 +132,8 @@ class MorphEditorUI {
 
 public:
 	struct UpdateResult {
-		bool rightClickedOnUi = false; // UI荳翫〒蜿ｳ繧ｯ繝ｪ繝・け縺梧ｶ郁ｲｻ縺輔ｌ縺溘°・医き繝｡繝ｩ蝗櫁ｻ｢縺ｮ謚第ｭ｢蛻､螳夂畑・・
-		bool stopPlayback = false;     // UI謫堺ｽ懊ｄUndo縺ｫ繧医ｊ蜀咲函繧剃ｸ譎ょ●豁｢縺吶∋縺阪°
+		bool rightClickedOnUi = false; // UI上で右クリックが消費されたか（カメラ回転の抑止判定用）
+		bool stopPlayback = false;     // UI操作やUndoにより再生を一時停止すべきか
 	};
 
 	MorphEditorUI() = default;

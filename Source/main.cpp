@@ -16,17 +16,17 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Ammo emptyAmmo;
 
 	// 各モデルおよびリグの初期化・ロード
-	chara.Load("data/Main/model.pmx");
-	chara.gun.Load("data/Mod870/model.pmx");
+	chara.Load("data/Model/Main/model.pmx");
+	chara.gun.Load("data/Model/Mod870/model.pmx");
 	for (auto& a : ammo) {
-		a.Load("data/Ammo/model.pmx");
+		a.Load("data/Model/Ammo/model.pmx");
 	}
-	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
+	emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
 	//dat空のモーションデータのロード
-	chara.Load("data");
+	chara.LoadDat("data/anim/base");
 	{
 		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-		//chara.gun.LoadByVMD("data/Mod870/model000.vmd");
+		//chara.gun.LoadByVMD("data/Model/Mod870/model000.vmd");
 		//chara.LoadByVMD("data/Rig/model_rig000.vmd");
 		//リファレンスオブジェクトからベイクが必要な場合に使用する処理
 		/*
@@ -173,7 +173,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	}
 
 	// 終了時にアニメーション・モーションデータを保存
-	chara.Save("data");
-	//chara.SaveRange("data/div", 0, 100);
+	chara.Save("data/anim/base");
+	//chara.SaveRange("data/anim/div", 0, 100);
 	return 0;
 }

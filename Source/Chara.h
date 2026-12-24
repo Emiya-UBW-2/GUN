@@ -13,8 +13,8 @@
 #include "DxLib.h"
 #include "Util/MV1.hpp"
 
-//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
-//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
+//ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
+//ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
 
 static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& outputPath,
 	const std::string& targetPrefix, const std::string& newName) {
@@ -882,7 +882,7 @@ private:
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
 public:
-	void Load(const std::string& Path) {
+	void LoadDat(const std::string& Path) {
 		m_animList.Load((Path + "/anim.dat").c_str());
 		gun.m_motionList.Load((Path + "/gunmotion.dat").c_str());
 		m_motionList.Load((Path + "/motion.dat").c_str());
