@@ -24,7 +24,7 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"load1",
 	"load2",
 	"ready",
-	"shot",
+	"cock",
 	"watch",
 	"ADS",
 };

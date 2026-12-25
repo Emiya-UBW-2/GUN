@@ -13,6 +13,7 @@ class Game :public SceneBase {
 
 	Chara chara;
 	std::array<Ammo, 4> ammo;
+	std::array<Util::Matrix4x4, 4> m_ammoEasingMat;
 	Draw::MV1 m_Map;
 public:
 	Game() {}
@@ -52,7 +53,9 @@ public:
 				//弾の座標を渡す
 				for (auto& a : ammo) {
 					std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-					a.model.SetMatrix(eventManager->GetNowEvent()->GetCharaMotion().m_motionList.GetNow(Name, eventManager->GetCurrentFrame()).GetLocalMatrix() * chara.gun.model.GetMatrix());
+					auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
+					Util::Easing(&easing, eventManager->GetNowEvent()->GetCharaMotion().m_motionList.GetNow(Name, eventManager->GetCurrentFrame()).GetLocalMatrix(), 0.75f);
+					a.model.SetMatrix(easing * chara.gun.model.GetMatrix());
 				}
 			}
 		}
