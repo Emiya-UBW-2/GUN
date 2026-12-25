@@ -38,9 +38,9 @@ namespace {
 	}
 }
 
-void BakeFingerAnim(Chara* pChara, ReferenceChara* pReferenceChara) {
+void BakeFingerAnim(CharaMotion* pCharaMotion, const Chara&, ReferenceChara* pReferenceChara) {
 	for (const auto& finger : kFingerList) {
-		pChara->m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
+		pCharaMotion->m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
 	}
 
 	constexpr float maxRad = Util::deg2rad(60); // 100%曲げとみなす平均角度（60度）
@@ -55,8 +55,8 @@ void BakeFingerAnim(Chara* pChara, ReferenceChara* pReferenceChara) {
 
 			// 対象指の複数関節の回転角を合算して平均化
 			float rad = 0.f;
-			for (int i = startIdx; i <= endIdx; ++i) {
-				CharaBone bone = static_cast<CharaBone>(i);
+			for (int loop = startIdx; loop <= endIdx; ++loop) {
+				CharaBone bone = static_cast<CharaBone>(loop);
 				if (pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
 
 				rad += MathUtil::GetSignedMatrixRotationAngle(
@@ -70,7 +70,7 @@ void BakeFingerAnim(Chara* pChara, ReferenceChara* pReferenceChara) {
 			float ratio = std::clamp(rad / maxRad, minPer, maxPer);
 			ratio = std::round(ratio * 100.f) / 100.f;
 
-			auto* targetTrack = pChara->m_animList.GetOrCreate(std::to_string(finger.animIndex));
+			auto* targetTrack = pCharaMotion->m_animList.GetOrCreate(std::to_string(finger.animIndex));
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
@@ -78,25 +78,25 @@ void BakeFingerAnim(Chara* pChara, ReferenceChara* pReferenceChara) {
 		}
 		});
 
-	pChara->m_animList.OnAfterSetup();
+	pCharaMotion->m_animList.OnAfterSetup();
 }
 
-void BakeUpperBodyMotion(Chara* pChara, ReferenceChara* pReferenceChara) {
+void BakeUpperBodyMotion(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara) {
 	constexpr int startBone = static_cast<int>(CharaBone::UpperBody);
 	constexpr int endBone = static_cast<int>(CharaBone::RightHandTwist);
 
-	for (int i = startBone; i <= endBone; ++i) {
-		CharaBone bone = static_cast<CharaBone>(i);
-		if (pChara->GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
-		pChara->m_motionList.GetOrCreate(pChara->GetBoneName(bone))->keys.clear();
+	for (int loop = startBone; loop <= endBone; ++loop) {
+		CharaBone bone = static_cast<CharaBone>(loop);
+		if (chara.GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+		pCharaMotion->m_motionList.GetOrCreate(chara.GetBoneName(bone))->keys.clear();
 	}
 
 	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
-		for (int i = startBone; i <= endBone; ++i) {
-			CharaBone bone = static_cast<CharaBone>(i);
-			if (pChara->GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+		for (int loop = startBone; loop <= endBone; ++loop) {
+			CharaBone bone = static_cast<CharaBone>(loop);
+			if (chara.GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
 
-			auto* targetTrack = pChara->m_motionList.GetOrCreate(pChara->GetBoneName(bone));
+			auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate(chara.GetBoneName(bone));
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
@@ -105,18 +105,18 @@ void BakeUpperBodyMotion(Chara* pChara, ReferenceChara* pReferenceChara) {
 		}
 		});
 
-	pChara->m_motionList.OnAfterSetup();
+	pCharaMotion->m_motionList.OnAfterSetup();
 }
 
-void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara) {
-	pChara->m_motionList.GetOrCreate("LEFTARM")->keys.clear();
-	pChara->m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
+void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara) {
+	pCharaMotion->m_motionList.GetOrCreate("LEFTARM")->keys.clear();
+	pCharaMotion->m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
 
-	pChara->m_motionList.GetOrCreate("GunBaseMat")->keys.clear();
+	pCharaMotion->m_motionList.GetOrCreate("GunBaseMat")->keys.clear();
 
 	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
 		auto addArmKey = [&](const char* name, CharaBone wrist) {
-			auto* targetTrack = pChara->m_motionList.GetOrCreate(name);
+			auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate(name);
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
@@ -127,16 +127,16 @@ void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara) {
 		addArmKey("RIGHTARM", CharaBone::RightWrist);
 		//銃のセンターからの座標
 		{
-			auto* targetTrack = pChara->m_motionList.GetOrCreate("GunBaseMat");
+			auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate("GunBaseMat");
 			targetTrack->keys.emplace_back();
 			auto& key = targetTrack->keys.back();
 			key.frameNo = static_cast<uint32_t>(frame);
-			key.localMatrix = pReferenceChara->CalcGunBaseMat() * pChara->GetBoneWorldMat(CharaBone::UpperBody).inverse();
+			key.localMatrix = pReferenceChara->CalcGunBaseMat() * chara.GetBoneWorldMat(CharaBone::UpperBody).inverse();
 			key.interpolation = kDefaultVmdInterpolation;
 		}
 		});
 
-	pChara->m_motionList.OnAfterSetup();
+	pCharaMotion->m_motionList.OnAfterSetup();
 	//
 	std::array<Ammo, 4> ammoReference; // リロード用の予備弾薬4発
 	for (auto& a : ammoReference) {
@@ -144,7 +144,7 @@ void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara) {
 	}
 	for (auto& a : ammoReference) {
 		std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
-		pChara->m_motionList.GetOrCreate(Name)->keys.clear();
+		pCharaMotion->m_motionList.GetOrCreate(Name)->keys.clear();
 	}
 
 	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
@@ -167,29 +167,29 @@ void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara) {
 			Util::Matrix4x4 rightHandToGunMat{};
 			Util::Matrix4x4 bodyToGunMat{};
 			{
-				rightHandToGunMat = Util::Lerp(rightP, gunCenter, pChara->m_animList.GetOrCreate("Ammo0_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, pChara->m_animList.GetOrCreate("Ammo0_1")->Evaluate(frame).GetWeight());
-				leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, pChara->m_animList.GetOrCreate("Ammo0_2")->Evaluate(frame).GetWeight());
+				rightHandToGunMat = Util::Lerp(rightP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo0_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo0_1", frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, pCharaMotion->m_animList.GetNow("Ammo0_2", frame).GetWeight());
 				ammoReference.at(0).model.SetMatrix(leftHandToGunMat);
 			}
 			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pChara->m_animList.GetOrCreate("Ammo1_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pChara->m_animList.GetOrCreate("Ammo1_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo1_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo1_1", frame).GetWeight());
 				ammoReference.at(1).model.SetMatrix(bodyToGunMat);
 			}
 			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pChara->m_animList.GetOrCreate("Ammo2_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pChara->m_animList.GetOrCreate("Ammo2_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo2_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo2_1", frame).GetWeight());
 				ammoReference.at(2).model.SetMatrix(bodyToGunMat);
 			}
 			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pChara->m_animList.GetOrCreate("Ammo3_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pChara->m_animList.GetOrCreate("Ammo3_1")->Evaluate(frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo3_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo3_1", frame).GetWeight());
 				ammoReference.at(3).model.SetMatrix(bodyToGunMat);
 			}
 			for (auto& a : ammoReference) {
 				std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
-				auto* targetTrack = pChara->m_motionList.GetOrCreate(Name);
+				auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate(Name);
 				targetTrack->keys.emplace_back();
 				auto& key = targetTrack->keys.back();
 				key.frameNo = static_cast<uint32_t>(frame);
@@ -201,5 +201,5 @@ void BakeArmIk(Chara* pChara, ReferenceChara* pReferenceChara) {
 			}
 		}
 		});
-	pChara->m_motionList.OnAfterSetup();
+	pCharaMotion->m_motionList.OnAfterSetup();
 }

@@ -45,6 +45,9 @@
     <ClCompile Include="Source\Editor\EditorUI.cpp">
       <Filter>ソース ファイル\Editor</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Event.cpp">
+      <Filter>ソース ファイル\Game</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">
@@ -84,6 +87,9 @@
       <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Game.hpp">
+      <Filter>ソース ファイル\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Event.hpp">
       <Filter>ソース ファイル\Game</Filter>
     </ClInclude>
   </ItemGroup>

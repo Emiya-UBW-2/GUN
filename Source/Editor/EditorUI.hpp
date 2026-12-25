@@ -97,7 +97,7 @@ class MorphEditorUI {
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
 	bool UpdateTimeline(int mouseX, int mouseY,
-		Chara& chara, float& currentFrame, uint32_t totalFrames);
+		CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames);
 	void DrawTimeline(float currentFrame, uint32_t totalFrames) const;
 
 	bool UpdateWaveformGraph(int mouseX, int mouseY,
@@ -118,6 +118,6 @@ public:
 	MorphEditorUI& operator=(const MorphEditorUI&) = delete;
 
 	void Init();
-	UpdateResult Update(Chara& chara, float& currentFrame);
-	void Draw(const Chara& chara, float currentFrame) const;
+	UpdateResult Update(CharaMotion& charaMotion, float& currentFrame);
+	void Draw(const CharaMotion& charaMotion, float currentFrame) const;
 };

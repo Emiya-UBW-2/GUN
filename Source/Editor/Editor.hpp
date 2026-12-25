@@ -10,6 +10,7 @@ class Editor :public SceneBase {
 	MorphEditorUI editorUi;
 
 	Chara chara;
+	CharaMotion m_CharaMotion;
 	std::array<Ammo, 4> ammo;
 	Ammo emptyAmmo;
 
@@ -32,32 +33,35 @@ public:
 		}
 		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
 		//dat空のモーションデータのロード
-		chara.LoadDat("data/anim/base");
+		m_CharaMotion.LoadDat("data/anim/base");
 		{
 			//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-			//chara.gun.LoadByVMD("data/Model/Mod870/model000.vmd");
-			//chara.LoadByVMD("data/Rig/model_rig000.vmd");
+			//m_CharaMotion.m_gunMotionList.LoadByVMD("data/Model/Mod870/model000.vmd");
+			//m_CharaMotion.m_motionList.LoadByVMD("data/Rig/model_rig000.vmd");
 			//リファレンスオブジェクトからベイクが必要な場合に使用する処理
 			/*
 			ReferenceChara referenceChara;
 			referenceChara.Setup();
-			//BakeFingerAnim(&chara, &referenceChara);
-			//BakeUpperBodyMotion(&chara, &referenceChara);
-			//BakeArmIk(&chara, &referenceChara);
+			//BakeFingerAnim(&m_CharaMotion, chara, &referenceChara);
+			BakeUpperBodyMotion(&m_CharaMotion, chara, &referenceChara);
+			BakeArmIk(&m_CharaMotion, chara, &referenceChara);
 			//*/
+		}
+		// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
+		for (auto& track : m_CharaMotion.m_motionList.m_tracks) {
+			track.targetId = chara.FindBoneIndexByName(track.name);
+		}
+		for (auto& track : m_CharaMotion.m_gunMotionList.m_tracks) {
+			track.targetId = chara.gun.FindBoneIndexByName(track.name);
 		}
 	}
 	void StartUpdate() override {
-		// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
-		for (auto& track : chara.m_motionList.m_tracks) {
-			track.targetId = chara.FindBoneIndexByName(track.name);
-		}
 		editorUi.Init();
 		DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
 	}
 	void Update() override {
 		// UI更新
-		auto uiResult = editorUi.Update(chara, m_CurrentFrame);
+		auto uiResult = editorUi.Update(m_CharaMotion, m_CurrentFrame);
 		if (uiResult.stopPlayback) {
 			m_IsPlaying = false;
 		}
@@ -113,17 +117,17 @@ public:
 			if (m_IsPlaying) {
 				m_CurrentFrame += 30.f / 60.f;
 			}
-			m_CurrentFrame = std::clamp(m_CurrentFrame, 0.f, static_cast<float>(chara.GetAnimTotalTime()));
+			m_CurrentFrame = std::clamp(m_CurrentFrame, 0.f, static_cast<float>(m_CharaMotion.GetAnimTotalTime()));
 		}
 
 		//モデルに反映
 		{
 			// キャラクター更新
-			chara.ApplyFrame(m_CurrentFrame);
+			chara.ApplyFrame(m_CharaMotion, m_CurrentFrame);
 			//弾の座標を渡す
 			for (auto& a : ammo) {
 				std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-				a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(m_CurrentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
+				a.model.SetMatrix(m_CharaMotion.m_motionList.GetNow(Name, m_CurrentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
 			}
 			//薬莢のアニメは銃本体側の機能として用意
 			{
@@ -144,11 +148,11 @@ public:
 			chara.model.DrawModel();
 		}
 		// UI描画
-		editorUi.Draw(chara, m_CurrentFrame);
+		editorUi.Draw(m_CharaMotion, m_CurrentFrame);
 	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存
-		chara.Save("data/anim/base");
-		//chara.SaveRange("data/anim/div", 0, 100);
+		m_CharaMotion.Save("data/anim/base");
+		//m_CharaMotion.SaveRange("data/anim/div", 0, 100);
 	}
 };

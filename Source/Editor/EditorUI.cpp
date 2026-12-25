@@ -280,7 +280,7 @@ bool MorphEditorUI::SelectFolderDialog(std::string& outPath, const std::string& 
 }
 
 bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
-	Chara& chara, float& currentFrame, uint32_t totalFrames) {
+	CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames) {
 	if (!m_timelineState.initialized) {
 		m_timelineState.rangeStart = 0;
 		m_timelineState.rangeEnd = totalFrames;
@@ -305,7 +305,7 @@ bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
 			std::string folderPath;
 			if (SelectFolderDialog(folderPath, m_lastExportDir)) {
 				m_lastExportDir = folderPath;
-				chara.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
+				charaMotion.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
 				m_saveNoticeText = std::format("Exported ({}F - {}F) -> {}",
 					m_timelineState.rangeStart, m_timelineState.rangeEnd, folderPath);
 				m_saveNoticeTimer = 180;
@@ -566,14 +566,7 @@ void MorphEditorUI::DrawWaveformGraph(const MorphList& animList, const MorphSlid
 	DxLib::DrawLine(centerX, kGraphY, centerX, kGraphY + kGraphH, GetColor(255, 0, 0));
 
 	// 補間波形とキー打点の描画
-	const AnimTrack<MorphKey>* targetTrack = nullptr;
-	for (const auto& track : animList.GetList()) {
-		if (track.name == selectedSlider.GetTrackName()) {
-			targetTrack = &track;
-			break;
-		}
-	}
-
+	const AnimTrack<MorphKey>* targetTrack = animList.Get(selectedSlider.GetTrackName());
 	if (targetTrack && !targetTrack->keys.empty()) {
 		int prevPx = kGraphX;
 		int prevPy = valToY(targetTrack->Evaluate(std::max(0.0f, startF)).GetWeight());
@@ -653,9 +646,9 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 		DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 		DxLib::DrawBox(kHelpX, kHelpY, kHelpX + kBoxW, kHelpY + boxH, GetColor(90, 100, 115), FALSE);
 
-		for (size_t i = 0; i < kHelpLines.size(); ++i) {
-			DxLib::DrawStringToHandle(kHelpX + 6, kHelpY + 4 + static_cast<int>(i) * kLineH,
-				kHelpLines[i], GetColor(225, 230, 240), m_fontHandle);
+		for (size_t loop = 0; loop < kHelpLines.size(); ++loop) {
+			DxLib::DrawStringToHandle(kHelpX + 6, kHelpY + 4 + static_cast<int>(loop) * kLineH,
+				kHelpLines[loop], GetColor(225, 230, 240), m_fontHandle);
 		}
 	}
 	else {
@@ -663,7 +656,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 	}
 }
 
-MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFrame) {
+MorphEditorUI::UpdateResult MorphEditorUI::Update(CharaMotion& charaMotion, float& currentFrame) {
 	UpdateResult result{};
 	int mouseX = 0, mouseY = 0;
 	DxLib::GetMousePoint(&mouseX, &mouseY);
@@ -671,11 +664,11 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 	m_mouseY = mouseY;
 
 	const uint32_t frameNo = static_cast<uint32_t>(currentFrame);
-	const uint32_t totalFrames = chara.GetAnimTotalTime();
+	const uint32_t totalFrames = charaMotion.GetAnimTotalTime();
 	const float maxFrame = static_cast<float>(totalFrames);
 
 	// 1. 全体タイムライン＆切り出し範囲更新
-	if (UpdateTimeline(m_mouseX, m_mouseY, chara, currentFrame, totalFrames)) {
+	if (UpdateTimeline(m_mouseX, m_mouseY, charaMotion, currentFrame, totalFrames)) {
 		result.stopPlayback = true;
 	}
 
@@ -685,7 +678,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 			result.rightClickedOnUi = true;
 		}
 		if (slider.Update(m_mouseX, m_mouseY,
-			chara.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
+			charaMotion.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
 			result.stopPlayback = true;
 		}
 	}
@@ -697,7 +690,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 		}
 		for (const auto& slider : m_sliders) {
 			if (slider.GetTrackName() == m_selectedTrackName) {
-				if (UpdateWaveformGraph(m_mouseX, m_mouseY, chara.m_animList, slider, currentFrame, maxFrame)) {
+				if (UpdateWaveformGraph(m_mouseX, m_mouseY, charaMotion.m_animList, slider, currentFrame, maxFrame)) {
 					result.stopPlayback = true;
 				}
 				break;
@@ -715,12 +708,12 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 
 	// 4. キーボードショートカット（Del / Ctrl+Z / Ctrl+S / Ctrl+E / [ / ] / H）
 	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Delete) && !m_selectedTrackName.empty()) {
-		auto* track = chara.m_animList.GetOrCreate(m_selectedTrackName);
+		auto* track = charaMotion.m_animList.GetOrCreate(m_selectedTrackName);
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
 			return k.GetFrameNo() == frameNo;
 			});
 		if (it != track->keys.end()) {
-			m_undoHistory.PushSnapshot(chara.m_animList);
+			m_undoHistory.PushSnapshot(charaMotion.m_animList);
 			track->keys.erase(it);
 		}
 	}
@@ -740,13 +733,13 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 	}
 
 	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Z)) {
-		if (m_undoHistory.Undo(chara.m_animList)) {
+		if (m_undoHistory.Undo(charaMotion.m_animList)) {
 			result.stopPlayback = true;
 		}
 	}
 
 	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::DOWN)) {
-		chara.Save("data");
+		charaMotion.Save("data");
 		m_saveNoticeText = "Saved! (data/anim.dat, data/motion.dat)";
 		m_saveNoticeTimer = 120;
 	}
@@ -756,7 +749,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 		std::string folderPath;
 		if (SelectFolderDialog(folderPath, m_lastExportDir)) {
 			m_lastExportDir = folderPath;
-			chara.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
+			charaMotion.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
 			m_saveNoticeText = std::format("Exported ({}F - {}F) -> {}",
 				m_timelineState.rangeStart, m_timelineState.rangeEnd, folderPath);
 			m_saveNoticeTimer = 180;
@@ -774,14 +767,14 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(Chara& chara, float& currentFr
 	return result;
 }
 
-void MorphEditorUI::Draw(const Chara& chara, float currentFrame) const {
+void MorphEditorUI::Draw(const CharaMotion& charaMotion, float currentFrame) const {
 	for (const auto& slider : m_sliders) {
 		bool isSelected = (!m_selectedTrackName.empty() && slider.GetTrackName() == m_selectedTrackName);
-		slider.Draw(m_fontHandle, chara.m_animList, currentFrame, isSelected);
+		slider.Draw(m_fontHandle, charaMotion.m_animList, currentFrame, isSelected);
 		if (isSelected) {
-			DrawWaveformGraph(chara.m_animList, slider, currentFrame);
+			DrawWaveformGraph(charaMotion.m_animList, slider, currentFrame);
 		}
 	}
-	DrawTimeline(currentFrame, chara.GetAnimTotalTime());
-	DrawStatusAndHelp(currentFrame, chara.GetAnimTotalTime());
+	DrawTimeline(currentFrame, charaMotion.GetAnimTotalTime());
+	DrawStatusAndHelp(currentFrame, charaMotion.GetAnimTotalTime());
 }

@@ -5,12 +5,14 @@
 #include "../Util/Key.hpp"
 #include "../Chara.h"
 
+#include "Event.hpp"
+
+
 class Game :public SceneBase {
+	std::unique_ptr<EventManager> eventManager;
+
 	Chara chara;
 	std::array<Ammo, 4> ammo;
-	Ammo emptyAmmo;
-	float m_CurrentFrame = 0.f;
-	bool m_IsPlaying = true;
 	Draw::MV1 m_Map;
 public:
 	Game() {}
@@ -23,18 +25,14 @@ public:
 		for (auto& a : ammo) {
 			a.Load("data/Model/Ammo/model.pmx");
 		}
-		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
-		//datのモーションデータのロード
-		chara.LoadDat("data/anim/base");
 		//マップロード
 		Draw::MV1::Load("data/Model/Map/model.pmx", &m_Map);
 		m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
+		//
+		eventManager = std::make_unique<EventManager>(chara);
 	}
 	void StartUpdate() override {
-		// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
-		for (auto& track : chara.m_motionList.m_tracks) {
-			track.targetId = chara.FindBoneIndexByName(track.name);
-		}
+		eventManager->SetCharaMotion(CharaAnim::Ready);
 	}
 	void Update() override {
 		{
@@ -44,33 +42,17 @@ public:
 			m_Camera3DInfo.SetCamInfo(Util::deg2rad(90), 12.5f * 0.07f, 12.5f * 50.f);
 		}
 
-		// 再生フレーム制御
-		{
-			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Reset)) {
-				m_CurrentFrame = 0.f;
-			}
-			if (m_IsPlaying) {
-				m_CurrentFrame += 30.f / 60.f;
-			}
-			m_CurrentFrame = std::clamp(m_CurrentFrame, 0.f, static_cast<float>(chara.GetAnimTotalTime()));
-		}
-
-		//モデルに反映
-		{
-			// キャラクター更新
-			chara.ApplyFrame(m_CurrentFrame);
-			//弾の座標を渡す
-			for (auto& a : ammo) {
-				std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-				a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(m_CurrentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
-			}
-			//薬莢のアニメは銃本体側の機能として用意
+		if (eventManager->GetNowEvent()) {
+			eventManager->Update();
+			//モデルに反映
 			{
-				// 空薬莢は銃の中心基準でアニメーション再生
-				emptyAmmo.model.SetAnim(0).SetTime(m_CurrentFrame);
-				emptyAmmo.model.SetAnim(0).SetPer(1.f);
-				emptyAmmo.model.FlipAnimAll();
-				emptyAmmo.model.SetMatrix(chara.gun.model.GetMatrix());
+				// キャラクター更新
+				chara.ApplyFrame(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
+				//弾の座標を渡す
+				for (auto& a : ammo) {
+					std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
+					a.model.SetMatrix(eventManager->GetNowEvent()->GetCharaMotion().m_motionList.GetNow(Name, eventManager->GetCurrentFrame()).GetLocalMatrix() * chara.gun.model.GetMatrix());
+				}
 			}
 		}
 	}
@@ -78,7 +60,6 @@ public:
 		// 3Dモデル描画
 		m_Map.DrawModel();
 		for (const auto& a : ammo) { a.model.DrawModel(); }
-		//emptyAmmo.model.DrawModel();
 		chara.gun.model.DrawModel();
 		chara.model.DrawModel();
 	}

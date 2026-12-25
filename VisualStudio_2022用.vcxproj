@@ -161,6 +161,7 @@
   <ItemGroup>
     <ClCompile Include="Source\Chara.cpp" />
     <ClCompile Include="Source\Editor\EditorUI.cpp" />
+    <ClCompile Include="Source\Game\Event.cpp" />
     <ClCompile Include="Source\main.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
     <ClCompile Include="Source\Util\Key.cpp" />
@@ -172,6 +173,7 @@
     <ClInclude Include="Source\Chara.h" />
     <ClInclude Include="Source\Editor\Editor.hpp" />
     <ClInclude Include="Source\Editor\EditorUI.hpp" />
+    <ClInclude Include="Source\Game\Event.hpp" />
     <ClInclude Include="Source\Game\Game.hpp" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Enum.hpp" />

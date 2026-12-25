@@ -13,6 +13,7 @@ Attack,0=XR2
 Aim,0=XL2
 ChangeWeapon,0=XB
 Reload,0=XX
+Watch,0=NONE
 
 A,1=NONE
 W,1=NONE

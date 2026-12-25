@@ -610,6 +610,7 @@ namespace Util {
 		Aim,
 		ChangeWeapon,
 		Reload,
+		Watch,
 		Max,
 	};
 	static const char* BattleStr[static_cast<size_t>(EnumBattle::Max)] = {
@@ -628,6 +629,7 @@ namespace Util {
 		"Aim",
 		"ChangeWeapon",
 		"Reload",
+		"Watch",
 	};
 
 	class KeyParam : public SingletonBase<KeyParam> {
