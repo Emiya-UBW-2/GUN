@@ -172,6 +172,7 @@
     <ClInclude Include="Source\Chara.h" />
     <ClInclude Include="Source\Editor\Editor.hpp" />
     <ClInclude Include="Source\Editor\EditorUI.hpp" />
+    <ClInclude Include="Source\Game\Game.hpp" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Enum.hpp" />
     <ClInclude Include="Source\Util\FileStream.hpp" />

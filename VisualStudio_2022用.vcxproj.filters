@@ -19,6 +19,9 @@
     <Filter Include="ソース ファイル\Editor">
       <UniqueIdentifier>{3c917def-6892-462e-bf99-1fa9e7163493}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\Game">
+      <UniqueIdentifier>{374628c2-6ae3-4807-80e4-5cf2eaa00657}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\main.cpp">
@@ -79,6 +82,9 @@
     </ClInclude>
     <ClInclude Include="Source\Util\SceneBase.hpp">
       <Filter>ソース ファイル\Util</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Game.hpp">
+      <Filter>ソース ファイル\Game</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

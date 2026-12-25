@@ -8,21 +8,18 @@
 
 #include "Util/Util.hpp"
 #include "Editor/Editor.hpp"
+#include "Game/Game.hpp"
 
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Util::KeyParam::Create();
 
-	std::unique_ptr<SceneBase> scene = std::make_unique<Editor>();
+	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
 
 	scene->Load();
 	scene->StartUpdate();
 
-	Draw::MV1 m_Map;
 
-	Draw::MV1::Load("data/Model/Map/model.pmx", &m_Map);
-
-	m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
 
 	manager.Start();
 	while (DxLib::ProcessMessage() == 0) {
@@ -34,7 +31,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		manager.SetScreen();
 		scene->GetCamera3DInfo().FlipCamInfo();
 		{
-			m_Map.DrawModel();
 			scene->Draw();
 		}
 		manager.Flip();
