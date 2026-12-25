@@ -16,6 +16,9 @@
     <Filter Include="ソース ファイル\Util">
       <UniqueIdentifier>{398d290f-e919-41bc-b351-ac58d76e76dd}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\Editor">
+      <UniqueIdentifier>{3c917def-6892-462e-bf99-1fa9e7163493}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\main.cpp">
@@ -33,11 +36,11 @@
     <ClCompile Include="Source\Util\Algorithm.cpp">
       <Filter>ソース ファイル\Util</Filter>
     </ClCompile>
-    <ClCompile Include="Source\UI.cpp">
-      <Filter>ソース ファイル</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Util\Key.cpp">
       <Filter>ソース ファイル\Util</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorUI.cpp">
+      <Filter>ソース ファイル\Editor</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -59,9 +62,6 @@
     <ClInclude Include="Source\Util\Enum.hpp">
       <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
-    <ClInclude Include="Source\UI.h">
-      <Filter>ソース ファイル</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Util\Key.hpp">
       <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
@@ -69,6 +69,15 @@
       <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
     <ClInclude Include="Source\Util\json.hpp">
+      <Filter>ソース ファイル\Util</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\Editor.hpp">
+      <Filter>ソース ファイル\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\EditorUI.hpp">
+      <Filter>ソース ファイル\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Util\SceneBase.hpp">
       <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
   </ItemGroup>

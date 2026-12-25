@@ -487,12 +487,9 @@ public:
 		}
 	}
 
-	void SetScreen(const Util::VECTOR3D& camPos, const Util::VECTOR3D& camTarget) {
+	void SetScreen() {
 		DxLib::SetDrawScreen(BufferScreen);
 		DxLib::ClearDrawScreen();
-		DxLib::SetupCamera_Perspective(Util::deg2rad(45));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
-		DxLib::SetCameraNearFar(12.5f * 0.01f, 12.5f * 10.f);		// 描画する奥行き範囲をセット
-		DxLib::SetCameraPositionAndTarget_UpVecY(camPos.get(), camTarget.get());
 	}
 	void Flip() {
 		DxLib::SetDrawScreen(DX_SCREEN_BACK);
@@ -504,5 +501,59 @@ public:
 				BufferScreen, FALSE);
 		}
 		DxLib::ScreenFlip();
+	}
+};
+
+class Camera3DInfo {
+	Util::VECTOR3D	m_pos{};
+	Util::VECTOR3D	m_vec{};
+	Util::VECTOR3D	m_up{ Util::VECTOR3D::up() };	// カメラ
+	float		m_fov{ DX_PI_F / 2 };		// カメラ
+	float		m_near{ 0.1f };
+	float		m_far{ 10.f };	// ニアファー
+public:
+	const auto& GetCamPos(void)const noexcept { return this->m_pos; }
+	const auto& GetCamVec(void)const noexcept { return this->m_vec; }
+	const auto& GetCamUp(void)const noexcept { return this->m_up; }
+	const auto& GetCamFov(void)const noexcept { return this->m_fov; }
+	const auto& GetCamNear(void)const noexcept { return this->m_near; }
+	const auto& GetCamFar(void)const noexcept { return this->m_far; }
+public:
+	void			SetCamPos(const Util::VECTOR3D& cam_pos, const Util::VECTOR3D& cam_vec, const Util::VECTOR3D& cam_up) noexcept {
+		this->m_pos = cam_pos;
+		this->m_vec = cam_vec;
+		this->m_up = cam_up;
+	}
+	void			SetNowCamPos(void) noexcept {
+		SetCamPos(DxLib::GetCameraPosition(), DxLib::GetCameraTarget(), DxLib::GetCameraUpVector());
+	}
+	void			SetCamInfo(float cam_fov_, float cam_near_, float cam_far_) noexcept {
+		this->m_fov = cam_fov_;
+		this->m_near = cam_near_;
+		this->m_far = cam_far_;
+	}
+	void FlipCamInfo(void) const noexcept {
+		SetUpCamInfo(this->m_pos, this->m_vec, this->m_up, this->m_fov, this->m_near, this->m_far);
+	}
+
+	const Util::Matrix4x4 GetViewMatrix(void) const noexcept {
+		DxLib::MATRIX mat_view;					// ビュー行列
+		DxLib::VECTOR vec_from = this->m_pos.get();		// カメラの位置
+		DxLib::VECTOR vec_lookat = this->m_vec.get();  // カメラの注視点
+		DxLib::VECTOR vec_up = this->m_up.get();    // カメラの上方向
+		CreateLookAtMatrix(&mat_view, &vec_from, &vec_lookat, &vec_up);
+		return mat_view;
+	}
+
+	const Util::Matrix4x4 GetProjectionMatrix(void) const noexcept {
+		DxLib::MATRIX mat_view;					// プロジェクション行列
+		CreatePerspectiveFovMatrix(&mat_view, this->m_fov, this->m_near, this->m_far);
+		return mat_view;
+	}
+
+	static void SetUpCamInfo(const Util::VECTOR3D& campos, const Util::VECTOR3D& camvec, const Util::VECTOR3D& camup, float fov, float near_, float far_) noexcept {
+		DxLib::SetCameraNearFar(near_, far_);
+		DxLib::SetupCamera_Perspective(fov);
+		DxLib::SetCameraPositionAndTargetAndUpVec(campos.get(), camvec.get(), camup.get());
 	}
 };

@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
-#include "Chara.h"
+#include "../Chara.h"
 
 // モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
 class MorphUndoHistory {

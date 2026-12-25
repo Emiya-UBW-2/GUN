@@ -1,4 +1,4 @@
-﻿#include "UI.h"
+﻿#include "EditorUI.hpp"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <shlobj.h>
 #include "DxLib.h"
 
-#include "Util/Key.hpp"
+#include "../Util/Key.hpp"
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")

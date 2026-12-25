@@ -160,8 +160,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Source\Chara.cpp" />
+    <ClCompile Include="Source\Editor\EditorUI.cpp" />
     <ClCompile Include="Source\main.cpp" />
-    <ClCompile Include="Source\UI.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
     <ClCompile Include="Source\Util\Key.cpp" />
     <ClCompile Include="Source\Util\MV1.cpp" />
@@ -170,13 +170,15 @@
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h" />
     <ClInclude Include="Source\Chara.h" />
-    <ClInclude Include="Source\UI.h" />
+    <ClInclude Include="Source\Editor\Editor.hpp" />
+    <ClInclude Include="Source\Editor\EditorUI.hpp" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Enum.hpp" />
     <ClInclude Include="Source\Util\FileStream.hpp" />
     <ClInclude Include="Source\Util\json.hpp" />
     <ClInclude Include="Source\Util\Key.hpp" />
     <ClInclude Include="Source\Util\MV1.hpp" />
+    <ClInclude Include="Source\Util\SceneBase.hpp" />
     <ClInclude Include="Source\Util\Util.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
