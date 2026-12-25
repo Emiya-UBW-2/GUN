@@ -24,21 +24,9 @@ public:
 			a.Load("data/Model/Ammo/model.pmx");
 		}
 		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
-		//dat空のモーションデータのロード
+		//datのモーションデータのロード
 		chara.LoadDat("data/anim/base");
-		{
-			//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-			//chara.gun.LoadByVMD("data/Model/Mod870/model000.vmd");
-			//chara.LoadByVMD("data/Rig/model_rig000.vmd");
-			//リファレンスオブジェクトからベイクが必要な場合に使用する処理
-			/*
-			ReferenceChara referenceChara;
-			referenceChara.Setup();
-			//BakeFingerAnim(&chara, &referenceChara);
-			//BakeUpperBodyMotion(&chara, &referenceChara);
-			//BakeArmIk(&chara, &referenceChara);
-			//*/
-		}
+		//マップロード
 		Draw::MV1::Load("data/Model/Map/model.pmx", &m_Map);
 		m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
 	}
@@ -90,7 +78,7 @@ public:
 		// 3Dモデル描画
 		m_Map.DrawModel();
 		for (const auto& a : ammo) { a.model.DrawModel(); }
-		emptyAmmo.model.DrawModel();
+		//emptyAmmo.model.DrawModel();
 		chara.gun.model.DrawModel();
 		chara.model.DrawModel();
 	}
