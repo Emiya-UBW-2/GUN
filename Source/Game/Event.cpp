@@ -36,7 +36,7 @@ public:
 		pManager->SetCharaMotion(CharaAnim::Cock);
 	}
 	void OnTriggerReloadButton(EventManager* pManager) override {
-		pManager->SetCharaMotion(CharaAnim::Load1);//Load2とランダム
+		pManager->SetCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
 	}
 };
 
@@ -58,14 +58,32 @@ public:
 		pManager->SetCharaMotion(CharaAnim::Watch);
 	}
 	void OnTriggerReloadButton(EventManager* pManager) override {
-		pManager->SetCharaMotion(CharaAnim::Load2);//Load2とランダム
+		pManager->SetCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
 	}
 };
 
-class EventLoad1 : public EventBase<CharaAnim::Load1> {
+class EventLoad1Empty : public EventBase<CharaAnim::Load1Empty> {
 public:
-	using EventBase<CharaAnim::Load1>::EventBase;
-	virtual ~EventLoad1() = default;
+	using EventBase<CharaAnim::Load1Empty>::EventBase;
+	virtual ~EventLoad1Empty() = default;
+public:
+	void OnEndAnimation(EventManager* pManager) override {
+		pManager->SetCharaMotion(CharaAnim::Load1ing);
+	}
+};
+class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
+public:
+	using EventBase<CharaAnim::Load1ing>::EventBase;
+	virtual ~EventLoad1ing() = default;
+public:
+	void OnEndAnimation(EventManager* pManager) override {
+		pManager->SetCharaMotion(CharaAnim::Load1End);
+	}
+};
+class EventLoad1End : public EventBase<CharaAnim::Load1End> {
+public:
+	using EventBase<CharaAnim::Load1End>::EventBase;
+	virtual ~EventLoad1End() = default;
 public:
 	void OnEndAnimation(EventManager* pManager) override {
 		pManager->SetCharaMotion(CharaAnim::Aim);
@@ -111,7 +129,9 @@ EventManager::EventManager(const Chara& chara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventADS>(chara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventAim>(chara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventAway>(chara));
-	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1>(chara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1Empty>(chara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1ing>(chara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1End>(chara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2>(chara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventReady>(chara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(chara));

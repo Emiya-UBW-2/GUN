@@ -8,7 +8,9 @@
 enum class CharaAnim {
 	Aim,
 	Away,
-	Load1,
+	Load1Empty,
+	Load1ing,
+	Load1End,
 	Load2,
 	Ready,
 	Cock,
@@ -21,7 +23,9 @@ enum class CharaAnim {
 static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Max)] = {
 	"aim",
 	"away",
-	"load1",
+	"load1empty",
+	"load1ing",
+	"load1end",
 	"load2",
 	"ready",
 	"cock",
