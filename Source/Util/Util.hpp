@@ -447,7 +447,7 @@ public:
 		DxLib::SetUseDirectInputFlag(TRUE);
 		DxLib::SetDirectInputMouseMode(TRUE);
 		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);
-		DxLib::SetWaitVSyncFlag(TRUE);
+		DxLib::SetWaitVSyncFlag(false);
 
 		DxLib::SetMainWindowText("test");
 

@@ -37,9 +37,9 @@ public:
 	void Update() override {
 		{
 			//FPS
-			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
+			Util::Matrix4x4 CamMat = chara.GetCamMat();
 			m_Camera3DInfo.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
-			m_Camera3DInfo.SetCamInfo(Util::deg2rad(90), 12.5f * 0.07f, 12.5f * 50.f);
+			m_Camera3DInfo.SetCamInfo(Util::deg2rad(90), 12.5f * 0.03f, 12.5f * 50.f);
 		}
 
 		if (eventManager->GetNowEvent()) {
@@ -47,6 +47,7 @@ public:
 			//モデルに反映
 			{
 				// キャラクター更新
+				chara.CalcADS(eventManager->GetNowEvent()->GetAnimType() == CharaAnim::ADS);
 				chara.ApplyFrame(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
 				//弾の座標を渡す
 				for (auto& a : ammo) {
@@ -62,6 +63,9 @@ public:
 		for (const auto& a : ammo) { a.model.DrawModel(); }
 		chara.gun.model.DrawModel();
 		chara.model.DrawModel();
+
+		clsDx();
+		printfDx("fps %5.2f\n", GetFPS());
 	}
 	void Dispose() override {
 	}

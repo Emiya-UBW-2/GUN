@@ -744,7 +744,7 @@ enum class GunBone {
 	Center,
 	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
 	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	ADSPos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
+	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
 
 	Pomp,
 	Roading,
@@ -756,7 +756,7 @@ static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
 	"センター",
 	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
 	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
-	"ADSPos", "muzzle", "case", "casevec", "magwel", "magin",
+	"EyePos", "muzzle", "case", "casevec", "magwel", "magin",
 
 	"ポンプアクショ",
 	"ローディングカ",
@@ -924,6 +924,9 @@ class Chara : public ModelBase<CharaBone> {
 public:
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
 	Gun gun;
+	float m_ADSPer{ 0.f };
+	Util::Matrix4x4 m_CamMat;
+	Util::Matrix4x4 m_GunBaseMat;
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -936,49 +939,73 @@ private:
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
 public:
+	const auto GetCamMat() const noexcept { return m_CamMat; }
+public:
+	void CalcADS(bool isADS) {
+		Util::Easing(&m_ADSPer, isADS ? 1.f : 0.f, 0.9f);
+	}
 	// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
 	void ApplyFrame(const CharaMotion& charaMotion, float frame) {
+		float Limit = std::clamp(static_cast<float>(charaMotion.GetAnimTotalTime()), 1.f, 10.f);
+		float BlendPer = std::clamp(frame / Limit, 0.f, 1.f);//10フレームで混ざるように
+		if (charaMotion.GetAnimTotalTime() == 0.f) {
+			BlendPer = 1.f;
+		}
 		// キャラクター更新
 		{
 			//移動処理
 			model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(10.f, 0.f, 0.f)));
-			//全部リセット
-			for (auto& bone : m_BoneInfo) {
+			//歩行アニメ
+			model.SetAnim(0).SetPer(1.f);
+			//ボーンアニメ
+			for (size_t loop = 0; loop < m_BoneInfo.size(); ++loop) {
+				auto& bone = m_BoneInfo[loop];
 				if (bone.boneId == -1) { continue; }
-				model.ResetFrameUserLocalMatrix(bone.boneId);
+				auto boneSelect = static_cast<CharaBone>(loop);
+				//全部リセット
+				ResetBoneLocalMatrix(boneSelect);
+				//アニメの更新がある場合ローカル座標を更新する
+				for (const auto& track : charaMotion.m_motionList.GetList()) {
+					if (track.GetTargetId() != loop) continue;
+					SetBoneLocalMatrix(boneSelect, track.Evaluate(frame).GetLocalMatrix() * GetBoneLocalMat(boneSelect));
+				}
 			}
-			//アニメの更新がある場合
-			for (const auto& track : charaMotion.m_motionList.GetList()) {
-				if (track.GetTargetId() == -1) continue;
-				CharaBone bone = static_cast<CharaBone>(track.GetTargetId());
-				SetBoneLocalMatrix(bone, track.Evaluate(frame).GetLocalMatrix() * GetBoneLocalMat(bone));
-			}
+
+
+			//指アニメ
 			for (const auto& track : charaMotion.m_animList.GetList()) {
 				if (track.GetTargetId() == -1) continue;
-				model.SetAnim(track.GetTargetId()).SetPer(track.Evaluate(frame).GetWeight());
+				model.SetAnim(track.GetTargetId()).SetPer(Util::Lerp(model.SetAnim(track.GetTargetId()).GetPer(), track.Evaluate(frame).GetWeight(), BlendPer));
 			}
-			model.SetAnim(0).SetPer(1.f);
 			model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
 			model.FlipAnimAll();
 		}
-		auto gunBaseMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix()* GetBoneWorldMat(CharaBone::UpperBody);
+		auto gunBaseMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix() * GetBoneWorldMat(CharaBone::UpperBody);
+
+		m_GunBaseMat = m_GunBaseMat.rotation();
+		Util::Easing(&m_GunBaseMat, gunBaseMat, 0.9f);
+		m_GunBaseMat = m_GunBaseMat.rotation() * Util::Matrix4x4::Mtrans(gunBaseMat.pos());
+
 		// 銃・弾薬の更新
 		{
+			//移動処理
 			gun.model.SetMatrix(Util::Lerp(
 				gunBaseMat,
 				GetSlingMat(),
 				charaMotion.m_animList.GetNow("Sling", frame).GetWeight()
 			));
-			//全部リセット
-			for(auto& bone : gun.m_BoneInfo) {
+			//ボーンアニメ
+			for (size_t loop = 0; loop < gun.m_BoneInfo.size(); ++loop) {
+				auto& bone = gun.m_BoneInfo[loop];
 				if (bone.boneId == -1) { continue; }
-				gun.model.ResetFrameUserLocalMatrix(bone.boneId);
-			}
-			//アニメの更新がある場合
-			for (const auto& track : charaMotion.m_gunMotionList.GetList()) {
-				if (track.GetTargetId() == -1) { continue; }
-				GunBone bone = static_cast<GunBone>(track.GetTargetId());
-				gun.SetBoneLocalMatrix(bone, track.Evaluate(frame).GetLocalMatrix() * gun.GetBoneLocalMat(bone));
+				auto boneSelect = static_cast<GunBone>(loop);
+				//全部リセット
+				gun.ResetBoneLocalMatrix(boneSelect);
+				//アニメの更新がある場合ローカル座標を更新する
+				for (const auto& track : charaMotion.m_gunMotionList.GetList()) {
+					if (track.GetTargetId() != loop) continue;
+					gun.SetBoneLocalMatrix(boneSelect, track.Evaluate(frame).GetLocalMatrix() * gun.GetBoneLocalMat(boneSelect));
+				}
 			}
 		}
 		//腕IK反映
@@ -1002,6 +1029,8 @@ public:
 				charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
 			)
 		);
+		//FPSカメラ座標更新
+		m_CamMat = Util::Lerp(GetBoneWorldMat(CharaBone::RightEye), gun.GetBoneWorldMat(GunBone::EyePos), m_ADSPer);
 	}
 };
 

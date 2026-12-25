@@ -21,6 +21,8 @@ class Editor :public SceneBase {
 	float m_CurrentFrame = 0.f;
 	bool m_IsPlaying = false;
 public:
+	const auto& GetCurrentFrame() const noexcept { return static_cast<float>(static_cast<int>(m_CurrentFrame)); }
+public:
 	Editor() {}
 	virtual ~Editor() {}
 public:
@@ -123,16 +125,17 @@ public:
 		//モデルに反映
 		{
 			// キャラクター更新
-			chara.ApplyFrame(m_CharaMotion, m_CurrentFrame);
+			chara.CalcADS(false);
+			chara.ApplyFrame(m_CharaMotion, GetCurrentFrame());
 			//弾の座標を渡す
 			for (auto& a : ammo) {
 				std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-				a.model.SetMatrix(m_CharaMotion.m_motionList.GetNow(Name, m_CurrentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
+				a.model.SetMatrix(m_CharaMotion.m_motionList.GetNow(Name, GetCurrentFrame()).GetLocalMatrix() * chara.gun.model.GetMatrix());
 			}
 			//薬莢のアニメは銃本体側の機能として用意
 			{
 				// 空薬莢は銃の中心基準でアニメーション再生
-				emptyAmmo.model.SetAnim(0).SetTime(m_CurrentFrame);
+				emptyAmmo.model.SetAnim(0).SetTime(GetCurrentFrame());
 				emptyAmmo.model.SetAnim(0).SetPer(1.f);
 				emptyAmmo.model.FlipAnimAll();
 				emptyAmmo.model.SetMatrix(chara.gun.model.GetMatrix());
@@ -148,7 +151,7 @@ public:
 			chara.model.DrawModel();
 		}
 		// UI描画
-		editorUi.Draw(m_CharaMotion, m_CurrentFrame);
+		editorUi.Draw(m_CharaMotion, GetCurrentFrame());
 	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存

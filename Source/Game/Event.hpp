@@ -11,8 +11,9 @@ enum class CharaAnim {
 	Load1,
 	Load2,
 	Ready,
-	Shot,
+	Cock,
 	Watch,
+	ADS,
 
 	Max,
 };
@@ -25,6 +26,7 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"ready",
 	"shot",
 	"watch",
+	"ADS",
 };
 
 class EventManager;
@@ -40,6 +42,8 @@ public:
 public:
 	virtual void OnStartAnimation(EventManager*) {}
 	virtual void OnEndAnimation(EventManager*) {}
+	virtual void OnTriggerADSButton(EventManager*) {}
+	virtual void OnReleaseADSButton(EventManager*) {}
 	virtual void OnTriggerShotButton(EventManager*) {}
 	virtual void OnReleaseShotButton(EventManager*) {}
 	virtual void OnWatchButton(EventManager*) {}
@@ -78,7 +82,7 @@ public:
 	EventManager(const Chara& chara);
 	virtual ~EventManager() = default;
 public:
-	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
+	const auto& GetCurrentFrame() const noexcept { return static_cast<float>(static_cast<int>(m_CurrentFrame)); }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
 public:
 	void SetCharaMotion(CharaAnim charaAnim) {
@@ -96,6 +100,12 @@ public:
 	void Update() {
 		if (!m_pNowEvent) return;
 		//割り込み
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnTriggerADSButton(this);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnReleaseADSButton(this);
+		}
 		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Attack)) {
 			m_pNowEvent->OnTriggerShotButton(this);
 		}
