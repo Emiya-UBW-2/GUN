@@ -5,10 +5,8 @@
 #include <algorithm>
 #include <format>
 #include "DxLib.h"
-#include "Util/Key.hpp"
-#include "Util/MV1.hpp"
-#include "Chara.h"
 
+#include "Util/Util.hpp"
 #include "Editor/Editor.hpp"
 
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
