@@ -42,10 +42,18 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Cock);
+		--pChara->m_AmmoCount;
+		if (pChara->m_AmmoCount > 0) {
+			pChara->ChangeCharaMotion(CharaAnim::Cock);
+		}
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
+		if (pChara->m_AmmoCount == 0) {
+			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
+		}
 	}
 };
 
@@ -61,13 +69,23 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Cock);
+		--pChara->m_AmmoCount;
+		if (pChara->m_AmmoCount > 0) {
+			pChara->ChangeCharaMotion(CharaAnim::Cock);
+		}
 	}
 	void OnWatchButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Watch);
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
+		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+			if (pChara->m_AmmoCount > 0) {
+				pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+			}
+			else {
+				pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
+			}
+		}
 	}
 };
 
@@ -77,7 +95,13 @@ public:
 	virtual ~EventLoad1Empty() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+		pChara->m_AmmoCount++;
+		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load1End);
+		}
 	}
 };
 class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
@@ -86,7 +110,13 @@ public:
 	virtual ~EventLoad1ing() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Load1End);
+		pChara->m_AmmoCount++;
+		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load1End);
+		}
 	}
 };
 class EventLoad1End : public EventBase<CharaAnim::Load1End> {
