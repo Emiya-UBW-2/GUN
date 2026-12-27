@@ -1,11 +1,11 @@
 ﻿#include "Chara.h"
 
-void Chara::SetCharaMotion(CharaAnim charaAnim) {
-	eventManager->SetCharaMotion(charaAnim, this);
+void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
+	eventManager->ChangeMotion(charaAnim, this);
 }
 void Chara::Init() noexcept {
 	eventManager = std::make_unique<EventManager>(this);
-	SetCharaMotion(CharaAnim::Ready);
+	ChangeCharaMotion(CharaAnim::Ready);
 }
 
 void Chara::Update() noexcept {

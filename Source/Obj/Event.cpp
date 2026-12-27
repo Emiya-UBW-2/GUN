@@ -24,7 +24,7 @@ public:
 	virtual ~EventReady() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
@@ -34,7 +34,7 @@ public:
 	virtual ~EventAway() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Ready);
+		pChara->ChangeCharaMotion(CharaAnim::Ready);
 	}
 };
 
@@ -44,16 +44,16 @@ public:
 	virtual ~EventADS() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::ADS);
+		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Cock);
+		pChara->ChangeCharaMotion(CharaAnim::Cock);
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
+		pChara->ChangeCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
 	}
 };
 
@@ -63,19 +63,19 @@ public:
 	virtual ~EventAim() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnTriggerADSButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::ADS);
+		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Cock);
+		pChara->ChangeCharaMotion(CharaAnim::Cock);
 	}
 	void OnWatchButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Watch);
+		pChara->ChangeCharaMotion(CharaAnim::Watch);
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
+		pChara->ChangeCharaMotion(CharaAnim::Load1Empty);//Load2とランダム
 	}
 };
 
@@ -85,7 +85,7 @@ public:
 	virtual ~EventLoad1Empty() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Load1ing);
+		pChara->ChangeCharaMotion(CharaAnim::Load1ing);
 	}
 };
 class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
@@ -94,7 +94,7 @@ public:
 	virtual ~EventLoad1ing() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Load1End);
+		pChara->ChangeCharaMotion(CharaAnim::Load1End);
 	}
 };
 class EventLoad1End : public EventBase<CharaAnim::Load1End> {
@@ -103,7 +103,7 @@ public:
 	virtual ~EventLoad1End() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
@@ -113,7 +113,7 @@ public:
 	virtual ~EventLoad2() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
@@ -123,7 +123,7 @@ public:
 	virtual ~EventCock() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
@@ -133,10 +133,10 @@ public:
 	virtual ~EventWatch() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim);
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Cock);//撃ってキャンセル
+		pChara->ChangeCharaMotion(CharaAnim::Cock);//撃ってキャンセル
 	}
 };
 

@@ -155,7 +155,7 @@ public:
 		m_CamMat = Util::Lerp(GetBoneWorldMat(CharaBone::RightEye), gun.GetBoneWorldMat(GunBone::EyePos), m_ADSPer);
 	}
 public:
-	void SetCharaMotion(CharaAnim);
+	void ChangeCharaMotion(CharaAnim);
 public:
 	void LoadChara() noexcept {
 		Load("data/Model/Main/model.pmx");

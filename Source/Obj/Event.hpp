@@ -46,7 +46,7 @@ public:
 	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
 public:
-	void SetCharaMotion(CharaAnim charaAnim, Chara* pChara) {
+	void ChangeMotion(CharaAnim charaAnim, Chara* pChara) {
 		m_CurrentFrame = 0.f;
 		m_pNowEvent = nullptr;
 		for (auto& motion : m_CharaMotionList) {
