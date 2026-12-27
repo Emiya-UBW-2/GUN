@@ -6,6 +6,10 @@ void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 void Chara::Init() noexcept {
 	eventManager = std::make_unique<EventManager>(this);
 	ChangeCharaMotion(CharaAnim::Ready);
+
+	DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
+
+	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
 }
 
 void Chara::Update() noexcept {
@@ -24,10 +28,73 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 	if (charaMotion.GetAnimTotalTime() == 0.f) {
 		BlendPer = 1.f;
 	}
+	//リコイルを追加
+	{
+		if (m_AddRecoilPowerBuffer != 0) {
+			m_AddRecoilPower += m_AddRecoilPowerBuffer;
+			m_AddHorizontalRecoil += Util::GetRandf(0.1f);
+			m_AddRecoilPowerBuffer = 0.f;
+		}
+		Util::Easing(&m_AddRecoilPowerReal, m_AddRecoilPower, 0.9f);
+		m_AddRecoilPower = std::max(m_AddRecoilPower - (1.f / 0.2f) / 60.f, 0.f);
+
+		Util::Easing(&m_AddHorizontalRecoilReal, m_AddHorizontalRecoil, 0.9f);
+		if (m_AddHorizontalRecoil > 0.f) {
+			m_AddHorizontalRecoil = std::max(m_AddHorizontalRecoil - (1.f / 0.1f) / 60.f, 0.f);
+		}
+		else if (m_AddHorizontalRecoil < 0.f) {
+			m_AddHorizontalRecoil = std::min(m_AddHorizontalRecoil + (1.f / 0.1f) / 60.f, 0.f);
+		}
+	}
 	// キャラクター更新
 	{
+		int mouseX = 0, mouseY = 0;
+		DxLib::GetMousePoint(&mouseX, &mouseY);
+		m_YRad += Util::deg2rad(static_cast<float>(mouseX - kWindowWidth / 2) * 0.1f);
+		m_XRad -= Util::deg2rad(static_cast<float>(mouseY - kWindowHeight / 2) * 0.1f);
+		DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
+
+		m_XRad = std::clamp(m_XRad, Util::deg2rad(-60.f), Util::deg2rad(60.f));
 		//移動処理
-		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(10.f, 0.f, 0.f)));
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
+			m_FrontInput += (1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W)) {
+			m_FrontInput += -(1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
+			m_FrontInput += (m_FrontInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
+			if (std::abs(m_FrontInput) <= (1.f / 0.25f) / 60.f) {
+				m_FrontInput = 0.f;
+			}
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
+			m_SideInput += -(1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A)) {
+			m_SideInput += (1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
+			m_SideInput += (m_SideInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
+			if (std::abs(m_SideInput) <= (1.f / 0.25f) / 60.f) {
+				m_SideInput = 0.f;
+			}
+		}
+
+		m_SideInput = std::clamp(m_SideInput, -1.f, 1.f);
+		m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
+		auto LocalVec = Util::VECTOR3D::vget(m_SideInput, 0.f, m_FrontInput) * -1.f;
+		if (LocalVec.magnitude() > 1.f) {
+			LocalVec = LocalVec.normalized();
+		}
+		Util::Easing(&m_LocalVec, LocalVec, 0.9f);
+
+
+		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * m_Speed, Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
+
+		model.SetMatrix(Mat);
 		//歩行アニメ
 		model.SetAnim(0).SetPer(1.f);
 		//ボーンアニメ
@@ -44,11 +111,21 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 			for (const auto& track : charaMotion.m_motionList.GetList()) {
 				if (track.GetTargetId() != loop) continue;
 				Util::Easing(&m_CharaBoneEasingMat.at(loop), track.Evaluate(frame).GetLocalMatrix(), 0.75f);
-
 				SetBoneLocalMatrix(boneSelect, m_CharaBoneEasingMat.at(loop) * GetBoneLocalMat(boneSelect));
 			}
 		}
 
+		//リコイル反映
+		{
+			SetBoneLocalMatrix(CharaBone::UpperBody,
+				GetBoneLocalMat(CharaBone::UpperBody).rotation() *
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad + Util::deg2rad(m_VisualRecoil / 2.f * m_AddRecoilPowerReal)) *
+				Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
+			);
+			SetBoneLocalMatrix(CharaBone::Head,
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil / 2.f * m_AddRecoilPowerReal))
+				* GetBoneLocalMat(CharaBone::Head));
+		}
 
 		//指アニメ
 		for (const auto& track : charaMotion.m_animList.GetList()) {
@@ -60,8 +137,18 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 	}
 
 	Util::Easing(&m_GunEasingMat, charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix(), 0.75f);
-	auto gunBaseMat = m_GunEasingMat * GetBoneWorldMat(CharaBone::UpperBody);
-
+	auto BaseMat = GetBoneWorldMat(CharaBone::UpperBody);
+	auto gunBaseMat = m_GunEasingMat * BaseMat;
+	//リコイルを追加
+	{
+		gunBaseMat =
+			(
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VerticalRecoil * m_AddRecoilPowerReal)) *
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
+				Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
+			) *
+			gunBaseMat;
+	}
 	// 銃・弾薬の更新
 	{
 		//移動処理
@@ -113,10 +200,18 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		)
 	);
 	//FPSカメラ座標更新
-	auto CamMat = Util::Lerp(GetBoneWorldMat(CharaBone::RightEye), GetGun().GetBoneWorldMat(GunBone::EyePos), m_ADSPer);
-	m_CamMat = m_CamMat.rotation();
-	Util::Easing(&m_CamMat, CamMat.rotation(), 0.75f);
-	m_CamMat = m_CamMat * Util::Matrix4x4::Mtrans(CamMat.pos());
+	auto CamMat = Util::Lerp(
+		GetBoneWorldMat(CharaBone::RightEye)* BaseMat.inverse(),
+		GetGun().GetBoneWorldMat(GunBone::EyePos) * BaseMat.inverse(), m_ADSPer);
+
+	if (m_CanShot) {
+		Util::Matrix4x4 BaseRot = MathUtil::CreateRotationMatrixFromMMDQuaternion(0.0f, -0.09535f, 0.0f, 0.99449f);//todo
+		BaseRot = BaseRot.rotation();
+		CamMat = BaseRot * Util::Matrix4x4::Mtrans(CamMat.pos());
+	}
+
+	Util::Easing(&m_CamMatLocal, CamMat.rotation(), 0.9f);
+	m_CamMat = m_CamMatLocal * Util::Matrix4x4::Mtrans(CamMat.pos()) * BaseMat;
 
 	//弾の座標を渡す
 	for (auto& a : ammo) {

@@ -25,10 +25,31 @@ class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase<CharaBone> {
 public:
+	bool m_CanShot{ false };
 	bool m_IsADS{ false };
 	int m_AmmoCount{ 6 };
 	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
+
+	float m_AddRecoilPowerBuffer{ 0.f };
 private:
+	float m_XRad = 0.f, m_YRad = 0.f;
+
+	float m_FrontInput = 0.f, m_SideInput = 0.f;
+	Util::VECTOR3D m_LocalVec{};
+	Util::VECTOR3D m_Pos{};
+
+	const float m_Speed = 1.f;
+
+	const float m_VisualRecoil{ 10.f };
+	const float m_VerticalRecoil{ 90.f };
+	const float m_HorizontalRecoil{ 90.f };
+
+	float m_AddHorizontalRecoil{ 0.f };
+	float m_AddHorizontalRecoilReal{ 0.f };
+
+	float m_AddRecoilPower{ 0.f };
+	float m_AddRecoilPowerReal{ 0.f };
+
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
 
 	Gun gun;
@@ -38,6 +59,7 @@ private:
 
 	float m_ADSPer{ 0.f };
 
+	Util::Matrix4x4 m_CamMatLocal;
 	Util::Matrix4x4 m_CamMat;
 
 	std::vector<Util::Matrix4x4> m_CharaBoneEasingMat;
@@ -78,5 +100,11 @@ public:
 		for (const auto& a : ammo) { a.model.DrawModel(); }
 		GetGun().model.DrawModel();
 		model.DrawModel();
+
+		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * 12.5f).get(), GetColor(255, 0, 0));
+
+
+		Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * 12.5f).get(), GetColor(0, 0, 255));
 	}
 };
