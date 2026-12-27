@@ -113,5 +113,8 @@
     <ClInclude Include="Source\Obj\ReferenceChara.h">
       <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Obj\CharaEnum.h">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

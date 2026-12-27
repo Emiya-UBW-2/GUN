@@ -177,6 +177,7 @@
     <ClInclude Include="Source\Editor\EditorUI.hpp" />
     <ClInclude Include="Source\Game\Game.hpp" />
     <ClInclude Include="Source\Obj\Chara.h" />
+    <ClInclude Include="Source\Obj\CharaEnum.h" />
     <ClInclude Include="Source\Obj\CharaMotion.h" />
     <ClInclude Include="Source\Obj\Event.hpp" />
     <ClInclude Include="Source\Obj\Obj.h" />

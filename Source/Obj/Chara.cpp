@@ -22,7 +22,7 @@ public:
 	virtual ~EventReady() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->SetCharaMotion(CharaAnim::Aim;
+		pChara->SetCharaMotion(CharaAnim::Aim);
 	}
 };
 
