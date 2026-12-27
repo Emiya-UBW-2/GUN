@@ -682,17 +682,14 @@ public:
 	}
 };
 
+class Chara;
 class CharaMotion {
 public:
 	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 public:
-	void LoadDat(const std::string& Path) {
-		m_animList.Load((Path + "/anim.dat").c_str());
-		m_gunMotionList.Load((Path + "/gunmotion.dat").c_str());
-		m_motionList.Load((Path + "/motion.dat").c_str());
-	}
+	void LoadDat(const std::string& Path, const Chara*);
 	void Save(const std::string& Path) {
 		m_animList.Save((Path + "/anim.dat").c_str());
 		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());

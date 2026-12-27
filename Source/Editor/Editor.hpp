@@ -11,7 +11,6 @@ class Editor :public SceneBase {
 
 	Chara chara;
 	CharaMotion m_CharaMotion;
-	std::array<Ammo, 4> ammo;
 	Ammo emptyAmmo;
 
 	// カメラ・マウス・フレーム再生状態
@@ -28,34 +27,10 @@ public:
 public:
 	void Load() override {
 		// 各モデルおよびリグの初期化・ロード
-		chara.Load("data/Model/Main/model.pmx");
-		chara.gun.Load("data/Model/Mod870/model.pmx");
-		for (auto& a : ammo) {
-			a.Load("data/Model/Ammo/model.pmx");
-		}
+		chara.LoadChara();
 		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
 		//dat空のモーションデータのロード
-		m_CharaMotion.LoadDat("data/anim/base");
-		{
-			//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-			//m_CharaMotion.m_gunMotionList.LoadByVMD("data/Model/Mod870/model000.vmd");
-			//m_CharaMotion.m_motionList.LoadByVMD("data/Rig/model_rig000.vmd");
-			//リファレンスオブジェクトからベイクが必要な場合に使用する処理
-			/*
-			ReferenceChara referenceChara;
-			referenceChara.Setup();
-			//BakeFingerAnim(&m_CharaMotion, chara, &referenceChara);
-			BakeUpperBodyMotion(&m_CharaMotion, chara, &referenceChara);
-			BakeArmIk(&m_CharaMotion, chara, &referenceChara);
-			//*/
-		}
-		// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
-		for (auto& track : m_CharaMotion.m_motionList.m_tracks) {
-			track.targetId = chara.FindBoneIndexByName(track.name);
-		}
-		for (auto& track : m_CharaMotion.m_gunMotionList.m_tracks) {
-			track.targetId = chara.gun.FindBoneIndexByName(track.name);
-		}
+		m_CharaMotion.LoadDat("data/anim/base", &chara);
 	}
 	void StartUpdate() override {
 		editorUi.Init();
@@ -125,30 +100,22 @@ public:
 		//モデルに反映
 		{
 			// キャラクター更新
-			chara.CalcADS(false);
-			chara.ApplyFrame(m_CharaMotion, GetCurrentFrame());
-			//弾の座標を渡す
-			for (auto& a : ammo) {
-				std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-				a.model.SetMatrix(m_CharaMotion.m_motionList.GetNow(Name, GetCurrentFrame()).GetLocalMatrix() * chara.gun.model.GetMatrix());
-			}
+			chara.Update();
 			//薬莢のアニメは銃本体側の機能として用意
 			{
 				// 空薬莢は銃の中心基準でアニメーション再生
 				emptyAmmo.model.SetAnim(0).SetTime(GetCurrentFrame());
 				emptyAmmo.model.SetAnim(0).SetPer(1.f);
 				emptyAmmo.model.FlipAnimAll();
-				emptyAmmo.model.SetMatrix(chara.gun.model.GetMatrix());
+				emptyAmmo.model.SetMatrix(chara.GetGun().model.GetMatrix());
 			}
 		}
 	}
 	void Draw() override {
 		// 3Dモデル描画
 		{
-			for (const auto& a : ammo) { a.model.DrawModel(); }
 			emptyAmmo.model.DrawModel();
-			chara.gun.model.DrawModel();
-			chara.model.DrawModel();
+			chara.Draw();
 		}
 		// UI描画
 		editorUi.Draw(m_CharaMotion, GetCurrentFrame());

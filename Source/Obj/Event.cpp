@@ -6,15 +6,7 @@ template<CharaAnim T>
 EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
 	std::string Path = "data/anim/";
 	Path += EnumCharaAnimName[static_cast<size_t>(T)];
-	m_Motion.LoadDat(Path);
-
-	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
-	for (auto& track : m_Motion.m_motionList.m_tracks) {
-		track.targetId = pChara->FindBoneIndexByName(track.name);
-	}
-	for (auto& track : m_Motion.m_gunMotionList.m_tracks) {
-		track.targetId = pChara->gun.FindBoneIndexByName(track.name);
-	}
+	m_Motion.LoadDat(Path, pChara);
 }
 
 //イベント
