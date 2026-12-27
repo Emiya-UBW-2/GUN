@@ -1,5 +1,6 @@
 ﻿#include "Chara.h"
 
+
 template<CharaAnim T>
 EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
 	std::string Path = "data/anim/";
@@ -151,4 +152,28 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventReady>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
+}
+
+void Chara::SetCharaMotion(CharaAnim charaAnim) {
+	eventManager->SetCharaMotion(charaAnim, this);
+}
+void Chara::Init() noexcept {
+	eventManager = std::make_unique<EventManager>(this);
+	SetCharaMotion(CharaAnim::Ready);
+}
+
+void Chara::Update() noexcept {
+	if (eventManager->GetNowEvent()) {
+		eventManager->Update(this);
+		//モデルに反映
+		CalcADS(eventManager->GetNowEvent()->GetAnimType() == CharaAnim::ADS);
+		ApplyFrame(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
+		//弾の座標を渡す
+		for (auto& a : ammo) {
+			std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
+			auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
+			Util::Easing(&easing, eventManager->GetNowEvent()->GetCharaMotion().m_motionList.GetNow(Name, eventManager->GetCurrentFrame()).GetLocalMatrix(), 0.75f);
+			a.model.SetMatrix(easing * gun.model.GetMatrix());
+		}
+	}
 }

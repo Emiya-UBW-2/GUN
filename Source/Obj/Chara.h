@@ -245,9 +245,7 @@ public:
 		m_CamMat = Util::Lerp(GetBoneWorldMat(CharaBone::RightEye), gun.GetBoneWorldMat(GunBone::EyePos), m_ADSPer);
 	}
 public:
-	void SetCharaMotion(CharaAnim charaAnim) {
-		eventManager->SetCharaMotion(charaAnim, this);
-	}
+	void SetCharaMotion(CharaAnim);
 public:
 	void LoadChara() noexcept {
 		Load("data/Model/Main/model.pmx");
@@ -256,25 +254,8 @@ public:
 			a.Load("data/Model/Ammo/model.pmx");
 		}
 	}
-	void Init() noexcept {
-		eventManager = std::make_unique<EventManager>(this);
-		SetCharaMotion(CharaAnim::Ready);
-	}
-	void Update() noexcept {
-		if (eventManager->GetNowEvent()) {
-			eventManager->Update(this);
-			//モデルに反映
-			CalcADS(eventManager->GetNowEvent()->GetAnimType() == CharaAnim::ADS);
-			ApplyFrame(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
-			//弾の座標を渡す
-			for (auto& a : ammo) {
-				std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-				auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
-				Util::Easing(&easing, eventManager->GetNowEvent()->GetCharaMotion().m_motionList.GetNow(Name, eventManager->GetCurrentFrame()).GetLocalMatrix(), 0.75f);
-				a.model.SetMatrix(easing * gun.model.GetMatrix());
-			}
-		}
-	}
+	void Init() noexcept;
+	void Update() noexcept;
 
 	void Draw() noexcept {
 		for (const auto& a : ammo) { a.model.DrawModel(); }
