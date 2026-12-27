@@ -5,6 +5,8 @@
 #include "../Util/Key.hpp"
 #include "../Chara.h"
 
+#include "../CharaMotion.h"
+
 enum class CharaAnim {
 	Aim,
 	Away,
@@ -86,7 +88,7 @@ public:
 	EventManager(const Chara& chara);
 	virtual ~EventManager() = default;
 public:
-	const auto& GetCurrentFrame() const noexcept { return static_cast<float>(static_cast<int>(m_CurrentFrame)); }
+	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
 public:
 	void SetCharaMotion(CharaAnim charaAnim) {

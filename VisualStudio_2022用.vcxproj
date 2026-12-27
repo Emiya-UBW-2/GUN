@@ -160,6 +160,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Source\Chara.cpp" />
+    <ClCompile Include="Source\CharaMotion.cpp" />
     <ClCompile Include="Source\Editor\EditorUI.cpp" />
     <ClCompile Include="Source\Game\Event.cpp" />
     <ClCompile Include="Source\main.cpp" />
@@ -171,6 +172,7 @@
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h" />
     <ClInclude Include="Source\Chara.h" />
+    <ClInclude Include="Source\CharaMotion.h" />
     <ClInclude Include="Source\Editor\Editor.hpp" />
     <ClInclude Include="Source\Editor\EditorUI.hpp" />
     <ClInclude Include="Source\Game\Event.hpp" />
