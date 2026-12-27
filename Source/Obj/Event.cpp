@@ -35,10 +35,14 @@ public:
 	using EventBase<CharaAnim::ADS>::EventBase;
 	virtual ~EventADS() = default;
 public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = true;
+	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
+		pChara->m_IsADS = false;
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
@@ -48,11 +52,14 @@ public:
 		}
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount == 0) {
-			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
-		}
-		else {
-			pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
+		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+			pChara->m_IsADS = false;
+			if (pChara->m_AmmoCount > 0) {
+				pChara->ChangeCharaMotion(CharaAnim::Load1Start);
+			}
+			else {
+				pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
+			}
 		}
 	}
 };
@@ -62,10 +69,13 @@ public:
 	using EventBase<CharaAnim::Aim>::EventBase;
 	virtual ~EventAim() = default;
 public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
-	void OnTriggerADSButton(Chara* pChara) override {
+	void OnPressADSButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
@@ -80,7 +90,7 @@ public:
 	void OnTriggerReloadButton(Chara* pChara) override {
 		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
 			if (pChara->m_AmmoCount > 0) {
-				pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+				pChara->ChangeCharaMotion(CharaAnim::Load1Start);
 			}
 			else {
 				pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
@@ -104,6 +114,16 @@ public:
 		}
 	}
 };
+class EventLoad1Start : public EventBase<CharaAnim::Load1Start> {
+public:
+	using EventBase<CharaAnim::Load1Start>::EventBase;
+	virtual ~EventLoad1Start() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+	}
+};
+
 class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
 public:
 	using EventBase<CharaAnim::Load1ing>::EventBase;
@@ -125,7 +145,12 @@ public:
 	virtual ~EventLoad1End() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Aim);
+		if (pChara->m_IsADS) {
+			pChara->ChangeCharaMotion(CharaAnim::ADS);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Aim);
+		}
 	}
 };
 
@@ -145,7 +170,12 @@ public:
 	virtual ~EventCock() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Aim);
+		if (pChara->m_IsADS) {
+			pChara->ChangeCharaMotion(CharaAnim::ADS);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Aim);
+		}
 	}
 };
 
@@ -158,7 +188,7 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Cock);//撃ってキャンセル
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
@@ -169,6 +199,7 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventAim>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventAway>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1Empty>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1Start>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1ing>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1End>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2>(pChara));

@@ -100,7 +100,7 @@ public:
 		//モデルに反映
 		{
 			// キャラクター更新
-			chara.Update();
+			chara.Calc(m_CharaMotion, m_CurrentFrame);
 			//薬莢のアニメは銃本体側の機能として用意
 			{
 				// 空薬莢は銃の中心基準でアニメーション再生
@@ -123,6 +123,5 @@ public:
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存
 		m_CharaMotion.Save("data/anim/base");
-		//m_CharaMotion.SaveRange("data/anim/div", 0, 100);
 	}
 };

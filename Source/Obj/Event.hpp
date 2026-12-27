@@ -15,7 +15,7 @@ public:
 public:
 	virtual void OnStartAnimation(Chara*) {}
 	virtual void OnEndAnimation(Chara*) {}
-	virtual void OnTriggerADSButton(Chara*) {}
+	virtual void OnPressADSButton(Chara*) {}
 	virtual void OnReleaseADSButton(Chara*) {}
 	virtual void OnTriggerShotButton(Chara*) {}
 	virtual void OnReleaseShotButton(Chara*) {}
@@ -61,10 +61,10 @@ public:
 	void Update(Chara* pChara) {
 		if (!m_pNowEvent) return;
 		//割り込み
-		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Aim)) {
-			m_pNowEvent->OnTriggerADSButton(pChara);
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnPressADSButton(pChara);
 		}
-		if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Aim)) {
+		if (Util::KeyParam::Instance()->GetBattleKeyRelease(Util::EnumBattle::Aim)) {
 			m_pNowEvent->OnReleaseADSButton(pChara);
 		}
 		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Attack)) {

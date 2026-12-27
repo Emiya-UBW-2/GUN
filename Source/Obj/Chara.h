@@ -25,7 +25,8 @@ class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase<CharaBone> {
 public:
-	int m_AmmoCount{ 0 };
+	bool m_IsADS{ false };
+	int m_AmmoCount{ 6 };
 	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
 private:
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
@@ -41,6 +42,8 @@ private:
 
 	std::vector<Util::Matrix4x4> m_CharaBoneEasingMat;
 	std::vector<Util::Matrix4x4> m_GunBoneEasingMat;
+	Util::Matrix4x4 m_GunEasingMat;
+
 	Util::Matrix4x4 m_CharaRightHandEasingMat;
 	Util::Matrix4x4 m_CharaLeftHandEasingMat;
 	std::unique_ptr<EventManager> eventManager;
@@ -59,6 +62,7 @@ public:
 	const auto& GetGun() const noexcept { return gun; }
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
+	void Calc(const CharaMotion& charaMotion, float frame) noexcept;
 public:
 	void LoadChara() noexcept {
 		Load("data/Model/Main/model.pmx");
