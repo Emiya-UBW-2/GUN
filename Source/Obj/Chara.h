@@ -320,6 +320,10 @@ public:
 		m_CamMat = Util::Lerp(GetBoneWorldMat(CharaBone::RightEye), gun.GetBoneWorldMat(GunBone::EyePos), m_ADSPer);
 	}
 public:
+	void SetCharaMotion(CharaAnim charaAnim) {
+		eventManager->SetCharaMotion(charaAnim, this);
+	}
+public:
 	void LoadChara() noexcept {
 		Load("data/Model/Main/model.pmx");
 		gun.Load("data/Model/Mod870/model.pmx");
@@ -329,7 +333,7 @@ public:
 	}
 	void Init() noexcept {
 		eventManager = std::make_unique<EventManager>(this);
-		eventManager->SetCharaMotion(CharaAnim::Ready, this);
+		SetCharaMotion(CharaAnim::Ready);
 	}
 	void Update() noexcept {
 		if (eventManager->GetNowEvent()) {
