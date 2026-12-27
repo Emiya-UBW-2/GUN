@@ -1,5 +1,4 @@
-﻿#include "Chara.h"
-
+﻿#include "ReferenceChara.h"
 
 // 指アニメーションベイク用の定義情報（対象関節範囲、アニメ番号、曲げ回転軸）
 struct FingerAnimInfo {

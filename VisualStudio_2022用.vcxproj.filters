@@ -22,12 +22,12 @@
     <Filter Include="ソース ファイル\Game">
       <UniqueIdentifier>{374628c2-6ae3-4807-80e4-5cf2eaa00657}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\Obj">
+      <UniqueIdentifier>{3777f7ec-43f9-423e-9546-b404ded11af3}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\main.cpp">
-      <Filter>ソース ファイル</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Chara.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
     <ClCompile Include="Source\Util\MV1.cpp">
@@ -45,19 +45,25 @@
     <ClCompile Include="Source\Editor\EditorUI.cpp">
       <Filter>ソース ファイル\Editor</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Game\Event.cpp">
-      <Filter>ソース ファイル\Game</Filter>
+    <ClCompile Include="Source\Obj\CharaMotion.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
     </ClCompile>
-    <ClCompile Include="Source\CharaMotion.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Source\Obj\Event.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Chara.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Obj.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\ReferenceChara.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">
       <Filter>ヘッダー ファイル</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Chara.h">
-      <Filter>ソース ファイル</Filter>
     </ClInclude>
     <ClInclude Include="Source\Util\MV1.hpp">
       <Filter>ソース ファイル\Util</Filter>
@@ -92,11 +98,20 @@
     <ClInclude Include="Source\Game\Game.hpp">
       <Filter>ソース ファイル\Game</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Game\Event.hpp">
-      <Filter>ソース ファイル\Game</Filter>
+    <ClInclude Include="Source\Obj\CharaMotion.h">
+      <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
-    <ClInclude Include="Source\CharaMotion.h">
-      <Filter>ソース ファイル</Filter>
+    <ClInclude Include="Source\Obj\Event.hpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Chara.h">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Obj.h">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\ReferenceChara.h">
+      <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

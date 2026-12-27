@@ -11,7 +11,7 @@
 #include <cstring>
 
 #include "DxLib.h"
-#include "Util/MV1.hpp"
+#include "../Util/MV1.hpp"
 
 //ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
 //ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd", "ローディングカ", "ローディングカ");

@@ -11,19 +11,132 @@
 #include <cstring>
 
 #include "DxLib.h"
-#include "Util/MV1.hpp"
 
+#include "../Util/MV1.hpp"
+#include "../Util/Key.hpp"
+
+#include "Obj.h"
 #include "CharaMotion.h"
 
-//#include "Game/Event.hpp"
+#include "Event.hpp"
 
-// ==========================================
-// モデル・ボーン定義
-// ==========================================
-struct BoneInfo {
-	int boneId{ InvalidID };
-	Util::Matrix4x4 localMat{}; // 初期ローカル行列
-	Util::Matrix4x4 worldMat{}; // 初期ワールド行列
+enum class CharaAnim {
+	Aim,
+	Away,
+	Load1Empty,
+	Load1ing,
+	Load1End,
+	Load2,
+	Ready,
+	Cock,
+	Watch,
+	ADS,
+
+	Max,
+};
+
+static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Max)] = {
+	"aim",
+	"away",
+	"load1empty",
+	"load1ing",
+	"load1end",
+	"load2",
+	"ready",
+	"cock",
+	"watch",
+	"ADS",
+};
+
+class Chara;
+
+class IEventBase {
+public:
+	CharaMotion m_Motion;
+public:
+	const auto& GetCharaMotion() const noexcept { return m_Motion; }
+public:
+	IEventBase(const Chara*) {}
+	virtual ~IEventBase() = default;
+public:
+	virtual void OnStartAnimation(Chara*) {}
+	virtual void OnEndAnimation(Chara*) {}
+	virtual void OnTriggerADSButton(Chara*) {}
+	virtual void OnReleaseADSButton(Chara*) {}
+	virtual void OnTriggerShotButton(Chara*) {}
+	virtual void OnReleaseShotButton(Chara*) {}
+	virtual void OnWatchButton(Chara*) {}
+	virtual void OnTriggerReloadButton(Chara*) {}
+public:
+	virtual CharaAnim GetAnimType() const = 0;
+};
+
+template<CharaAnim T>
+class EventBase : public IEventBase {
+public:
+	static constexpr CharaAnim AnimType = T;
+	CharaAnim GetAnimType() const override { return T; }
+public:
+	EventBase(const Chara* pChara);
+	virtual ~EventBase() = default;
+};
+
+class EventManager {
+	std::vector<std::unique_ptr<IEventBase>> m_CharaMotionList;
+	IEventBase* m_pNowEvent{ nullptr };
+	float m_CurrentFrame = 0.f;
+public:
+	EventManager(const Chara* pChara);
+	virtual ~EventManager() = default;
+public:
+	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
+	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
+public:
+	void SetCharaMotion(CharaAnim charaAnim, Chara* pChara) {
+		m_CurrentFrame = 0.f;
+		m_pNowEvent = nullptr;
+		for (auto& motion : m_CharaMotionList) {
+			if (motion && motion->GetAnimType() == charaAnim) {
+				m_pNowEvent = motion.get();
+				m_pNowEvent->OnStartAnimation(pChara);
+				return;
+			}
+		}
+	}
+public:
+	void Update(Chara* pChara) {
+		if (!m_pNowEvent) return;
+		//割り込み
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnTriggerADSButton(pChara);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnReleaseADSButton(pChara);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Attack)) {
+			m_pNowEvent->OnTriggerShotButton(pChara);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Attack)) {
+			m_pNowEvent->OnReleaseShotButton(pChara);
+		}
+
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Watch)) {
+			m_pNowEvent->OnWatchButton(pChara);
+		}
+
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Reload)) {
+			m_pNowEvent->OnTriggerReloadButton(pChara);
+		}
+		// フレーム進行
+		m_CurrentFrame += 30.f / 60.f;
+		const float totalTime = static_cast<float>(m_pNowEvent->GetCharaMotion().GetAnimTotalTime());
+
+		// 終了判定
+		if (m_CurrentFrame >= totalTime) {
+			m_CurrentFrame = totalTime;
+			m_pNowEvent->OnEndAnimation(pChara);
+		}
+	}
 };
 
 // キャラクターおよびリグモデルのボーン識別子
@@ -74,155 +187,16 @@ static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] 
 	"腕IKダミー",
 };
 
-// 銃モデルのボーン・アタッチメント識別子
-enum class GunBone {
-	Center,
-	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
-	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
-
-	Pomp,
-	Roading,
-
-	Max,
-};
-// GunBoneに対応するPMXモデル上のボーン名
-static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
-	"センター",
-	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
-	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
-	"EyePos", "muzzle", "case", "casevec", "magwel", "magin",
-
-	"ポンプアクショ",
-	"ローディングカ",
-};
-
-// 弾モデルのボーン・アタッチメント識別子
-enum class AmmoBone {
-	Center,
-	Max,
-};
-// AmmoBoneに対応するPMXモデル上のボーン名
-static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = {
-	"センター",
-};
-
-// MV1モデルとボーン配列を管理する共通基底クラス
-template<class BoneT>
-class ModelBase {
-public:
-	Draw::MV1 model;
-	std::vector<BoneInfo> m_BoneInfo;
-private:
-	virtual size_t GetBoneNum() const noexcept = 0;
-	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
-public:
-	// ボーン名からenumインデックス（m_BoneInfoの添字）を逆引き
-	int FindBoneIndexByName(const std::string& name) const noexcept {
-		int frameId = model.FindFrameByName(name);
-		if (frameId == -1) return -1;
-		for (size_t loop = 0; loop < m_BoneInfo.size(); ++loop) {
-			if (m_BoneInfo[loop].boneId == frameId) return static_cast<int>(loop);
-		}
-		return -1;
-	}
-	const BoneInfo& GetBoneInfo(BoneT bone) const noexcept { return m_BoneInfo[static_cast<size_t>(bone)]; }
-	std::string GetBoneName(BoneT bone) const noexcept { return model.GetFrameName(GetBoneInfo(bone).boneId); }
-	Util::Matrix4x4 GetBoneLocalMat(BoneT bone) const noexcept { return model.GetFrameLocalMatrix(GetBoneInfo(bone).boneId); }
-	Util::Matrix4x4 GetBoneWorldMat(BoneT bone) const noexcept { return model.GetFrameLocalWorldMatrix(GetBoneInfo(bone).boneId); }
-	void SetBoneLocalMatrix(BoneT bone, const Util::Matrix4x4& mat) const noexcept { model.SetFrameLocalMatrix(GetBoneInfo(bone).boneId, mat); }
-	void ResetBoneLocalMatrix(BoneT bone) const noexcept { model.ResetFrameUserLocalMatrix(GetBoneInfo(bone).boneId); }
-
-	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
-	void Load(const char* filePath) {
-		Draw::MV1::Load(filePath, &model);
-		Draw::MV1::SetAnime(&model, model);
-
-		size_t num = GetBoneNum();
-		if (num > 0 && GetBoneNameStr(0)) {
-			m_BoneInfo.resize(num);
-			for (size_t loop = 0; loop < num; ++loop) {
-				BoneT bone = static_cast<BoneT>(loop);
-				m_BoneInfo[loop].boneId = model.FindFrameByName(GetBoneNameStr(loop));
-				if (m_BoneInfo[loop].boneId != -1) {
-					m_BoneInfo[loop].localMat = GetBoneLocalMat(bone);
-					m_BoneInfo[loop].worldMat = GetBoneWorldMat(bone);
-				}
-			}
-		}
-	}
-};
-
-// 弾薬・空薬莢モデルクラス
-class Ammo : public ModelBase<AmmoBone> {
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
-};
-
-// 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
-class Gun : public ModelBase<GunBone> {
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
-public:
-	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
-	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
-		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::LeftHandPos).pos();
-		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::LeftHandYVec).pos() - handPos;
-		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::LeftHandZVec).pos() - handPos;
-		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))) *
-			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
-	}
-	// 銃側の右手グリップ基準点・方向ベクトルから右手首のIK目標行列を算出
-	Util::Matrix4x4 CalcRightHandGripMat() const noexcept {
-		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::RightHandPos).pos();
-		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::RightHandYVec).pos() - handPos;
-		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::RightHandZVec).pos() - handPos;
-		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))) *
-			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
-	}
-};
-
-// 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）
-class ReferenceChara : public ModelBase<CharaBone> {
-	MorphList m_morphList;
-public:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
-public:
-	// 腕IKダミーボーンから銃の基準ワールド行列を算出
-	Util::Matrix4x4 CalcGunBaseMat() const noexcept {
-		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90)) * GetBoneWorldMat(CharaBone::Dummy);
-	}
-
-	void Setup() {
-		Load("data/Rig/model_rig.pmx");
-		m_morphList.Load("data/Rig/morph.dat");
-		m_morphList.Save("data/Rig/morph.dat");
-	}
-
-	// 指定フレームでのリグ姿勢および手の握りモーフ（グー・パー）を更新
-	void UpdatePose(float frame) {
-		model.SetAnim(0).SetTime(frame);
-		model.SetAnim(0).SetPer(1.f);
-		model.SetAnim(1).SetPer(m_morphList.GetNow("右手グー", frame).GetWeight());
-		model.SetAnim(2).SetPer(m_morphList.GetNow("左手グー", frame).GetWeight());
-		model.SetAnim(3).SetPer(m_morphList.GetNow("右手パー", frame).GetWeight());
-		model.FlipAnimAll();
-		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 2.f, -3.0f)));
-	}
-
-	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
-};
-
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase<CharaBone> {
 public:
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
+
 	Gun gun;
+
+	std::array<Ammo, 4> ammo;
+	std::array<Util::Matrix4x4, 4> m_ammoEasingMat;
+
 	float m_ADSPer{ 0.f };
 	Util::Matrix4x4 m_CamMat;
 
@@ -230,6 +204,8 @@ public:
 	std::vector<Util::Matrix4x4> m_GunBoneEasingMat;
 	Util::Matrix4x4 m_CharaRightHandEasingMat;
 	Util::Matrix4x4 m_CharaLeftHandEasingMat;
+
+	std::unique_ptr<EventManager> eventManager;
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -343,9 +319,37 @@ public:
 		//FPSカメラ座標更新
 		m_CamMat = Util::Lerp(GetBoneWorldMat(CharaBone::RightEye), gun.GetBoneWorldMat(GunBone::EyePos), m_ADSPer);
 	}
-};
+public:
+	void LoadChara() noexcept {
+		Load("data/Model/Main/model.pmx");
+		gun.Load("data/Model/Mod870/model.pmx");
+		for (auto& a : ammo) {
+			a.Load("data/Model/Ammo/model.pmx");
+		}
+	}
+	void Init() noexcept {
+		eventManager = std::make_unique<EventManager>(this);
+		eventManager->SetCharaMotion(CharaAnim::Ready, this);
+	}
+	void Update() noexcept {
+		if (eventManager->GetNowEvent()) {
+			eventManager->Update(this);
+			//モデルに反映
+			CalcADS(eventManager->GetNowEvent()->GetAnimType() == CharaAnim::ADS);
+			ApplyFrame(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
+			//弾の座標を渡す
+			for (auto& a : ammo) {
+				std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
+				auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
+				Util::Easing(&easing, eventManager->GetNowEvent()->GetCharaMotion().m_motionList.GetNow(Name, eventManager->GetCurrentFrame()).GetLocalMatrix(), 0.75f);
+				a.model.SetMatrix(easing * gun.model.GetMatrix());
+			}
+		}
+	}
 
-// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
-static void BakeFingerAnim(CharaMotion* pCharaMotion, const Chara&, ReferenceChara* pReferenceChara);
-static void BakeUpperBodyMotion(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara);
-static void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara);
+	void Draw() noexcept {
+		for (const auto& a : ammo) { a.model.DrawModel(); }
+		gun.model.DrawModel();
+		model.DrawModel();
+	}
+};
