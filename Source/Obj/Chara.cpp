@@ -135,10 +135,18 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
 		model.FlipAnimAll();
 	}
-
-	Util::Easing(&m_GunEasingMat, charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix(), 0.75f);
+	//撃てる時の回転をこれに寄せる
 	auto BaseMat = GetBoneWorldMat(CharaBone::UpperBody);
+	auto baseGuuDataMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
+	Util::Matrix4x4 cameraLocalMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad) * BaseMat.inverse();
+	if (m_CanShot) {
+		baseGuuDataMat = cameraLocalMat.rotation() * Util::Matrix4x4::Mtrans(baseGuuDataMat.pos());
+	}
+	Util::Easing(&m_GunEasingMat, baseGuuDataMat, 0.75f);
+
+
 	auto gunBaseMat = m_GunEasingMat * BaseMat;
+	//
 	//リコイルを追加
 	{
 		gunBaseMat =
@@ -205,9 +213,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		GetGun().GetBoneWorldMat(GunBone::EyePos) * BaseMat.inverse(), m_ADSPer);
 
 	if (m_CanShot) {
-		Util::Matrix4x4 BaseRot = MathUtil::CreateRotationMatrixFromMMDQuaternion(0.0f, -0.09535f, 0.0f, 0.99449f);//todo
-		BaseRot = BaseRot.rotation();
-		CamMat = BaseRot * Util::Matrix4x4::Mtrans(CamMat.pos());
+		CamMat = (GetGun().GetBoneWorldMat(GunBone::EyePos) * BaseMat.inverse()).rotation() * Util::Matrix4x4::Mtrans(CamMat.pos());
 	}
 
 	Util::Easing(&m_CamMatLocal, CamMat.rotation(), 0.9f);
