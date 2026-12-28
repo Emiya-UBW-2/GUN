@@ -29,7 +29,7 @@ public:
 		// 各モデルおよびリグの初期化・ロード
 		chara.LoadChara();
 		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
-		//dat空のモーションデータのロード
+		// datからのモーションデータのロード
 		m_CharaMotion.LoadDat("data/anim/base", &chara);
 	}
 	void StartUpdate() override {
@@ -38,7 +38,7 @@ public:
 	}
 	void UpdateSub() override {
 		// UI更新
-		auto uiResult = editorUi.Update(m_CharaMotion, m_CurrentFrame);
+		auto uiResult = editorUi.Update(m_CharaMotion, chara, m_CurrentFrame);
 		if (uiResult.stopPlayback) {
 			m_IsPlaying = false;
 		}
@@ -66,7 +66,7 @@ public:
 			m_Camera3D.SetCamPos(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target, Util::VECTOR3D::up());
 			m_Camera3D.SetCamInfo(Util::deg2rad(45), 12.5f * 0.01f, 12.5f * 70.f);
 			//FPS
-			//*
+			/*
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
 			m_Camera3D.SetCamInfo(Util::deg2rad(90), 12.5f * 0.01f, 12.5f * 70.f);
@@ -118,7 +118,7 @@ public:
 			chara.Draw();
 		}
 		// UI描画
-		editorUi.Draw(m_CharaMotion, GetCurrentFrame());
+		editorUi.Draw(m_CharaMotion, chara, GetCurrentFrame());
 	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存

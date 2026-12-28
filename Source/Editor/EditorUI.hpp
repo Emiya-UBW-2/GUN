@@ -16,6 +16,17 @@ public:
 	size_t GetCount() const noexcept { return m_snapshots.size(); }
 };
 
+// モーション編集用アンドゥ履歴管理（Ctrl+Z専用）
+class MotionUndoHistory {
+	static constexpr size_t kMaxHistory = 50;
+	std::vector<std::vector<AnimTrack<MotionKey>>> m_snapshots;
+
+public:
+	void PushSnapshot(const MotionList& motionList);
+	bool Undo(MotionList& motionList);
+	size_t GetCount() const noexcept { return m_snapshots.size(); }
+};
+
 // モーフ値調整用スライダーUI
 class MorphSlider {
 	std::string m_label;     // 表示名
@@ -38,7 +49,7 @@ public:
 	void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const;
 };
 
-// モーフ編集UI一式（スライダー・波形グラフ・タイムライン切り出し・アンドゥ・ショートカット）を統合管理するクラス
+// モーフ＆モーション編集UI一式を統合管理するクラス
 class MorphEditorUI {
 	// 全体シークバー＆範囲切り出しUIレイアウト（画面下部）
 	static constexpr int kTimelineX = 16;
@@ -77,17 +88,33 @@ class MorphEditorUI {
 		bool initialized = false;
 	};
 
+	// 3Dモーション編集点の状態管理（"Tmp" トラック用）
+	struct MotionPointState {
+		std::string trackName = "Tmp";
+		bool isSelected = false;
+		bool isHovered = false;
+		bool isDragging = false;
+		float screenZ = 0.5f; // スクリーン平行移動用の深度保持
+		Util::VECTOR3D dragStartWorldPos{};
+		Util::Matrix4x4 dragStartLocalMat{};
+		int framesSinceLastClick = 999;
+		int lastClickX = 0;
+		int lastClickY = 0;
+	};
+
 	int m_fontHandle = -1;
 	std::vector<MorphSlider> m_sliders;
 	std::string m_selectedTrackName;
 	WaveformGraphState m_graphState;
 	TimelineState m_timelineState;
 	MorphUndoHistory m_undoHistory;
-	std::string m_lastExportDir = "data/anim"; // ダイアログの初期フォルダ（初回は data、以降は前回選択先）
+	MotionUndoHistory m_motionUndoHistory;
+	MotionPointState m_motionPointState;
+	std::string m_lastExportDir = "data/anim";
 
-	int m_saveNoticeTimer = 0; // 保存完了メッセージの表示残りフレーム数
+	int m_saveNoticeTimer = 0;
 	std::string m_saveNoticeText;
-	bool m_showHelp = true;    // 操作説明の表示フラグ
+	bool m_showHelp = true;
 	int m_mouseX = 0;
 	int m_mouseY = 0;
 
@@ -95,6 +122,10 @@ class MorphEditorUI {
 	static bool IsMouseOverTimeline(int mouseX, int mouseY) noexcept;
 	static bool IsMouseOverExportBtn(int mouseX, int mouseY) noexcept;
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
+
+	static Util::Matrix4x4 GetParentBoneWorldMat(const Chara& chara, int targetId) noexcept;
+	bool UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
+	void DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 
 	bool UpdateTimeline(int mouseX, int mouseY,
 		CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames);
@@ -118,6 +149,6 @@ public:
 	MorphEditorUI& operator=(const MorphEditorUI&) = delete;
 
 	void Init();
-	UpdateResult Update(CharaMotion& charaMotion, float& currentFrame);
-	void Draw(const CharaMotion& charaMotion, float currentFrame) const;
+	UpdateResult Update(CharaMotion& charaMotion, const Chara& chara, float& currentFrame);
+	void Draw(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 };
