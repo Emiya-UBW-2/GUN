@@ -49,6 +49,8 @@ public:
 	void OnTriggerShotButton(Chara* pChara) override {
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
+			pChara->SetGunReverseFov();
+			pChara->SetCamShake(0.25f, 0.25f * 12.5f);
 			pChara->m_AddRecoilPowerBuffer = 1.f;
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
@@ -56,16 +58,7 @@ public:
 		}
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
-			pChara->m_CanShot = false;
-			pChara->m_IsADS = false;
-			if (pChara->m_AmmoCount > 0) {
-				pChara->ChangeCharaMotion(CharaAnim::Load1Start);
-			}
-			else {
-				pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
-			}
-		}
+		pChara->StartReload();
 	}
 };
 
@@ -88,6 +81,8 @@ public:
 	void OnTriggerShotButton(Chara* pChara) override {
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
+			pChara->SetGunReverseFov();
+			pChara->SetCamShake(0.25f, 0.25f * 12.5f);
 			pChara->m_AddRecoilPowerBuffer = 1.f;
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
@@ -99,15 +94,7 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::Watch);
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
-			pChara->m_CanShot = false;
-			if (pChara->m_AmmoCount > 0) {
-				pChara->ChangeCharaMotion(CharaAnim::Load1Start);
-			}
-			else {
-				pChara->ChangeCharaMotion(CharaAnim::Load1Empty);
-			}
-		}
+		pChara->StartReload();
 	}
 };
 
@@ -200,10 +187,17 @@ public:
 };
 
 class EventCock : public EventBase<CharaAnim::Cock> {
+	bool m_IsReserveReload = false;
 public:
 	using EventBase<CharaAnim::Cock>::EventBase;
 	virtual ~EventCock() = default;
 public:
+	void OnStartAnimation(Chara* pChara) override {
+		m_IsReserveReload = false;
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		m_IsReserveReload = true;
+	}
 	void OnPressADSButton(Chara* pChara) override {
 		pChara->m_IsADS = true;
 	}
@@ -211,6 +205,14 @@ public:
 		pChara->m_IsADS = false;
 	}
 	void OnEndAnimation(Chara* pChara) override {
+		if (m_IsReserveReload) {
+			if (pChara->StartReload()) {
+				pChara->m_IsADS = false;
+				m_IsReserveReload = false;
+				return;
+			}
+		}
+		//
 		if (pChara->m_IsADS) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}

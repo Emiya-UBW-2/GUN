@@ -74,8 +74,9 @@ namespace Camera {
 		const auto& GetCameraForDraw(void) const noexcept { return this->m_CameraForDraw; }
 	public:
 		void			SetCamPos(const Util::VECTOR3D& cam_pos, const Util::VECTOR3D& cam_vec, const Util::VECTOR3D& cam_up) noexcept {
+			auto Shake = Util::Matrix3x3::Vtrans(this->m_Shake2, Util::Matrix3x3::Axis1(cam_up.normalized(), (cam_vec - cam_pos).normalized()));
 			this->m_Camera.SetCamPos(cam_pos, cam_vec, cam_up);
-			this->m_CameraForDraw.SetCamPos(cam_pos + this->m_Shake2, cam_vec + this->m_Shake2 * 2.f, cam_up);
+			this->m_CameraForDraw.SetCamPos(cam_pos + Shake, cam_vec + Shake, cam_up);
 		}
 		void			SetCamInfo(float cam_fov_, float cam_near_, float cam_far_) noexcept {
 			this->m_Camera.SetCamInfo(cam_fov_, cam_near_, cam_far_);
@@ -105,8 +106,8 @@ namespace Camera {
 		void Update(void) noexcept {
 			if (this->m_SendShakeTime == 0.f) { return; }
 			auto RandRange = this->m_Timer / this->m_SendShakeTime * this->m_SendShakePower;
-			Easing(&this->m_Shake1, Util::VECTOR3D::vget(Util::GetRandf(RandRange), Util::GetRandf(RandRange), Util::GetRandf(RandRange)), 0.8f);
-			Easing(&this->m_Shake2, this->m_Shake1, 0.8f);
+			Easing(&this->m_Shake1, Util::VECTOR3D::vget(Util::GetRandf(RandRange), Util::GetRandf(RandRange),0.f), 0.9f);
+			Easing(&this->m_Shake2, this->m_Shake1, 0.9f);
 			this->m_Timer = std::max(this->m_Timer - 1.f / 60.f, 0.f);
 		}
 	};

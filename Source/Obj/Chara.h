@@ -69,6 +69,13 @@ private:
 	Util::Matrix4x4 m_CharaRightHandEasingMat;
 	Util::Matrix4x4 m_CharaLeftHandEasingMat;
 	std::unique_ptr<EventManager> eventManager;
+
+	bool						m_SwitchShake{ false };
+	float						m_SendShakeTime{ 1.f };
+	float						m_SendShakePower{ 1.f };
+
+	float						m_SendGunReverseFov{ 0.f };
+	float						m_SendGunReverseFovReal{ 0.f };
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -81,10 +88,44 @@ private:
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
 public:
+	const auto& GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
 	const auto& GetGun() const noexcept { return gun; }
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
 	void Calc(const CharaMotion& charaMotion, float frame) noexcept;
+public:
+	bool StartReload() {
+		if (m_AmmoCount < GetAmmoLimit()) {
+			m_CanShot = false;
+			if (m_AmmoCount > 0) {
+				ChangeCharaMotion(CharaAnim::Load1Start);
+			}
+			else {
+				ChangeCharaMotion(CharaAnim::Load1Empty);
+			}
+			return true;
+		}
+		return false;
+	}
+	std::pair<float, float> PopCamShake() noexcept {
+		std::pair<float, float> Result;
+		Result.first = 0.f;
+		if (this->m_SwitchShake) {
+			this->m_SwitchShake = false;
+			Result.first = this->m_SendShakeTime;
+			Result.second = this->m_SendShakePower;
+		}
+		return Result;
+	}
+	void			SetCamShake(float time, float power) noexcept {
+		this->m_SwitchShake = true;
+		this->m_SendShakeTime = time;
+		this->m_SendShakePower = power;
+	}
+
+	void			SetGunReverseFov() noexcept {
+		this->m_SendGunReverseFov = 1.f;
+	}
 public:
 	void LoadChara() noexcept {
 		Load("data/Model/Main/model.pmx");

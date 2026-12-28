@@ -30,6 +30,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 	}
 	//リコイルを追加
 	{
+		//跳ね上がり
 		if (m_AddRecoilPowerBuffer != 0) {
 			m_AddRecoilPower += m_AddRecoilPowerBuffer;
 			m_AddHorizontalRecoil += Util::GetRandf(0.1f);
@@ -45,6 +46,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		else if (m_AddHorizontalRecoil < 0.f) {
 			m_AddHorizontalRecoil = std::min(m_AddHorizontalRecoil + (1.f / 0.1f) / 60.f, 0.f);
 		}
+
+		//FOVの減少値
+		Util::Easing(&m_SendGunReverseFovReal, m_SendGunReverseFov, 0.9f);
+		m_SendGunReverseFov = std::max(m_SendGunReverseFov - (1.f / 0.2f) / 60.f, 0.f);
 	}
 	// キャラクター更新
 	{
