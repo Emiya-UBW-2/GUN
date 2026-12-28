@@ -101,14 +101,15 @@ class MorphEditorUI {
 		std::string selectedTrackName;
 		std::string hoveredTrackName;
 		bool isDragging = false;
-		Util::VECTOR3D worldPerPixelX{}; // スクリーンX方向1pxあたりのワールド移動量（Draw時更新）
-		Util::VECTOR3D worldPerPixelY{}; // スクリーンY方向1pxあたりのワールド移動量（Draw時更新）
+		Util::VECTOR3D worldPerPixelX{};
+		Util::VECTOR3D worldPerPixelY{};
 		int framesSinceLastClick = 999;
 		int lastClickX = 0;
 		int lastClickY = 0;
 		mutable std::vector<ScreenPointCache> screenPoints;
 		mutable Util::VECTOR3D cachedWorldPerPixelX{};
 		mutable Util::VECTOR3D cachedWorldPerPixelY{};
+		mutable Util::VECTOR3D cachedLocalViewAxis{ Util::VECTOR3D::forward() }; // 選択点のローカル空間でのカメラ視線軸
 	};
 
 	int m_fontHandle = -1;

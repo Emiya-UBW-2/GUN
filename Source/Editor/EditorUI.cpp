@@ -72,7 +72,7 @@ bool MorphSlider::Update(
 		selectedTrackName = (selectedTrackName == m_trackName) ? "" : m_trackName;
 	}
 
-	const int delBtnX1 = m_x + m_w - 16;
+	const int delBtnX1 = m_x + m_w - 12;
 	bool hoveredDelete = (Util::KeyParam::Instance()->GetMouseX() >= delBtnX1 && Util::KeyParam::Instance()->GetMouseX() <= m_x + m_w && Util::KeyParam::Instance()->GetMouseY() >= m_y && Util::KeyParam::Instance()->GetMouseY() <= m_y + m_h);
 
 	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && m_isHovered) {
@@ -197,7 +197,7 @@ MorphEditorUI::~MorphEditorUI() {
 }
 
 void MorphEditorUI::Init() {
-	m_fontHandle = DxLib::CreateFontToHandle("MSゴシック", 16, 10, DX_FONTTYPE_EDGE);
+	m_fontHandle = DxLib::CreateFontToHandle("MSゴシック", 12, 10, DX_FONTTYPE_EDGE);
 
 	constexpr int kSliderW = 175;
 	constexpr int kSliderCol2X = kWindowWidth - kSliderW - 10;
@@ -373,27 +373,22 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		m_motionPointState.isDragging = false;
 	}
 
-	// 4. ドラッグ中は GetMouseMoveX / GetMouseMoveY でスクリーン平面に平行移動
-	if (m_motionPointState.isDragging && !m_motionPointState.selectedTrackName.empty()) {
-		const float moveX = static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX());
-		const float moveY = static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY());
-
-		if (moveX != 0.0f || moveY != 0.0f) {
+	// 4.5. 選択中トラックをマウスホイールで視線軸まわりに5度単位で回転
+	if (!m_motionPointState.selectedTrackName.empty()) {
+		const int wheelRot = DxLib::GetMouseWheelRotVol();
+		if (wheelRot != 0) {
 			auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
 			if (track) {
-				const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, *track);
-				const Util::VECTOR3D worldDelta =
-					m_motionPointState.worldPerPixelX * moveX +
-					m_motionPointState.worldPerPixelY * moveY;
+				m_motionUndoHistory.PushSnapshot(charaMotion.m_motionList);
 
-				const Util::Matrix4x4 parentRotInv = parentWorldMat.rotation().inverse();
-				const Util::VECTOR3D localDelta = Util::Matrix4x4::Vtrans(worldDelta, parentRotInv);
+				const float rotRad = Util::deg2rad(5.0f * float(wheelRot));
+				const Util::Matrix4x4 deltaRot = Util::Matrix4x4::RotAxis(m_motionPointState.cachedLocalViewAxis, rotRad);
 
 				Util::Matrix4x4 updatedLocalMat = track->Evaluate(currentFrame).GetLocalMatrix();
-				const Util::VECTOR3D newLocalPos = updatedLocalMat.pos() + localDelta;
-				updatedLocalMat = updatedLocalMat.rotation() * Util::Matrix4x4::Mtrans(newLocalPos);
+				const Util::VECTOR3D localPos = updatedLocalMat.pos();
+				updatedLocalMat = (updatedLocalMat.rotation() * deltaRot) * Util::Matrix4x4::Mtrans(localPos);
 
-				const uint32_t frameNo = static_cast<uint32_t>(currentFrame);
+				const uint32_t frameNo = uint32_t(currentFrame);
 				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MotionKey& k) {
 					return k.GetFrameNo() == frameNo;
 					});
@@ -408,9 +403,9 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 					track->keys.push_back(newKey);
 					track->Sort();
 				}
+				return true;
 			}
 		}
-		return true;
 	}
 
 	return false;
@@ -490,7 +485,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 		const unsigned int gridColor = (gf % 30 == 0) ? DxLib::GetColor(75, 80, 95) : DxLib::GetColor(40, 44, 52);
 		DxLib::DrawLine(gx, kGraphY, gx, kGraphY + kGraphH, gridColor);
 		if (gf % 30 == 0) {
-			DxLib::DrawFormatStringToHandle(gx + 2, kGraphY + kGraphH - 16, DxLib::GetColor(140, 150, 170), m_fontHandle, "%dF", gf);
+			DxLib::DrawFormatStringToHandle(gx + 2, kGraphY + kGraphH - 12, DxLib::GetColor(140, 150, 170), m_fontHandle, "%dF", gf);
 		}
 	}
 	// 現在フレーム縦赤線
@@ -547,6 +542,18 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 				const Util::VECTOR3D wy = DxLib::ConvScreenPosToWorldPos(DxLib::VGet(sp.screenX, sp.screenY + 1.0f, sp.screenZ));
 				m_motionPointState.cachedWorldPerPixelX = wx - w0;
 				m_motionPointState.cachedWorldPerPixelY = wy - w0;
+
+				// カメラ位置から選択点へ向かうワールド視線ベクトルを親ボーン空間の軸に変換
+				const Util::VECTOR3D camPos = DxLib::GetCameraPosition();
+				const Util::VECTOR3D worldViewDir = (sp.worldPos - camPos).normalized();
+				const auto* cacheTrack = charaMotion.m_motionList.Get(targetCacheTrack);
+				if (cacheTrack) {
+					const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, *cacheTrack);
+					const Util::VECTOR3D localAxis = Util::Matrix4x4::Vtrans(worldViewDir, parentWorldMat.rotation().inverse());
+					if (localAxis.sqrMagnitude() > 1e-6f) {
+						m_motionPointState.cachedLocalViewAxis = localAxis.normalized();
+					}
+				}
 				break;
 			}
 		}
@@ -910,7 +917,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 
 		constexpr int kHelpX = 6;
 		constexpr int kHelpY = 58;
-		constexpr int kLineH = 18;
+		constexpr int kLineH = 12 + 2;
 		constexpr int kBoxW = 490;
 		const int boxH = static_cast<int>(kHelpLines.size()) * kLineH + 8;
 
