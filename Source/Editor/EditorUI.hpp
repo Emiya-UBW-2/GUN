@@ -88,8 +88,16 @@ class MorphEditorUI {
 		bool initialized = false;
 	};
 
-	// 3Dモーション編集点の状態管理（"Tmp" トラック用）
+	// 3Dモーション編集点の状態管理（m_motionList 全トラック対応）
 	struct MotionPointState {
+		struct ScreenPointCache {
+			std::string trackName;
+			float screenX = 0.0f;
+			float screenY = 0.0f;
+			float screenZ = 0.0f;
+			Util::VECTOR3D worldPos{};
+		};
+
 		std::string selectedTrackName;
 		std::string hoveredTrackName;
 		bool isDragging = false;
@@ -99,6 +107,7 @@ class MorphEditorUI {
 		int framesSinceLastClick = 999;
 		int lastClickX = 0;
 		int lastClickY = 0;
+		mutable std::vector<ScreenPointCache> screenPoints; // Draw時に確定したスクリーン座標キャッシュ
 	};
 
 	int m_fontHandle = -1;
@@ -121,6 +130,7 @@ class MorphEditorUI {
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
 	static Util::Matrix4x4 GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept;
+	static Util::VECTOR3D CalcMotionPointWorldPos(const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
 	bool UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
 	void DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 

@@ -307,37 +307,40 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const Chara& chara, 
 	return chara.model.GetMatrix();
 }
 
+Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
+	const int targetId = track.GetTargetId();
+	if (targetId >= 0 && targetId < static_cast<int>(CharaBone::Max)) {
+		// 通常ボーンは回転差分トラックのため、現在のボーンワールド位置を表示・ドラッグ基準にする
+		return chara.GetBoneWorldMat(static_cast<CharaBone>(targetId)).pos();
+	}
+	const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, track);
+	const Util::Matrix4x4 pointWorldMat = track.Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat;
+	return pointWorldMat.pos();
+}
+
 bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara,
 	float& currentFrame, float maxFrame, bool& rightClickedOnUi) {
 	++m_motionPointState.framesSinceLastClick;
 	m_motionPointState.hoveredTrackName.clear();
 
-	// 1. 全トラックから最もマウスに近い（かつ手前の）編集点を探索
-	float bestDistSq = 12.0f * 12.0f;
+	const float mouseX = static_cast<float>(Util::KeyParam::Instance()->GetMouseX());
+	const float mouseY = static_cast<float>(Util::KeyParam::Instance()->GetMouseY());
+
+	// 1. Draw() で確定したスクリーン座標キャッシュから最も近い点を探索
+	float bestDistSq = 16.0f * 16.0f;
 	float bestScreenZ = 1.0f;
-	DxLib::VECTOR hoveredScreenPos{};
-	Util::VECTOR3D hoveredWorldPos{};
+	MotionPointState::ScreenPointCache hoveredCache{};
 
-	for (const auto& track : charaMotion.m_motionList.GetList()) {
-		if (track.keys.empty()) continue;
-
-		const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, track);
-		const Util::Matrix4x4 pointWorldMat = track.Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat;
-		const Util::VECTOR3D worldPos = pointWorldMat.pos();
-		const DxLib::VECTOR screenPos = DxLib::ConvWorldPosToScreenPos(worldPos.get());
-
-		if (screenPos.z <= 0.0f || screenPos.z >= 1.0f) continue;
-
-		const float dx = static_cast<float>(Util::KeyParam::Instance()->GetMouseX()) - screenPos.x;
-		const float dy = static_cast<float>(Util::KeyParam::Instance()->GetMouseY()) - screenPos.y;
+	for (const auto& sp : m_motionPointState.screenPoints) {
+		const float dx = mouseX - sp.screenX;
+		const float dy = mouseY - sp.screenY;
 		const float distSq = dx * dx + dy * dy;
 
-		if (distSq <= bestDistSq && (m_motionPointState.hoveredTrackName.empty() || screenPos.z <= bestScreenZ)) {
+		if (distSq <= bestDistSq && (m_motionPointState.hoveredTrackName.empty() || sp.screenZ <= bestScreenZ)) {
 			bestDistSq = distSq;
-			bestScreenZ = screenPos.z;
-			m_motionPointState.hoveredTrackName = track.name;
-			hoveredScreenPos = screenPos;
-			hoveredWorldPos = worldPos;
+			bestScreenZ = sp.screenZ;
+			m_motionPointState.hoveredTrackName = sp.trackName;
+			hoveredCache = sp;
 		}
 	}
 
@@ -348,7 +351,7 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		}
 		else {
 			m_motionPointState.selectedTrackName = m_motionPointState.hoveredTrackName;
-			m_selectedTrackName.clear(); // モーフ側グラフと排他表示
+			m_selectedTrackName.clear();
 		}
 		rightClickedOnUi = true;
 	}
@@ -361,8 +364,8 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 			m_motionPointState.selectedTrackName = track->name;
 			m_selectedTrackName.clear();
 			m_motionPointState.isDragging = true;
-			m_motionPointState.screenZ = hoveredScreenPos.z;
-			m_motionPointState.dragStartWorldPos = hoveredWorldPos;
+			m_motionPointState.screenZ = hoveredCache.screenZ;
+			m_motionPointState.dragStartWorldPos = hoveredCache.worldPos;
 			m_motionPointState.dragStartLocalMat = track->Evaluate(currentFrame).GetLocalMatrix();
 		}
 	}
@@ -376,11 +379,7 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
 		if (track) {
 			const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, *track);
-			const DxLib::VECTOR targetScreenPos = DxLib::VGet(
-				static_cast<float>(Util::KeyParam::Instance()->GetMouseX()),
-				static_cast<float>(Util::KeyParam::Instance()->GetMouseY()),
-				m_motionPointState.screenZ
-			);
+			const DxLib::VECTOR targetScreenPos = DxLib::VGet(mouseX, mouseY, m_motionPointState.screenZ);
 			const Util::VECTOR3D newWorldPos = DxLib::ConvScreenPosToWorldPos(targetScreenPos);
 			const Util::VECTOR3D worldDelta = newWorldPos - m_motionPointState.dragStartWorldPos;
 
@@ -416,16 +415,18 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		IsMouseOverGraph()) {
 		auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
 		if (track) {
+			const int mx = Util::KeyParam::Instance()->GetMouseX();
+			const int my = Util::KeyParam::Instance()->GetMouseY();
 			const bool isDoubleClick = (m_motionPointState.framesSinceLastClick <= 20 &&
-				std::abs(Util::KeyParam::Instance()->GetMouseX() - m_motionPointState.lastClickX) <= 5 &&
-				std::abs(Util::KeyParam::Instance()->GetMouseY() - m_motionPointState.lastClickY) <= 5);
+				std::abs(mx - m_motionPointState.lastClickX) <= 5 &&
+				std::abs(my - m_motionPointState.lastClickY) <= 5);
 			m_motionPointState.framesSinceLastClick = 0;
-			m_motionPointState.lastClickX = Util::KeyParam::Instance()->GetMouseX();
-			m_motionPointState.lastClickY = Util::KeyParam::Instance()->GetMouseY();
+			m_motionPointState.lastClickX = mx;
+			m_motionPointState.lastClickY = my;
 
 			const float startF = currentFrame - kGraphHalfRangeF;
 			const float endF = currentFrame + kGraphHalfRangeF;
-			const float ratioX = std::clamp(static_cast<float>(Util::KeyParam::Instance()->GetMouseX() - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
+			const float ratioX = std::clamp(static_cast<float>(mx - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
 			const float clickedF = std::clamp(std::round(startF + (endF - startF) * ratioX), 0.0f, maxFrame);
 			currentFrame = clickedF;
 
@@ -457,16 +458,24 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 
 void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const {
 	const uint32_t nowFrameNo = static_cast<uint32_t>(currentFrame);
+	m_motionPointState.screenPoints.clear();
 
-	// 1. 全トラックの3D編集点マーカーを描画
+	// 1. 全トラックの3D編集点マーカーを描画しつつスクリーン座標をキャッシュ
 	for (const auto& track : charaMotion.m_motionList.GetList()) {
 		if (track.keys.empty()) continue;
 
-		const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, track);
-		const Util::Matrix4x4 pointWorldMat = track.Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat;
-		const DxLib::VECTOR screenPos = DxLib::ConvWorldPosToScreenPos(pointWorldMat.pos().get());
+		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(chara, track, currentFrame);
+		const DxLib::VECTOR screenPos = DxLib::ConvWorldPosToScreenPos(worldPos.get());
 
 		if (screenPos.z <= 0.0f || screenPos.z >= 1.0f) continue;
+
+		m_motionPointState.screenPoints.push_back({
+			track.name,
+			screenPos.x,
+			screenPos.y,
+			screenPos.z,
+			worldPos
+			});
 
 		const int sx = static_cast<int>(screenPos.x);
 		const int sy = static_cast<int>(screenPos.y);
