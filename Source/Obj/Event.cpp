@@ -15,8 +15,14 @@ public:
 	using EventBase<CharaAnim::Wait>::EventBase;
 	virtual ~EventWait() = default;
 public:
-	void OnEndAnimation(Chara* pChara) override {
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Ready);
+	}
+	void OnWatchButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::WaitGlove);
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
 	}
 };
 
@@ -45,7 +51,7 @@ public:
 	virtual ~EventAway() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Ready);
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
 	}
 };
 
@@ -114,6 +120,10 @@ public:
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
 		pChara->StartReload();
+	}
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->m_CanShot = false;
+		pChara->ChangeCharaMotion(CharaAnim::Away);
 	}
 };
 

@@ -15,12 +15,18 @@ public:
 public:
 	virtual void OnStartAnimation(Chara*) {}
 	virtual void OnEndAnimation(Chara*) {}
+
 	virtual void OnPressADSButton(Chara*) {}
 	virtual void OnReleaseADSButton(Chara*) {}
+
 	virtual void OnTriggerShotButton(Chara*) {}
 	virtual void OnReleaseShotButton(Chara*) {}
+
 	virtual void OnWatchButton(Chara*) {}
+
 	virtual void OnTriggerReloadButton(Chara*) {}
+
+	virtual void OnTriggerChangeWeaponButton(Chara*) {}
 public:
 	virtual CharaAnim GetAnimType() const = 0;
 };
@@ -76,6 +82,10 @@ public:
 
 		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Watch)) {
 			m_pNowEvent->OnWatchButton(pChara);
+		}
+
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::ChangeWeapon)) {
+			m_pNowEvent->OnTriggerChangeWeaponButton(pChara);
 		}
 
 		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Reload)) {
