@@ -249,6 +249,11 @@ struct VmdMorphRecord {
 	uint32_t frameNo;
 	float weight;
 };
+struct VmdWatchRecord {
+	char name[15];
+	uint32_t frameNo;
+	bool isActive;
+};
 #pragma pack(pop)
 
 // ==========================================
@@ -388,6 +393,36 @@ public:
 		float t = static_cast<float>(p.GetFrameNo() - p1.GetFrameNo()) / static_cast<float>(p2.GetFrameNo() - p1.GetFrameNo());
 		float interp = p1.weight + (p2.weight - p1.weight) * t;
 		return std::abs(p.weight - interp) / epsilon;
+	}
+};
+// モーフ（表情・カスタムウェイトトラック）用キーフレームデータ
+class WatchKey : public KeyframeBase<WatchKey, VmdWatchRecord> {
+	friend class KeyframeBase<WatchKey, VmdWatchRecord>;
+public:
+	bool isActive{ true };
+protected:
+	void LerpSub(const WatchKey* pStart, const WatchKey* pEnd, float ratio) override {
+		isActive = pStart->isActive;
+	}
+	void GetSub(const VmdWatchRecord& data) override { isActive = data.isActive; }
+public:
+	std::string SerializePayload() const override { return isActive ? "true" : "false"; }
+	bool DeserializePayload(const std::vector<std::string>& parts) override {
+		if (parts.size() < 3) return false;
+		try {
+			isActive = parts[2] == "true";
+			return true;
+		}
+		catch (...) {
+			return false;
+		}
+	}
+	bool IsDefault(float epsilon) const override { return false; }
+	const auto& GetisActive() const noexcept { return isActive; }
+
+	// SimplifyByRDP法によるキーフレーム削減用の正規化誤差計算
+	static float CalcNormalizedError(const WatchKey& p, const WatchKey& p1, const WatchKey& p2, float epsilon, float /*unused*/) {
+		return 0.f;
 	}
 };
 
@@ -682,18 +717,32 @@ public:
 	}
 };
 
+// モーフ・カスタムウェイトトラックリスト（スリング・手持ち・弾薬補間ウェイト等もここで管理）
+class WatchList : public TrackListBase<WatchKey, VmdWatchRecord> {
+public:
+	void OnAfterSetup() override {
+		for (auto& track : m_tracks) track.Sort();
+		//todo:targetId
+	}
+	// VMDファイルからモーフ（表情）データのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		//そんなものはない
+	}
+};
 class Chara;
 class CharaMotion {
 public:
 	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
+	WatchList m_watchList;
 public:
 	void LoadDat(const std::string& Path, const Chara*);
 	void Save(const std::string& Path) {
 		m_animList.Save((Path + "/anim.dat").c_str());
 		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());
 		m_motionList.Save((Path + "/motion.dat").c_str());
+		m_watchList.Save((Path + "/drawobj.dat").c_str());
 	}
 	void SaveRange(const std::string& Path, uint32_t startFrame, uint32_t endFrame) {
 		{
@@ -710,6 +759,11 @@ public:
 			MotionList tmp;
 			MotionList::ExtractRange(m_motionList, &tmp, startFrame, endFrame);
 			tmp.Save((Path + "/motion.dat").c_str());
+		}
+		{
+			WatchList tmp;
+			WatchList::ExtractRange(m_watchList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/drawobj.dat").c_str());
 		}
 	}
 public:

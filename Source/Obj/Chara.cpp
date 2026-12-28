@@ -298,5 +298,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
 		Util::Easing(&easing, charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
 		a.model.SetMatrix(easing * GetGun().model.GetMatrix());
+
+		a.model.SetOpacityRate(charaMotion.m_watchList.GetNow(Name, frame).GetisActive() ? 1.f : 0.f);
 	}
 }

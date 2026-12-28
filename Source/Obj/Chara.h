@@ -100,7 +100,7 @@ private:
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
 public:
-	const auto& GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
+	const auto GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
 	const auto& GetGun() const noexcept { return gun; }
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
@@ -109,13 +109,13 @@ public:
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {
 			m_CanShot = false;
-			bool Rand = (GetAmmoLimit() - m_AmmoCount) % 2 == 0;
+			bool select = (GetAmmoLimit() - m_AmmoCount) % 2 == 0;
 
 			if (m_AmmoCount > 0) {
-				ChangeCharaMotion(Rand ? CharaAnim::Load2Start : CharaAnim::Load1Start);
+				ChangeCharaMotion(select ? CharaAnim::Load2Start : CharaAnim::Load1Start);
 			}
 			else {
-				ChangeCharaMotion(Rand ? CharaAnim::Load2Empty : CharaAnim::Load1Empty);
+				ChangeCharaMotion((select && GetRand(100) < 50) ? CharaAnim::Load2Empty : CharaAnim::Load1Empty);
 			}
 			return true;
 		}
