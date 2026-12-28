@@ -70,6 +70,8 @@ private:
 	Util::Matrix4x4 m_CharaLeftHandEasingMat;
 	std::unique_ptr<EventManager> eventManager;
 
+	Util::Matrix4x4 m_UpperLocalRot;
+
 	bool						m_SwitchShake{ false };
 	float						m_SendShakeTime{ 1.f };
 	float						m_SendShakePower{ 1.f };

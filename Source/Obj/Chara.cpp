@@ -60,6 +60,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
 
 		m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
+
+		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);
 		//移動処理
 		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
 			m_FrontInput += (1.f / 0.25f) / 60.f;
@@ -122,7 +124,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 
 		SetBoneLocalMatrix(CharaBone::UpperBody,
 			GetBoneLocalMat(CharaBone::UpperBody).rotation() *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) *
+			m_UpperLocalRot *
 			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
 		);
 		//指アニメ
@@ -133,14 +135,14 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
 		model.FlipAnimAll();
 	}
-	//撃てる時の回転をこれに寄せる
 	auto BaseMat = GetBoneWorldMat(CharaBone::UpperBody);
-	auto baseGuuDataMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
-	Util::Matrix4x4 cameraLocalMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad) * BaseMat.inverse();
+	auto baseGunLocalMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
+	//撃てる時の回転をこれに寄せる
+	auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
 	if (m_CanShot) {
-		baseGuuDataMat = cameraLocalMat.rotation() * Util::Matrix4x4::Mtrans(baseGuuDataMat.pos());
+		baseGunLocalMat = AimLocal * Util::Matrix4x4::Mtrans(baseGunLocalMat.pos());
 	}
-	Util::Easing(&m_GunEasingMat, baseGuuDataMat, 0.75f);
+	Util::Easing(&m_GunEasingMat, baseGunLocalMat, 0.75f);
 
 
 	auto gunBaseMat = m_GunEasingMat * BaseMat;
@@ -203,24 +205,24 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		)
 	);
 	//FPSカメラ座標更新
-
-	auto GunMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * (gunBaseMat);
-
-	auto CamMat = Util::Lerp(
-		GetBoneWorldMat(CharaBone::RightEye)* BaseMat.inverse(),
-		GunMat * BaseMat.inverse(), m_ADSPer);
-
+	auto GunLocalMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
+	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
+	auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
 	if (m_CanShot) {
-		CamMat = (GunMat * BaseMat.inverse()).rotation() * Util::Matrix4x4::Mtrans(CamMat.pos());
+		//銃の方を向く
+		CamMatLocal = GunLocalMat.rotation() * Util::Matrix4x4::Mtrans(CamMatLocal.pos());
 	}
+	CamMatLocal = Util::Matrix4x4::Axis1(AimLocal.yvec(), CamMatLocal.zvec(), CamMatLocal.pos());//真上固定
 
-	CamMat = CamMat.rotation() *
+	CamMatLocal = CamMatLocal.rotation() *
 		Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal)) *
-		Util::Matrix4x4::Mtrans(CamMat.pos());
+		Util::Matrix4x4::Mtrans(CamMatLocal.pos());
 
+	m_CamMatLocal = m_CamMatLocal.rotation();
+	Util::Easing(&m_CamMatLocal, CamMatLocal.rotation(), 0.9f);
+	m_CamMatLocal = m_CamMatLocal * Util::Matrix4x4::Mtrans(CamMatLocal.pos());
 
-	Util::Easing(&m_CamMatLocal, CamMat.rotation(), 0.9f);
-	m_CamMat = m_CamMatLocal * Util::Matrix4x4::Mtrans(CamMat.pos()) * BaseMat;
+	m_CamMat = m_CamMatLocal  * BaseMat;
 
 	//弾の座標を渡す
 	for (auto& a : ammo) {
