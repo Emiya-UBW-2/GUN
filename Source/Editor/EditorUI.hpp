@@ -106,11 +106,18 @@ class MorphEditorUI {
 		int framesSinceLastClick = 999;
 		int lastClickX = 0;
 		int lastClickY = 0;
+
+		// ホイール連続回転時のアンドゥ履歴まとめ用（60F以内は同一操作とみなす）
+		int wheelUndoTimer = 0;
+		std::string wheelUndoTrackName;
+		uint32_t wheelUndoFrameNo = 0;
+
 		mutable std::vector<ScreenPointCache> screenPoints;
 		mutable Util::VECTOR3D cachedWorldPerPixelX{};
 		mutable Util::VECTOR3D cachedWorldPerPixelY{};
-		mutable Util::VECTOR3D cachedLocalViewAxis{ Util::VECTOR3D::forward() }; // 選択点のローカル空間でのカメラ視線軸
+		mutable Util::VECTOR3D cachedLocalViewAxis{ Util::VECTOR3D::forward() };
 	};
+
 
 	int m_fontHandle = -1;
 	std::vector<MorphSlider> m_sliders;

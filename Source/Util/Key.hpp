@@ -574,6 +574,7 @@ namespace Util {
 	enum class EnumMenu :size_t {
 		Esc,
 		Diside,
+		Wheel,
 		Cancel,
 		LEFT,
 		UP,
@@ -727,6 +728,7 @@ namespace Util {
 					AssignID(EnumMenu::RIGHT, 0, EnumInput::Key_D);
 					AssignID(EnumMenu::DOWN, 0, EnumInput::Key_S);
 					//追加分
+					AssignID(EnumMenu::Wheel, 0, EnumInput::Mouse_Middle);
 					AssignID(EnumMenu::LCtrl, 0, EnumInput::Key_LCONTROL);
 					AssignID(EnumMenu::Reset, 0, EnumInput::Key_R);
 					AssignID(EnumMenu::Space, 0, EnumInput::Key_SPACE);

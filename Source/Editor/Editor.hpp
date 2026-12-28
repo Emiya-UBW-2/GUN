@@ -46,10 +46,10 @@ public:
 
 		// カメラ更新（UI以外の場所で右ドラッグ開始した時のみ回転）
 		{
-			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && !uiResult.rightClickedOnUi) {
+			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Wheel) && !uiResult.rightClickedOnUi) {
 				m_IsCameraRotating = true;
 			}
-			if (Util::KeyParam::Instance()->GetMenuKeyRelease(Util::EnumMenu::Cancel)) {
+			if (Util::KeyParam::Instance()->GetMenuKeyRelease(Util::EnumMenu::Wheel)) {
 				m_IsCameraRotating = false;
 			}
 

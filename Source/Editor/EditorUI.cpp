@@ -327,6 +327,9 @@ Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const CharaMotion& charaMo
 bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara,
 	float& currentFrame, float maxFrame, bool& rightClickedOnUi) {
 	++m_motionPointState.framesSinceLastClick;
+	if (m_motionPointState.wheelUndoTimer > 0) {
+		--m_motionPointState.wheelUndoTimer;
+	}
 	m_motionPointState.hoveredTrackName.clear();
 
 	const float mouseX = static_cast<float>(Util::KeyParam::Instance()->GetMouseX());
@@ -419,22 +422,42 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		return true;
 	}
 
-	// 5. 選択中トラックをマウスホイールで視線軸まわりに5度単位で回転
+	// 5. 選択中トラックをマウスホイールで5度単位回転（X/Y/Zキー押下時は各ローカル軸、未押下時は視線軸）
 	if (!m_motionPointState.selectedTrackName.empty()) {
 		const int wheelRot = DxLib::GetMouseWheelRotVol();
 		if (wheelRot != 0) {
 			auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
 			if (track) {
-				m_motionUndoHistory.PushSnapshot(charaMotion.m_motionList);
+				const uint32_t frameNo = uint32_t(currentFrame);
+				const bool isSameWheelSession = (m_motionPointState.wheelUndoTimer > 0 &&
+					m_motionPointState.wheelUndoTrackName == track->name &&
+					m_motionPointState.wheelUndoFrameNo == frameNo);
+
+				if (!isSameWheelSession) {
+					m_motionUndoHistory.PushSnapshot(charaMotion.m_motionList);
+				}
+				m_motionPointState.wheelUndoTimer = 60;
+				m_motionPointState.wheelUndoTrackName = track->name;
+				m_motionPointState.wheelUndoFrameNo = frameNo;
+
+				Util::VECTOR3D rotAxis = m_motionPointState.cachedLocalViewAxis;
+				if (Util::KeyParam::Instance()->GetKeyPress(Util::EnumInput::Key_X, true)) {
+					rotAxis = Util::VECTOR3D::right();
+				}
+				else if (Util::KeyParam::Instance()->GetKeyPress(Util::EnumInput::Key_Y, true)) {
+					rotAxis = Util::VECTOR3D::up();
+				}
+				else if (Util::KeyParam::Instance()->GetKeyPress(Util::EnumInput::Key_Z, true)) {
+					rotAxis = Util::VECTOR3D::forward();
+				}
 
 				const float rotRad = Util::deg2rad(5.0f * float(wheelRot));
-				const Util::Matrix4x4 deltaRot = Util::Matrix4x4::RotAxis(m_motionPointState.cachedLocalViewAxis, rotRad);
+				const Util::Matrix4x4 deltaRot = Util::Matrix4x4::RotAxis(rotAxis, rotRad);
 
 				Util::Matrix4x4 updatedLocalMat = track->Evaluate(currentFrame).GetLocalMatrix();
 				const Util::VECTOR3D localPos = updatedLocalMat.pos();
 				updatedLocalMat = (updatedLocalMat.rotation() * deltaRot) * Util::Matrix4x4::Mtrans(localPos);
 
-				const uint32_t frameNo = uint32_t(currentFrame);
 				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MotionKey& k) {
 					return k.GetFrameNo() == frameNo;
 					});
@@ -515,6 +538,28 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 	if (m_motionPointState.selectedTrackName.empty()) return;
 	const auto* selectedTrack = charaMotion.m_motionList.Get(m_motionPointState.selectedTrackName);
 	if (!selectedTrack) return;
+	// 選択点の3D空間上にローカルX(赤)/Y(緑)/Z(青)軸を描画
+	{
+		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(charaMotion, chara, *selectedTrack, currentFrame);
+		Util::Matrix4x4 worldRot = Util::Matrix4x4::identity();
+		const int targetId = selectedTrack->GetTargetId();
+		if (targetId >= 0 && targetId < int(CharaBone::Max)) {
+			worldRot = chara.GetBoneWorldMat(CharaBone(targetId)).rotation();
+		}
+		else {
+			const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, *selectedTrack, currentFrame);
+			worldRot = (selectedTrack->Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat).rotation();
+		}
+
+		constexpr float kAxisLen = 3.0f;
+		const Util::VECTOR3D axisX = worldPos + worldRot.xvec() * kAxisLen;
+		const Util::VECTOR3D axisY = worldPos + worldRot.yvec() * kAxisLen;
+		const Util::VECTOR3D axisZ = worldPos + worldRot.zvec() * kAxisLen;
+
+		DxLib::DrawLine3D(worldPos.get(), axisX.get(), DxLib::GetColor(255, 40, 40)); // X軸: 赤
+		DxLib::DrawLine3D(worldPos.get(), axisY.get(), DxLib::GetColor(40, 255, 40)); // Y軸: 緑
+		DxLib::DrawLine3D(worldPos.get(), axisZ.get(), DxLib::GetColor(40, 140, 255)); // Z軸: 青
+	}
 
 	const float startF = currentFrame - kGraphHalfRangeF;
 	const float endF = currentFrame + kGraphHalfRangeF;
@@ -957,7 +1002,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 			"[Space] 再生 / 一時停止",
 			"[A / D] 1F戻る / 進む (長押し連続)",
 			"[R] 先頭(0F)へリセット",
-			"[右ドラッグ] カメラ回転",
+			"[中ドラッグ] カメラ回転",
 			"[左ドラッグ] スライダー値変更",
 			"[右クリック] グラフ表示切替 (背景で解除)",
 			"[3D編集点] 左ドラッグ:スクリーン平行移動 / 右クリック:打点グラフ",
