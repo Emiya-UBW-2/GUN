@@ -29,7 +29,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			scene->Update();
 		}
 		manager.SetScreen();
-		scene->GetCamera3DInfo().FlipCamInfo();
+		scene->GetCamera3D().GetCameraForDraw().FlipCamInfo();
 		{
 			scene->Draw();
 		}

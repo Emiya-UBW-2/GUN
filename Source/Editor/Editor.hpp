@@ -36,7 +36,7 @@ public:
 		editorUi.Init();
 		DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
 	}
-	void Update() override {
+	void UpdateSub() override {
 		// UI更新
 		auto uiResult = editorUi.Update(m_CharaMotion, m_CurrentFrame);
 		if (uiResult.stopPlayback) {
@@ -63,13 +63,13 @@ public:
 
 			Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
 			Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
-			m_Camera3DInfo.SetCamPos(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target, Util::VECTOR3D::up());
-			m_Camera3DInfo.SetCamInfo(Util::deg2rad(45), 12.5f * 0.01f, 12.5f * 70.f);
+			m_Camera3D.SetCamPos(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target, Util::VECTOR3D::up());
+			m_Camera3D.SetCamInfo(Util::deg2rad(45), 12.5f * 0.01f, 12.5f * 70.f);
 			//FPS
 			//*
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
-			m_Camera3DInfo.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
-			m_Camera3DInfo.SetCamInfo(Util::deg2rad(90), 12.5f * 0.01f, 12.5f * 70.f);
+			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
+			m_Camera3D.SetCamInfo(Util::deg2rad(90), 12.5f * 0.01f, 12.5f * 70.f);
 			//*/
 		}
 

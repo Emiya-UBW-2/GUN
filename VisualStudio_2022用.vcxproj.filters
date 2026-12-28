@@ -60,6 +60,9 @@
     <ClCompile Include="Source\Obj\ReferenceChara.cpp">
       <Filter>ソース ファイル\Obj</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Util\Camera.cpp">
+      <Filter>ソース ファイル\Util</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">
@@ -115,6 +118,9 @@
     </ClInclude>
     <ClInclude Include="Source\Obj\CharaEnum.h">
       <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Util\Camera.hpp">
+      <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

@@ -1,16 +1,22 @@
 ﻿#pragma once
 
 #include "Util.hpp"
+#include "Camera.hpp"
 
 class SceneBase {
 protected:
-	Camera3DInfo m_Camera3DInfo;
+	Camera::Camera3D m_Camera3D;
 public:
-	const auto& GetCamera3DInfo() const noexcept { return m_Camera3DInfo; }
+	const auto& GetCamera3D() const noexcept { return m_Camera3D; }
+protected:
+	virtual void UpdateSub() = 0;
 public:
 	virtual void Load() = 0;
 	virtual void StartUpdate() = 0;
-	virtual void Update() = 0;
+	void Update() {
+		UpdateSub();
+		m_Camera3D.Update();
+	}
 	virtual void Draw() = 0;
 	virtual void Dispose() = 0;
 };

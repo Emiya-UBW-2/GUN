@@ -167,6 +167,7 @@
     <ClCompile Include="Source\Obj\Obj.cpp" />
     <ClCompile Include="Source\Obj\ReferenceChara.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
+    <ClCompile Include="Source\Util\Camera.cpp" />
     <ClCompile Include="Source\Util\Key.cpp" />
     <ClCompile Include="Source\Util\MV1.cpp" />
     <ClCompile Include="Source\Util\Util.cpp" />
@@ -183,6 +184,7 @@
     <ClInclude Include="Source\Obj\Obj.h" />
     <ClInclude Include="Source\Obj\ReferenceChara.h" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
+    <ClInclude Include="Source\Util\Camera.hpp" />
     <ClInclude Include="Source\Util\Enum.hpp" />
     <ClInclude Include="Source\Util\FileStream.hpp" />
     <ClInclude Include="Source\Util\json.hpp" />

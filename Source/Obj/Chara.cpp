@@ -54,7 +54,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		m_XRad -= Util::deg2rad(static_cast<float>(mouseY - kWindowHeight / 2) * 0.1f);
 		DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
 
-		m_XRad = std::clamp(m_XRad, Util::deg2rad(-60.f), Util::deg2rad(60.f));
+		m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
 		//移動処理
 		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
 			m_FrontInput += (1.f / 0.25f) / 60.f;
@@ -115,18 +115,11 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 			}
 		}
 
-		//リコイル反映
-		{
-			SetBoneLocalMatrix(CharaBone::UpperBody,
-				GetBoneLocalMat(CharaBone::UpperBody).rotation() *
-				Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad + Util::deg2rad(m_VisualRecoil / 2.f * m_AddRecoilPowerReal)) *
-				Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
-			);
-			SetBoneLocalMatrix(CharaBone::Head,
-				Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil / 2.f * m_AddRecoilPowerReal))
-				* GetBoneLocalMat(CharaBone::Head));
-		}
-
+		SetBoneLocalMatrix(CharaBone::UpperBody,
+			GetBoneLocalMat(CharaBone::UpperBody).rotation() *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) *
+			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
+		);
 		//指アニメ
 		for (const auto& track : charaMotion.m_animList.GetList()) {
 			if (track.GetTargetId() == -1) continue;
@@ -146,22 +139,19 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 
 
 	auto gunBaseMat = m_GunEasingMat * BaseMat;
-	//
 	//リコイルを追加
-	{
-		gunBaseMat =
-			(
-				Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VerticalRecoil * m_AddRecoilPowerReal)) *
-				Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
-				Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
+	auto gunMat =
+		(
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VerticalRecoil * m_AddRecoilPowerReal)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
+			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
 			) *
-			gunBaseMat;
-	}
+		gunBaseMat;
 	// 銃・弾薬の更新
 	{
 		//移動処理
 		gun.model.SetMatrix(Util::Lerp(
-			gunBaseMat,
+			gunMat,
 			GetSlingMat(),
 			charaMotion.m_animList.GetNow("Sling", frame).GetWeight()
 		));
@@ -190,7 +180,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
 		GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
 		Util::Lerp(
-			m_CharaRightHandEasingMat * gunBaseMat,
+			m_CharaRightHandEasingMat * gunMat,
 			gun.CalcRightHandGripMat(),
 			charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
 		)
@@ -202,19 +192,27 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
 		GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
 		Util::Lerp(
-			m_CharaLeftHandEasingMat * gunBaseMat,
+			m_CharaLeftHandEasingMat * gunMat,
 			gun.CalcLeftHandGripMat(),
 			charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
 		)
 	);
 	//FPSカメラ座標更新
+
+	auto GunMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * (gunBaseMat);
+
 	auto CamMat = Util::Lerp(
 		GetBoneWorldMat(CharaBone::RightEye)* BaseMat.inverse(),
-		GetGun().GetBoneWorldMat(GunBone::EyePos) * BaseMat.inverse(), m_ADSPer);
+		GunMat * BaseMat.inverse(), m_ADSPer);
 
 	if (m_CanShot) {
-		CamMat = (GetGun().GetBoneWorldMat(GunBone::EyePos) * BaseMat.inverse()).rotation() * Util::Matrix4x4::Mtrans(CamMat.pos());
+		CamMat = (GunMat * BaseMat.inverse()).rotation() * Util::Matrix4x4::Mtrans(CamMat.pos());
 	}
+
+	CamMat = CamMat.rotation() *
+		Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal)) *
+		Util::Matrix4x4::Mtrans(CamMat.pos());
+
 
 	Util::Easing(&m_CamMatLocal, CamMat.rotation(), 0.9f);
 	m_CamMat = m_CamMatLocal * Util::Matrix4x4::Mtrans(CamMat.pos()) * BaseMat;
