@@ -43,6 +43,7 @@ enum class CharaBone {
 	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
 	RightEye,
 	UpperBody, UpperBody2, Neck, Head, Eyes,
+	BottomBody,
 	LeftShoulderP, LeftHandTwist,
 	RightShoulderP, RightHandTwist,
 	LeftThumb0, LeftThumb1, LeftThumb2,
@@ -67,6 +68,7 @@ static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] 
 	"左手外部親", "右手外部親",
 	"右目",
 	"上半身", "上半身2", "首", "頭", "両目",
+	"下半身",
 	"左肩P", "左手捩",
 	"右肩P", "右手捩",
 	"左親指０", "左親指１", "左親指２",

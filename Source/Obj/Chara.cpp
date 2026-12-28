@@ -10,6 +10,9 @@ void Chara::Init() noexcept {
 	DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
 
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+
+	m_walkOfs.Load("data/anim/move.dat");
+	m_walkAnimFrame = 0.f;
 }
 
 void Chara::Update() noexcept {
@@ -85,6 +88,14 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 			m_SideInput = std::clamp(m_SideInput, -1.f, 1.f);
 			m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
+
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::Run)) {
+				m_RunPer += (1.f / 0.25f) / 60.f;
+			}
+			else {
+				m_RunPer -= (1.f / 0.25f) / 60.f;
+			}
+			m_RunPer = std::clamp(m_RunPer, 0.f, 1.f);
 		}
 
 		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);
@@ -94,15 +105,46 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			LocalVec = LocalVec.normalized();
 		}
 		Util::Easing(&m_LocalVec, LocalVec, 0.9f);
-
+		//歩き時の下半身制御
+		{
+			Util::VECTOR3D BottomVec = m_LocalVec * -1.f;
+			BottomVec.x *= 0.5f;
+			if (BottomVec.z < 0.f) {
+				BottomVec.x *= -1.f;
+			}
+			BottomVec.z = std::abs(BottomVec.z);
+			if (BottomVec.magnitude() == 0.f) {
+				BottomVec = Util::VECTOR3D::forward();
+			}
+			float rad = Util::VECTOR3D::Angle(Util::VECTOR3D::forward(), BottomVec);
+			if (rad > Util::deg2rad(60)) {
+				BottomVec = Util::VECTOR3D::forward();
+			}
+			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
+		}
+		m_WalkPer = m_LocalVec.magnitude();
 
 		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
-		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * m_Speed, Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
 		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
 
 		model.SetMatrix(Mat);
-		//歩行アニメ
-		model.SetAnim(0).SetPer(1.f);
+		//待機
+		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer));
+		//歩行
+		model.SetAnim(1).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(2).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(3).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
+		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 1.f);
+		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);
+
+
 		//ボーンアニメ
 		if (m_CharaBoneEasingMat.size() < m_BoneInfo.size()) {
 			m_CharaBoneEasingMat.resize(m_BoneInfo.size());
@@ -126,6 +168,13 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_UpperLocalRot *
 			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
 		);
+
+		SetBoneLocalMatrix(CharaBone::BottomBody,
+			GetBoneLocalMat(CharaBone::BottomBody).rotation()*
+			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVec)*
+			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::BottomBody).pos())
+		);
+
 		//指アニメ
 		for (const auto& track : charaMotion.m_animList.GetList()) {
 			if (track.GetTargetId() == -1) continue;
@@ -141,6 +190,26 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (m_CanShot) {
 		baseGunLocalMat = AimLocal * Util::Matrix4x4::Mtrans(baseGunLocalMat.pos());
 	}
+
+	m_walkAnimFrame += 30.f / 60.f * (m_WalkPer * m_BaseSpeed * 3.f);
+	if (m_walkAnimFrame > m_walkOfs.Get("WalkHandOffset")->GetTotalTime()) {
+		m_walkAnimFrame -= m_walkOfs.Get("WalkHandOffset")->GetTotalTime();
+	}
+	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 1.f);
+	if (m_runAnimFrame > m_walkOfs.Get("RunHandOffset")->GetTotalTime()) {
+		m_runAnimFrame -= m_walkOfs.Get("RunHandOffset")->GetTotalTime();
+	}
+	
+	baseGunLocalMat = baseGunLocalMat *
+		Util::Lerp(
+			Util::Matrix4x4::identity(),
+			Util::Lerp(
+				m_walkOfs.Get("WalkHandOffset")->Evaluate(m_walkAnimFrame).GetLocalMatrix(),
+				m_walkOfs.Get("RunHandOffset")->Evaluate(m_runAnimFrame).GetLocalMatrix(),
+				m_RunPer
+			),
+			m_WalkPer
+		);
 	Util::Easing(&m_GunEasingMat, baseGunLocalMat, 0.75f);
 
 

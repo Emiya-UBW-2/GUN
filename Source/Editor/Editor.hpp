@@ -34,6 +34,7 @@ public:
 		m_CharaMotion.LoadDat(BaseAnimPath, &chara);
 	}
 	void StartUpdate() override {
+		chara.Init();
 		editorUi.Init();
 		Util::KeyParam::Instance()->SetFixedMouse(false);
 	}

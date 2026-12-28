@@ -32,13 +32,23 @@ public:
 
 	float m_AddRecoilPowerBuffer{ 0.f };
 private:
+	MotionList m_walkOfs;
+	float m_walkAnimFrame{};
+	float m_runAnimFrame{};
+
 	float m_XRad = 0.f, m_YRad = 0.f;
 
 	float m_FrontInput = 0.f, m_SideInput = 0.f;
 	Util::VECTOR3D m_LocalVec{};
+	Util::VECTOR3D m_BottomVec{};
 	Util::VECTOR3D m_Pos{};
 
-	const float m_Speed = 1.f;
+	float m_WalkPer{};
+
+	float m_RunPer{};
+
+	const float m_BaseSpeed = 0.35f;
+	const float m_RunSpeed = 0.8f;
 
 	const float m_VisualRecoil{ 10.f };
 	const float m_VerticalRecoil{ 90.f };
@@ -99,11 +109,13 @@ public:
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {
 			m_CanShot = false;
+			bool Rand = GetRand(100) > 50;
+
 			if (m_AmmoCount > 0) {
-				ChangeCharaMotion(CharaAnim::Load1Start);
+				ChangeCharaMotion(Rand ? CharaAnim::Load2 : CharaAnim::Load1Start);
 			}
 			else {
-				ChangeCharaMotion(CharaAnim::Load1Empty);
+				ChangeCharaMotion(Rand ? CharaAnim::Load2 : CharaAnim::Load1Empty);
 			}
 			return true;
 		}
