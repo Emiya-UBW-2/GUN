@@ -90,9 +90,8 @@ class MorphEditorUI {
 
 	// 3Dモーション編集点の状態管理（"Tmp" トラック用）
 	struct MotionPointState {
-		std::string trackName = "Tmp";
-		bool isSelected = false;
-		bool isHovered = false;
+		std::string selectedTrackName;
+		std::string hoveredTrackName;
 		bool isDragging = false;
 		float screenZ = 0.5f; // スクリーン平行移動用の深度保持
 		Util::VECTOR3D dragStartWorldPos{};
@@ -123,7 +122,7 @@ class MorphEditorUI {
 	static bool IsMouseOverExportBtn(int mouseX, int mouseY) noexcept;
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
-	static Util::Matrix4x4 GetParentBoneWorldMat(const Chara& chara, int targetId) noexcept;
+	static Util::Matrix4x4 GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept;
 	bool UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
 	void DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 
