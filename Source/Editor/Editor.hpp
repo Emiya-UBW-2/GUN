@@ -19,7 +19,7 @@ class Editor :public SceneBase {
 	float m_CurrentFrame = 0.f;
 	bool m_IsPlaying = false;
 public:
-	const auto& GetCurrentFrame() const noexcept { return static_cast<float>(static_cast<int>(m_CurrentFrame)); }
+	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 public:
 	Editor() {}
 	virtual ~Editor() {}
@@ -53,7 +53,7 @@ public:
 
 			if (m_IsCameraRotating) {
 				m_YRad += Util::deg2rad(Util::KeyParam::Instance()->GetMouseMoveX());
-				m_XRad = std::clamp(m_XRad + Util::deg2rad(Util::KeyParam::Instance()->GetMouseMoveX()), Util::deg2rad(-45.f), Util::deg2rad(45.f));
+				m_XRad = std::clamp(m_XRad + Util::deg2rad(Util::KeyParam::Instance()->GetMouseMoveY()), Util::deg2rad(-45.f), Util::deg2rad(45.f));
 			}
 
 			Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
@@ -95,7 +95,7 @@ public:
 		//モデルに反映
 		{
 			// キャラクター更新
-			chara.Calc(m_CharaMotion, m_CurrentFrame);
+			chara.Calc(m_CharaMotion, m_CurrentFrame, false);
 			//薬莢のアニメは銃本体側の機能として用意
 			{
 				// 空薬莢は銃の中心基準でアニメーション再生

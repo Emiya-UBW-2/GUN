@@ -18,11 +18,11 @@ void Chara::Update() noexcept {
 		//モデルに反映
 		Util::Easing(&m_ADSPer, m_IsADS ? 1.f : 0.f, 0.9f);
 		// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
-		Calc(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
+		Calc(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame(), true);
 	}
 }
 
-void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
+void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) noexcept {
 	float Limit = std::clamp(static_cast<float>(charaMotion.GetAnimTotalTime()), 1.f, 5.f);
 	float BlendPer = std::clamp(frame / Limit, 0.f, 1.f);//10フレームで混ざるように
 	if (charaMotion.GetAnimTotalTime() == 0.f) {
@@ -53,39 +53,42 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 	}
 	// キャラクター更新
 	{
-		m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
-		m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
-		m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
+		if (IsControl) {
+			m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
+			m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
+			m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
+
+			//移動処理
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
+				m_FrontInput += (1.f / 0.25f) / 60.f;
+			}
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W)) {
+				m_FrontInput += -(1.f / 0.25f) / 60.f;
+			}
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
+				m_FrontInput += (m_FrontInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
+				if (std::abs(m_FrontInput) <= (1.f / 0.25f) / 60.f) {
+					m_FrontInput = 0.f;
+				}
+			}
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
+				m_SideInput += -(1.f / 0.25f) / 60.f;
+			}
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A)) {
+				m_SideInput += (1.f / 0.25f) / 60.f;
+			}
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
+				m_SideInput += (m_SideInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
+				if (std::abs(m_SideInput) <= (1.f / 0.25f) / 60.f) {
+					m_SideInput = 0.f;
+				}
+			}
+			m_SideInput = std::clamp(m_SideInput, -1.f, 1.f);
+			m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
+		}
 
 		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);
-		//移動処理
-		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
-			m_FrontInput += (1.f / 0.25f) / 60.f;
-		}
-		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W)) {
-			m_FrontInput += -(1.f / 0.25f) / 60.f;
-		}
-		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
-			m_FrontInput += (m_FrontInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
-			if (std::abs(m_FrontInput) <= (1.f / 0.25f) / 60.f) {
-				m_FrontInput = 0.f;
-			}
-		}
-		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
-			m_SideInput += -(1.f / 0.25f) / 60.f;
-		}
-		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A)) {
-			m_SideInput += (1.f / 0.25f) / 60.f;
-		}
-		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
-			m_SideInput += (m_SideInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
-			if (std::abs(m_SideInput) <= (1.f / 0.25f) / 60.f) {
-				m_SideInput = 0.f;
-			}
-		}
 
-		m_SideInput = std::clamp(m_SideInput, -1.f, 1.f);
-		m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
 		auto LocalVec = Util::VECTOR3D::vget(m_SideInput, 0.f, m_FrontInput) * -1.f;
 		if (LocalVec.magnitude() > 1.f) {
 			LocalVec = LocalVec.normalized();

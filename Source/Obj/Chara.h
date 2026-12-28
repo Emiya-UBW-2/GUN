@@ -94,7 +94,7 @@ public:
 	const auto& GetGun() const noexcept { return gun; }
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
-	void Calc(const CharaMotion& charaMotion, float frame) noexcept;
+	void Calc(const CharaMotion& charaMotion, float frame, bool IsControl) noexcept;
 public:
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {
