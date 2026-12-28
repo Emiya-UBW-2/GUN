@@ -131,8 +131,8 @@ class MorphEditorUI {
 	static bool IsMouseOverExportBtn() noexcept;
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
-	static Util::Matrix4x4 GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept;
-	static Util::VECTOR3D CalcMotionPointWorldPos(const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
+	static Util::Matrix4x4 GetMotionPointParentWorldMat(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
+	static Util::VECTOR3D CalcMotionPointWorldPos(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
 	bool UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
 	void DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 

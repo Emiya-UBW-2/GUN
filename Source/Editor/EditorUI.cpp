@@ -284,10 +284,10 @@ bool MorphEditorUI::SelectFolderDialog(std::string& outPath, const std::string& 
 	}
 	return ok;
 }
-Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept {
+Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
 	const int targetId = track.GetTargetId();
-	if (targetId >= 0 && targetId < static_cast<int>(CharaBone::Max)) {
-		const auto bone = static_cast<CharaBone>(targetId);
+	if (targetId >= 0 && targetId < int(CharaBone::Max)) {
+		const auto bone = CharaBone(targetId);
 		const int boneId = chara.GetBoneInfo(bone).boneId;
 		if (boneId != -1) {
 			const int parentFrame = chara.model.GetFrameParent(boneId);
@@ -298,23 +298,28 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const Chara& chara, 
 		return chara.model.GetMatrix();
 	}
 
-	// ボーン以外の特殊トラック（RIGHTARM / LEFTARM / GunBaseMat / AmmoMat*）の基準行列
+	// GunBaseMat は UpperBody 基準
 	if (track.name == "GunBaseMat") {
 		return chara.GetBoneWorldMat(CharaBone::UpperBody);
 	}
-	if (track.name == "RIGHTARM" || track.name == "LEFTARM" || track.name.rfind("AmmoMat", 0) == 0) {
+	// RIGHTARM / LEFTARM は GunBaseMat の子
+	if (track.name == "RIGHTARM" || track.name == "LEFTARM") {
+		const Util::Matrix4x4 gunBaseMat = charaMotion.m_motionList.GetNow("GunBaseMat", currentFrame).GetLocalMatrix() * chara.GetBoneWorldMat(CharaBone::UpperBody);
+		return gunBaseMat;
+	}
+	// AmmoMat* は銃本体基準
+	if (track.name.rfind("AmmoMat", 0) == 0) {
 		return chara.GetGun().model.GetMatrix();
 	}
 	return chara.model.GetMatrix();
 }
 
-Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
+Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
 	const int targetId = track.GetTargetId();
-	if (targetId >= 0 && targetId < static_cast<int>(CharaBone::Max)) {
-		// 通常ボーンは回転差分トラックのため、現在のボーンワールド位置を表示・ドラッグ基準にする
-		return chara.GetBoneWorldMat(static_cast<CharaBone>(targetId)).pos();
+	if (targetId >= 0 && targetId < int(CharaBone::Max)) {
+		return chara.GetBoneWorldMat(CharaBone(targetId)).pos();
 	}
-	const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, track);
+	const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, track, currentFrame);
 	const Util::Matrix4x4 pointWorldMat = track.Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat;
 	return pointWorldMat.pos();
 }
@@ -374,7 +379,47 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		m_motionPointState.isDragging = false;
 	}
 
-	// 4.5. 選択中トラックをマウスホイールで視線軸まわりに5度単位で回転
+	// 4. ドラッグ中は GetMouseMoveX / GetMouseMoveY でスクリーン平面に平行移動
+	if (m_motionPointState.isDragging && !m_motionPointState.selectedTrackName.empty()) {
+		const float moveX = float(Util::KeyParam::Instance()->GetMouseMoveX());
+		const float moveY = float(Util::KeyParam::Instance()->GetMouseMoveY());
+
+		if (moveX != 0.0f || moveY != 0.0f) {
+			auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
+			if (track) {
+				const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, *track, currentFrame);
+				const Util::VECTOR3D worldDelta =
+					m_motionPointState.worldPerPixelX * moveX +
+					m_motionPointState.worldPerPixelY * moveY;
+
+				const Util::Matrix4x4 parentRotInv = parentWorldMat.rotation().inverse();
+				const Util::VECTOR3D localDelta = Util::Matrix4x4::Vtrans(worldDelta, parentRotInv);
+
+				Util::Matrix4x4 updatedLocalMat = track->Evaluate(currentFrame).GetLocalMatrix();
+				const Util::VECTOR3D newLocalPos = updatedLocalMat.pos() + localDelta;
+				updatedLocalMat = updatedLocalMat.rotation() * Util::Matrix4x4::Mtrans(newLocalPos);
+
+				const uint32_t frameNo = uint32_t(currentFrame);
+				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MotionKey& k) {
+					return k.GetFrameNo() == frameNo;
+					});
+				if (it != track->keys.end()) {
+					it->localMatrix = updatedLocalMat;
+				}
+				else {
+					MotionKey newKey{};
+					newKey.frameNo = frameNo;
+					newKey.localMatrix = updatedLocalMat;
+					newKey.interpolation = kDefaultVmdInterpolation;
+					track->keys.push_back(newKey);
+					track->Sort();
+				}
+			}
+		}
+		return true;
+	}
+
+	// 5. 選択中トラックをマウスホイールで視線軸まわりに5度単位で回転
 	if (!m_motionPointState.selectedTrackName.empty()) {
 		const int wheelRot = DxLib::GetMouseWheelRotVol();
 		if (wheelRot != 0) {
@@ -420,7 +465,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 	for (const auto& track : charaMotion.m_motionList.GetList()) {
 		if (track.keys.empty()) continue;
 
-		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(chara, track, currentFrame);
+		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(charaMotion, chara, track, currentFrame);
 		const DxLib::VECTOR screenPos = DxLib::ConvWorldPosToScreenPos(worldPos.get());
 
 		if (screenPos.z <= 0.0f || screenPos.z >= 1.0f) continue;
@@ -525,13 +570,19 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 			DxLib::DrawFormatStringToHandle(kx - 10, kGraphY + 4, keyColor, m_fontHandle, "%uF", key.GetFrameNo());
 		}
 	}
-	const Util::VECTOR3D curLocalPos = selectedTrack->Evaluate(currentFrame).GetLocalMatrix().pos();
+	const Util::Matrix4x4 curLocalMat = selectedTrack->Evaluate(currentFrame).GetLocalMatrix();
+	const Util::VECTOR3D curLocalPos = curLocalMat.pos();
+	float radX = 0.0f, radY = 0.0f, radZ = 0.0f;
+	curLocalMat.rotation().GetRadian(&radX, &radY, &radZ);
+
 	DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, DxLib::GetColor(0, 255, 0), FALSE);
 	DxLib::DrawFormatStringToHandle(kGraphX, kGraphY - 18, DxLib::GetColor(0, 255, 0), m_fontHandle,
-		"[Motion:%s] Keys:%zu Pos(%.2f, %.2f, %.2f)",
-		selectedTrack->name.c_str(), selectedTrack->keys.size(), curLocalPos.x, curLocalPos.y, curLocalPos.z);
+		"[Motion:%s] Keys:%zu Pos(%.2f, %.2f, %.2f) Rot(%.1f, %.1f, %.1f)",
+		selectedTrack->name.c_str(), selectedTrack->keys.size(),
+		curLocalPos.x, curLocalPos.y, curLocalPos.z,
+		Util::rad2deg(radX), Util::rad2deg(radY), Util::rad2deg(radZ));
 
-	// 2. 次フレームのドラッグ移動用に、選択中またはホバー中の点の深度での「1pxあたりのワールド移動量」をキャッシュ
+	// 1. 次フレームのドラッグ移動用に、選択中またはホバー中の点の深度での「1pxあたりのワールド移動量」をキャッシュ
 	const std::string& targetCacheTrack = !m_motionPointState.selectedTrackName.empty()
 		? m_motionPointState.selectedTrackName
 		: m_motionPointState.hoveredTrackName;
@@ -544,12 +595,11 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 				m_motionPointState.cachedWorldPerPixelX = wx - w0;
 				m_motionPointState.cachedWorldPerPixelY = wy - w0;
 
-				// カメラ位置から選択点へ向かうワールド視線ベクトルを親ボーン空間の軸に変換
 				const Util::VECTOR3D camPos = DxLib::GetCameraPosition();
 				const Util::VECTOR3D worldViewDir = (sp.worldPos - camPos).normalized();
 				const auto* cacheTrack = charaMotion.m_motionList.Get(targetCacheTrack);
 				if (cacheTrack) {
-					const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, *cacheTrack);
+					const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, *cacheTrack, currentFrame);
 					const Util::VECTOR3D localAxis = Util::Matrix4x4::Vtrans(worldViewDir, parentWorldMat.rotation().inverse());
 					if (localAxis.sqrMagnitude() > 1e-6f) {
 						m_motionPointState.cachedLocalViewAxis = localAxis.normalized();
@@ -560,7 +610,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 		}
 	}
 
-	// 3. 右クリック選択中のトラックがあれば左下にキー打点フレームグラフを描画
+	// 2. 右クリック選択中のトラックがあれば左下にキー打点フレームグラフを描画
 	if (m_motionPointState.selectedTrackName.empty()) return; 
 }
 bool MorphEditorUI::UpdateTimeline(
