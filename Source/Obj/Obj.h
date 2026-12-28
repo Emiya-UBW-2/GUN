@@ -107,6 +107,8 @@ public:
 
 // 弾薬・空薬莢モデルクラス
 class Ammo : public ModelBase<AmmoBone> {
+public:
+	bool isDraw{ true };
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }

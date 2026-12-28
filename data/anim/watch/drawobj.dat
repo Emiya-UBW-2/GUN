@@ -1,6 +1,8 @@
-AmmoMat0:0:true
+AmmoMat0:0:false
+AmmoMat0:102:true
 
-AmmoMat1:0:true
+AmmoMat1:0:false
+AmmoMat1:102:true
 
 AmmoMat2:0:false
 

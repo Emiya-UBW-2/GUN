@@ -778,7 +778,10 @@ namespace Util {
 			}
 
 			this->m_InputType = InputType::KeyBoard;
-			DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
+
+			m_PrevMouseX = kWindowWidth / 2;
+			m_PrevMouseY = kWindowHeight / 2;
+			DxLib::SetMousePoint(m_PrevMouseX, m_PrevMouseY);
 		}
 		KeyParam(const KeyParam&) = delete;
 		KeyParam(KeyParam&&) = delete;

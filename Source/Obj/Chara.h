@@ -152,7 +152,10 @@ public:
 	void Update() noexcept;
 
 	void Draw() noexcept {
-		for (const auto& a : ammo) { a.model.DrawModel(); }
+		for (const auto& a : ammo) {
+			if (!a.isDraw) { continue; }
+			a.model.DrawModel();
+		}
 		GetGun().model.DrawModel();
 		model.DrawModel();
 
