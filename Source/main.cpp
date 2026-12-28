@@ -14,7 +14,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Util::KeyParam::Create();
 
-	std::unique_ptr<SceneBase> scene = std::make_unique<Editor>();
+	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
 
 	scene->Load();
 	scene->StartUpdate();

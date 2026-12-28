@@ -5,7 +5,7 @@ void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 }
 void Chara::Init() noexcept {
 	eventManager = std::make_unique<EventManager>(this);
-	ChangeCharaMotion(CharaAnim::Ready);
+	ChangeCharaMotion(CharaAnim::Wait);
 
 	DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
 

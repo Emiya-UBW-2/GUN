@@ -10,6 +10,25 @@ EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
 }
 
 //イベント
+class EventWait : public EventBase<CharaAnim::Wait> {
+public:
+	using EventBase<CharaAnim::Wait>::EventBase;
+	virtual ~EventWait() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::WaitGlove);
+	}
+};
+
+class EventWaitGlove : public EventBase<CharaAnim::WaitGlove> {
+public:
+	using EventBase<CharaAnim::WaitGlove>::EventBase;
+	virtual ~EventWaitGlove() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
 class EventReady : public EventBase<CharaAnim::Ready> {
 public:
 	using EventBase<CharaAnim::Ready>::EventBase;
@@ -251,6 +270,8 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1End>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventReady>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWait>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWaitGlove>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
 }

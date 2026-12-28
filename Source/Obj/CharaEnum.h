@@ -12,6 +12,8 @@ enum class CharaAnim {
 	Cock,
 	Watch,
 	ADS,
+	Wait,
+	WaitGlove,
 
 	Max,
 };
@@ -28,6 +30,8 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"cock",
 	"watch",
 	"ADS",
+	"wait",
+	"waitglove",
 };
 
 // キャラクターおよびリグモデルのボーン識別子
