@@ -6,6 +6,7 @@
 #include <utility>
 #include <shlobj.h>
 #include "DxLib.h"
+#include "Editor.hpp"
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
@@ -1046,8 +1047,8 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(CharaMotion& charaMotion, cons
 	}
 
 	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::DOWN)) {
-		charaMotion.Save("data");
-		m_saveNoticeText = "Saved! (data/anim.dat, data/motion.dat)";
+		charaMotion.Save(BaseAnimPath);
+		m_saveNoticeText = "Saved!";
 		m_saveNoticeTimer = 120;
 	}
 

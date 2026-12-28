@@ -6,6 +6,8 @@
 
 #include "../Util/Key.hpp"
 
+static const char* BaseAnimPath = "data/anim/base";
+
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;
 
@@ -29,7 +31,7 @@ public:
 		chara.LoadChara();
 		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
 		// datからのモーションデータのロード
-		m_CharaMotion.LoadDat("data/anim/base", &chara);
+		m_CharaMotion.LoadDat(BaseAnimPath, &chara);
 	}
 	void StartUpdate() override {
 		editorUi.Init();
@@ -117,6 +119,6 @@ public:
 	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存
-		m_CharaMotion.Save("data/anim/base");
+		m_CharaMotion.Save(BaseAnimPath);
 	}
 };
