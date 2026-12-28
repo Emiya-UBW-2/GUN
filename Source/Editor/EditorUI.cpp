@@ -60,20 +60,20 @@ MorphSlider::MorphSlider(std::string label, std::string trackName, int x, int y,
 	: m_label(std::move(label)), m_trackName(std::move(trackName)), m_x(x), m_y(y), m_w(w), m_h(h), m_minVal(minVal), m_maxVal(maxVal) {
 }
 
-bool MorphSlider::IsHovered(int mouseX, int mouseY) const noexcept {
-	return (mouseX >= m_x && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
+bool MorphSlider::IsHovered() const noexcept {
+	return (Util::KeyParam::Instance()->GetMouseX() >= m_x && Util::KeyParam::Instance()->GetMouseX() <= m_x + m_w && Util::KeyParam::Instance()->GetMouseY() >= m_y && Util::KeyParam::Instance()->GetMouseY() <= m_y + m_h);
 }
 
-bool MorphSlider::Update(int mouseX, int mouseY,
+bool MorphSlider::Update(
 	MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory) {
-	m_isHovered = IsHovered(mouseX, mouseY);
+	m_isHovered = IsHovered();
 
 	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && m_isHovered) {
 		selectedTrackName = (selectedTrackName == m_trackName) ? "" : m_trackName;
 	}
 
 	const int delBtnX1 = m_x + m_w - 16;
-	bool hoveredDelete = (mouseX >= delBtnX1 && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
+	bool hoveredDelete = (Util::KeyParam::Instance()->GetMouseX() >= delBtnX1 && Util::KeyParam::Instance()->GetMouseX() <= m_x + m_w && Util::KeyParam::Instance()->GetMouseY() >= m_y && Util::KeyParam::Instance()->GetMouseY() <= m_y + m_h);
 
 	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && m_isHovered) {
 		auto* track = animList.GetOrCreate(m_trackName);
@@ -94,7 +94,7 @@ bool MorphSlider::Update(int mouseX, int mouseY,
 	}
 
 	if (m_isDragging) {
-		float ratio = std::clamp(static_cast<float>(mouseX - m_x) / static_cast<float>(m_w), 0.0f, 1.0f);
+		float ratio = std::clamp(static_cast<float>(Util::KeyParam::Instance()->GetMouseX() - m_x) / static_cast<float>(m_w), 0.0f, 1.0f);
 		float newVal = m_minVal + (m_maxVal - m_minVal) * ratio;
 		newVal = std::round(newVal * 100.f) / 100.f;
 
@@ -235,18 +235,18 @@ void MorphEditorUI::Init() {
 	};
 }
 
-bool MorphEditorUI::IsMouseOverGraph(int mouseX, int mouseY) noexcept {
-	return (mouseX >= kGraphX && mouseX <= kGraphX + kGraphW && mouseY >= kGraphY && mouseY <= kGraphY + kGraphH);
+bool MorphEditorUI::IsMouseOverGraph() noexcept {
+	return (Util::KeyParam::Instance()->GetMouseX() >= kGraphX && Util::KeyParam::Instance()->GetMouseX() <= kGraphX + kGraphW && Util::KeyParam::Instance()->GetMouseY() >= kGraphY && Util::KeyParam::Instance()->GetMouseY() <= kGraphY + kGraphH);
 }
 
-bool MorphEditorUI::IsMouseOverTimeline(int mouseX, int mouseY) noexcept {
-	return (mouseX >= kTimelineX - 8 && mouseX <= kTimelineX + kTimelineW + 8 &&
-		mouseY >= kTimelineY - 8 && mouseY <= kTimelineY + kTimelineH + 8);
+bool MorphEditorUI::IsMouseOverTimeline() noexcept {
+	return (Util::KeyParam::Instance()->GetMouseX() >= kTimelineX - 8 && Util::KeyParam::Instance()->GetMouseX() <= kTimelineX + kTimelineW + 8 &&
+		Util::KeyParam::Instance()->GetMouseY() >= kTimelineY - 8 && Util::KeyParam::Instance()->GetMouseY() <= kTimelineY + kTimelineH + 8);
 }
 
-bool MorphEditorUI::IsMouseOverExportBtn(int mouseX, int mouseY) noexcept {
-	return (mouseX >= kExportBtnX && mouseX <= kExportBtnX + kExportBtnW &&
-		mouseY >= kExportBtnY && mouseY <= kExportBtnY + kExportBtnH);
+bool MorphEditorUI::IsMouseOverExportBtn() noexcept {
+	return (Util::KeyParam::Instance()->GetMouseX() >= kExportBtnX && Util::KeyParam::Instance()->GetMouseX() <= kExportBtnX + kExportBtnW &&
+		Util::KeyParam::Instance()->GetMouseY() >= kExportBtnY && Util::KeyParam::Instance()->GetMouseY() <= kExportBtnY + kExportBtnH);
 }
 
 bool MorphEditorUI::SelectFolderDialog(std::string& outPath, const std::string& initialDir) {
@@ -307,7 +307,7 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const Chara& chara, 
 	return chara.model.GetMatrix();
 }
 
-bool MorphEditorUI::UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& charaMotion, const Chara& chara,
+bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara,
 	float& currentFrame, float maxFrame, bool& rightClickedOnUi) {
 	++m_motionPointState.framesSinceLastClick;
 	m_motionPointState.hoveredTrackName.clear();
@@ -328,8 +328,8 @@ bool MorphEditorUI::UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& chara
 
 		if (screenPos.z <= 0.0f || screenPos.z >= 1.0f) continue;
 
-		const float dx = static_cast<float>(mouseX) - screenPos.x;
-		const float dy = static_cast<float>(mouseY) - screenPos.y;
+		const float dx = static_cast<float>(Util::KeyParam::Instance()->GetMouseX()) - screenPos.x;
+		const float dy = static_cast<float>(Util::KeyParam::Instance()->GetMouseY()) - screenPos.y;
 		const float distSq = dx * dx + dy * dy;
 
 		if (distSq <= bestDistSq && (m_motionPointState.hoveredTrackName.empty() || screenPos.z <= bestScreenZ)) {
@@ -377,8 +377,8 @@ bool MorphEditorUI::UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& chara
 		if (track) {
 			const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, *track);
 			const DxLib::VECTOR targetScreenPos = DxLib::VGet(
-				static_cast<float>(mouseX),
-				static_cast<float>(mouseY),
+				static_cast<float>(Util::KeyParam::Instance()->GetMouseX()),
+				static_cast<float>(Util::KeyParam::Instance()->GetMouseY()),
 				m_motionPointState.screenZ
 			);
 			const Util::VECTOR3D newWorldPos = DxLib::ConvScreenPosToWorldPos(targetScreenPos);
@@ -413,19 +413,19 @@ bool MorphEditorUI::UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& chara
 	// 5. 左下グラフ選択中の操作（クリックでシーク / ダブルクリックで現在値キー追加）
 	if (!m_motionPointState.selectedTrackName.empty() &&
 		Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) &&
-		IsMouseOverGraph(mouseX, mouseY)) {
+		IsMouseOverGraph()) {
 		auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
 		if (track) {
 			const bool isDoubleClick = (m_motionPointState.framesSinceLastClick <= 20 &&
-				std::abs(mouseX - m_motionPointState.lastClickX) <= 5 &&
-				std::abs(mouseY - m_motionPointState.lastClickY) <= 5);
+				std::abs(Util::KeyParam::Instance()->GetMouseX() - m_motionPointState.lastClickX) <= 5 &&
+				std::abs(Util::KeyParam::Instance()->GetMouseY() - m_motionPointState.lastClickY) <= 5);
 			m_motionPointState.framesSinceLastClick = 0;
-			m_motionPointState.lastClickX = mouseX;
-			m_motionPointState.lastClickY = mouseY;
+			m_motionPointState.lastClickX = Util::KeyParam::Instance()->GetMouseX();
+			m_motionPointState.lastClickY = Util::KeyParam::Instance()->GetMouseY();
 
 			const float startF = currentFrame - kGraphHalfRangeF;
 			const float endF = currentFrame + kGraphHalfRangeF;
-			const float ratioX = std::clamp(static_cast<float>(mouseX - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
+			const float ratioX = std::clamp(static_cast<float>(Util::KeyParam::Instance()->GetMouseX() - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
 			const float clickedF = std::clamp(std::round(startF + (endF - startF) * ratioX), 0.0f, maxFrame);
 			currentFrame = clickedF;
 
@@ -527,7 +527,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 	// 現在フレーム縦赤線
 	const int centerX = kGraphX + kGraphW / 2;
 	DxLib::DrawLine(centerX, kGraphY, centerX, kGraphY + kGraphH, DxLib::GetColor(255, 0, 0));
-	// キー位置の推移線と打点フレーム番号を描画
+	// キー位置の推移線と打点フレーム番号を描画 //
 	if (!selectedTrack->keys.empty()) {
 		float maxMag = 0.01f;
 		for (const auto& k : selectedTrack->keys) {
@@ -566,7 +566,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 		"[Motion:%s] Keys:%zu Pos(%.2f, %.2f, %.2f)",
 		selectedTrack->name.c_str(), selectedTrack->keys.size(), curLocalPos.x, curLocalPos.y, curLocalPos.z);
 }
-bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
+bool MorphEditorUI::UpdateTimeline(
 	CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames) {
 	if (!m_timelineState.initialized) {
 		m_timelineState.rangeStart = 0;
@@ -588,7 +588,7 @@ bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
 
 	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside)) {
 		// 1. Exportボタンクリック判定
-		if (IsMouseOverExportBtn(mouseX, mouseY)) {
+		if (IsMouseOverExportBtn()) {
 			std::string folderPath;
 			if (SelectFolderDialog(folderPath, m_lastExportDir)) {
 				m_lastExportDir = folderPath;
@@ -601,11 +601,11 @@ bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
 		}
 
 		// 2. タイムライン上のドラッグ開始判定（開始/終了マーカー優先、それ以外はシーク）
-		if (IsMouseOverTimeline(mouseX, mouseY)) {
+		if (IsMouseOverTimeline()) {
 			int startX = frameToX(m_timelineState.rangeStart);
 			int endX = frameToX(m_timelineState.rangeEnd);
-			int distStart = std::abs(mouseX - startX);
-			int distEnd = std::abs(mouseX - endX);
+			int distStart = std::abs(Util::KeyParam::Instance()->GetMouseX() - startX);
+			int distEnd = std::abs(Util::KeyParam::Instance()->GetMouseX() - endX);
 
 			if (distStart <= 9 && distStart <= distEnd) {
 				m_timelineState.mode = TimelineState::DragMode::RangeStart;
@@ -624,7 +624,7 @@ bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
 	}
 
 	if (m_timelineState.mode != TimelineState::DragMode::None) {
-		uint32_t targetF = xToFrame(mouseX);
+		uint32_t targetF = xToFrame(Util::KeyParam::Instance()->GetMouseX());
 		if (m_timelineState.mode == TimelineState::DragMode::RangeStart) {
 			m_timelineState.rangeStart = std::min(targetF, m_timelineState.rangeEnd);
 			currentFrame = static_cast<float>(m_timelineState.rangeStart);
@@ -687,14 +687,14 @@ void MorphEditorUI::DrawTimeline(float currentFrame, uint32_t totalFrames) const
 		m_timelineState.rangeStart, m_timelineState.rangeEnd, duration, static_cast<float>(duration) / 30.f);
 
 	// Export ボタン描画
-	bool hoveredBtn = IsMouseOverExportBtn(m_mouseX, m_mouseY);
+	bool hoveredBtn = IsMouseOverExportBtn();
 	unsigned int btnBg = hoveredBtn ? DxLib::GetColor(0, 140, 220) : DxLib::GetColor(25, 90, 145);
 	DxLib::DrawBox(kExportBtnX, kExportBtnY, kExportBtnX + kExportBtnW, kExportBtnY + kExportBtnH, btnBg, TRUE);
 	DxLib::DrawBox(kExportBtnX, kExportBtnY, kExportBtnX + kExportBtnW, kExportBtnY + kExportBtnH, DxLib::GetColor(120, 210, 255), FALSE);
 	DxLib::DrawStringToHandle(kExportBtnX + 12, kExportBtnY + 3, "Export Range", DxLib::GetColor(255, 255, 255), m_fontHandle);
 }
 
-bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame) {
+bool MorphEditorUI::UpdateWaveformGraph(MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame) {
 	++m_graphState.framesSinceLastClick;
 
 	const float minVal = selectedSlider.GetMinVal();
@@ -726,13 +726,13 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, MorphList& animL
 		catch (...) {}
 	}
 
-	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && IsMouseOverGraph(mouseX, mouseY)) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && IsMouseOverGraph()) {
 		bool isDoubleClick = (m_graphState.framesSinceLastClick <= 20 &&
-			std::abs(mouseX - m_graphState.lastClickX) <= 5 &&
-			std::abs(mouseY - m_graphState.lastClickY) <= 5);
+			std::abs(Util::KeyParam::Instance()->GetMouseX() - m_graphState.lastClickX) <= 5 &&
+			std::abs(Util::KeyParam::Instance()->GetMouseY() - m_graphState.lastClickY) <= 5);
 		m_graphState.framesSinceLastClick = 0;
-		m_graphState.lastClickX = mouseX;
-		m_graphState.lastClickY = mouseY;
+		m_graphState.lastClickX = Util::KeyParam::Instance()->GetMouseX();
+		m_graphState.lastClickY = Util::KeyParam::Instance()->GetMouseY();
 
 		// 1. 既存のキー打点にヒットするか判定
 		const MorphKey* hitKey = nullptr;
@@ -740,8 +740,8 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, MorphList& animL
 		for (const auto& key : track->keys) {
 			float kf = static_cast<float>(key.GetFrameNo());
 			if (kf < startF || kf > endF) continue;
-			int dx = mouseX - frameToX(kf);
-			int dy = mouseY - valToY(key.GetWeight());
+			int dx = Util::KeyParam::Instance()->GetMouseX() - frameToX(kf);
+			int dy = Util::KeyParam::Instance()->GetMouseY() - valToY(key.GetWeight());
 			int distSq = dx * dx + dy * dy;
 			if (distSq <= minDistSq) {
 				minDistSq = distSq;
@@ -757,10 +757,10 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, MorphList& animL
 		else if (isDoubleClick) {
 			// 2. ダブルクリックで新規キーを追加して即ドラッグ編集可能に
 			m_undoHistory.PushSnapshot(animList);
-			float ratioX = std::clamp(static_cast<float>(mouseX - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
+			float ratioX = std::clamp(static_cast<float>(Util::KeyParam::Instance()->GetMouseX() - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
 			float clickedF = std::clamp(std::round(startF + (endF - startF) * ratioX), 0.0f, maxFrame);
 			uint32_t newFrameNo = static_cast<uint32_t>(clickedF);
-			float newVal = yToVal(mouseY);
+			float newVal = yToVal(Util::KeyParam::Instance()->GetMouseY());
 
 			auto it = std::find_if(track->keys.begin(), track->keys.end(), [newFrameNo](const MorphKey& k) {
 				return k.GetFrameNo() == newFrameNo;
@@ -792,7 +792,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, MorphList& animL
 	}
 
 	if (m_graphState.mode == WaveformGraphState::DragMode::DragKey) {
-		float newVal = yToVal(mouseY);
+		float newVal = yToVal(Util::KeyParam::Instance()->GetMouseY());
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [&](const MorphKey& k) {
 			return k.GetFrameNo() == m_graphState.draggingKeyFrame;
 			});
@@ -801,7 +801,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, MorphList& animL
 		}
 	}
 	else if (m_graphState.mode == WaveformGraphState::DragMode::Seek) {
-		float ratio = std::clamp(static_cast<float>(mouseX - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
+		float ratio = std::clamp(static_cast<float>(Util::KeyParam::Instance()->GetMouseX() - kGraphX) / static_cast<float>(kGraphW), 0.0f, 1.0f);
 		float sF = m_graphState.dragStartFrame - kGraphHalfRangeF;
 		float eF = m_graphState.dragStartFrame + kGraphHalfRangeF;
 		currentFrame = std::clamp(std::round(sF + (eF - sF) * ratio), 0.0f, maxFrame);
@@ -872,7 +872,7 @@ void MorphEditorUI::DrawWaveformGraph(const MorphList& animList, const MorphSlid
 			int ky = valToY(key.GetWeight());
 			bool isNowKey = (key.GetFrameNo() == nowFrameNo);
 			bool isDraggingThis = (m_graphState.mode == WaveformGraphState::DragMode::DragKey && m_graphState.draggingKeyFrame == key.GetFrameNo());
-			bool isHoveredKey = (std::abs(m_mouseX - kx) <= 7 && std::abs(m_mouseY - ky) <= 7);
+			bool isHoveredKey = (std::abs(Util::KeyParam::Instance()->GetMouseX() - kx) <= 7 && std::abs(Util::KeyParam::Instance()->GetMouseY() - ky) <= 7);
 
 			if (isDraggingThis || isHoveredKey) {
 				DxLib::DrawBox(kx - 5, ky - 5, kx + 6, ky + 6, DxLib::GetColor(255, 0, 255), TRUE);
@@ -942,45 +942,40 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 
 MorphEditorUI::UpdateResult MorphEditorUI::Update(CharaMotion& charaMotion, const Chara& chara, float& currentFrame) {
 	UpdateResult result{};
-	int mouseX = 0, mouseY = 0;
-	DxLib::GetMousePoint(&mouseX, &mouseY);
-	m_mouseX = mouseX;
-	m_mouseY = mouseY;
 
 	const uint32_t frameNo = static_cast<uint32_t>(currentFrame);
 	const uint32_t totalFrames = charaMotion.GetAnimTotalTime();
 	const float maxFrame = static_cast<float>(totalFrames);
 
 	// 1. 全体タイムライン＆切り出し範囲更新
-	if (UpdateTimeline(m_mouseX, m_mouseY, charaMotion, currentFrame, totalFrames)) {
+	if (UpdateTimeline(charaMotion, currentFrame, totalFrames)) {
 		result.stopPlayback = true;
 	}
 
 	// 2. 3Dモーション編集点（"Tmp"）更新
-	if (UpdateMotionPoint(m_mouseX, m_mouseY, charaMotion, chara, currentFrame, maxFrame, result.rightClickedOnUi)) {
+	if (UpdateMotionPoint(charaMotion, chara, currentFrame, maxFrame, result.rightClickedOnUi)) {
 		result.stopPlayback = true;
 	}
 
 	// 3. スライダー更新
 	for (auto& slider : m_sliders) {
-		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && slider.IsHovered(m_mouseX, m_mouseY)) {
+		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && slider.IsHovered()) {
 			result.rightClickedOnUi = true;
 			m_motionPointState.selectedTrackName.clear();
 		}
-		if (slider.Update(m_mouseX, m_mouseY,
-			charaMotion.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
+		if (slider.Update(charaMotion.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
 			result.stopPlayback = true;
 		}
 	}
 
 	// 4. 選択中トラックの波形グラフ更新
 	if (!m_selectedTrackName.empty()) {
-		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && IsMouseOverGraph(m_mouseX, m_mouseY)) {
+		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && IsMouseOverGraph()) {
 			result.rightClickedOnUi = true;
 		}
 		for (const auto& slider : m_sliders) {
 			if (slider.GetTrackName() == m_selectedTrackName) {
-				if (UpdateWaveformGraph(m_mouseX, m_mouseY, charaMotion.m_animList, slider, currentFrame, maxFrame)) {
+				if (UpdateWaveformGraph(charaMotion.m_animList, slider, currentFrame, maxFrame)) {
 					result.stopPlayback = true;
 				}
 				break;
@@ -994,7 +989,7 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(CharaMotion& charaMotion, cons
 	// グラフ上の右クリック消費判定（モーショングラフ選択中）
 	if (!m_motionPointState.selectedTrackName.empty() &&
 		Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) &&
-		IsMouseOverGraph(m_mouseX, m_mouseY)) {
+		IsMouseOverGraph()) {
 		result.rightClickedOnUi = true;
 	}
 	// UI・点・グラフ以外の場所を右クリックしたら選択解除

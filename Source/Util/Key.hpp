@@ -680,6 +680,11 @@ namespace Util {
 		DxLib::XINPUT_STATE																		m_inputXInput{};
 		bool																					m_DeviceChangeSwitch{ true };
 		char		padding[5]{};
+
+		int m_PrevMouseX = 0, m_PrevMouseY = 0;
+		int m_MouseX = 0, m_MouseY = 0;
+		int m_MouseMoveX = 0, m_MouseMoveY = 0;
+		bool m_FixedMouse{ false };
 	private:
 		//コンストラクタ
 		KeyParam(void) noexcept {
@@ -771,6 +776,7 @@ namespace Util {
 			}
 
 			this->m_InputType = InputType::KeyBoard;
+			DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
 		}
 		KeyParam(const KeyParam&) = delete;
 		KeyParam(KeyParam&&) = delete;
@@ -1352,6 +1358,13 @@ namespace Util {
 		//最後に入力したデバイス
 		InputType GetLastInputDevice(void) const noexcept { return this->m_InputType; }
 		bool IsDeviceChange(void) const noexcept { return this->m_DeviceChangeSwitch; }
+
+		const auto GetMouseMoveX(void) const noexcept { return m_MouseMoveX; }
+		const auto GetMouseMoveY(void) const noexcept { return m_MouseMoveY; }
+
+		const auto GetMouseX(void) const noexcept { return m_MouseX; }
+		const auto GetMouseY(void) const noexcept { return m_MouseY; }
+		void SetFixedMouse(bool value) noexcept { m_FixedMouse = value; }
 	public:
 		//毎フレーム更新する内容
 		void Update(void) noexcept;

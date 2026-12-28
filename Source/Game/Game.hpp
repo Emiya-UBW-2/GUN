@@ -26,6 +26,7 @@ public:
 	}
 	void StartUpdate() override {
 		chara.Init();
+		Util::KeyParam::Instance()->SetFixedMouse(true);
 	}
 	void UpdateSub() override {
 		// キャラクター更新

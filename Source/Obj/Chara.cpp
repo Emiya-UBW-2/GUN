@@ -53,12 +53,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 	}
 	// キャラクター更新
 	{
-		int mouseX = 0, mouseY = 0;
-		DxLib::GetMousePoint(&mouseX, &mouseY);
-		m_YRad += Util::deg2rad(static_cast<float>(mouseX - kWindowWidth / 2) * 0.1f);
-		m_XRad -= Util::deg2rad(static_cast<float>(mouseY - kWindowHeight / 2) * 0.1f);
-		DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
-
+		m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
+		m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
 		m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
 
 		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);

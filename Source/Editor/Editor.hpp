@@ -14,7 +14,6 @@ class Editor :public SceneBase {
 	Ammo emptyAmmo;
 
 	// カメラ・マウス・フレーム再生状態
-	int m_PrevMouseX = 0, m_PrevMouseY = 0;
 	bool m_IsCameraRotating = false;
 	float m_XRad = 0.f, m_YRad = 0.f;
 	float m_CurrentFrame = 0.f;
@@ -34,7 +33,7 @@ public:
 	}
 	void StartUpdate() override {
 		editorUi.Init();
-		DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
+		Util::KeyParam::Instance()->SetFixedMouse(false);
 	}
 	void UpdateSub() override {
 		// UI更新
@@ -52,14 +51,10 @@ public:
 				m_IsCameraRotating = false;
 			}
 
-			int mouseX = 0, mouseY = 0;
-			DxLib::GetMousePoint(&mouseX, &mouseY);
 			if (m_IsCameraRotating) {
-				m_YRad += Util::deg2rad(mouseX - m_PrevMouseX);
-				m_XRad = std::clamp(m_XRad + Util::deg2rad(mouseY - m_PrevMouseY), Util::deg2rad(-45.f), Util::deg2rad(45.f));
+				m_YRad += Util::deg2rad(Util::KeyParam::Instance()->GetMouseMoveX());
+				m_XRad = std::clamp(m_XRad + Util::deg2rad(Util::KeyParam::Instance()->GetMouseMoveX()), Util::deg2rad(-45.f), Util::deg2rad(45.f));
 			}
-			m_PrevMouseX = mouseX;
-			m_PrevMouseY = mouseY;
 
 			Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
 			Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);

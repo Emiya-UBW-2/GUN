@@ -82,5 +82,20 @@ namespace Util {
 		if (IsHit) {
 			DxLib::SetMousePoint(MX, MY);
 		}
+
+		{
+			DxLib::GetMousePoint(&m_MouseX, &m_MouseY);
+			{
+				m_MouseMoveX = m_MouseX - m_PrevMouseX;
+				m_MouseMoveY = m_MouseY - m_PrevMouseY;
+			}
+			m_PrevMouseX = m_MouseX;
+			m_PrevMouseY = m_MouseY;
+			if (m_FixedMouse) {
+				m_PrevMouseX = kWindowWidth / 2;
+				m_PrevMouseY = kWindowHeight / 2;
+				DxLib::SetMousePoint(m_PrevMouseX, m_PrevMouseY);
+			}
+		}
 	}
 }

@@ -39,13 +39,13 @@ class MorphSlider {
 public:
 	MorphSlider(std::string label, std::string trackName, int x, int y, int w = 175, int h = 18, float minVal = 0.0f, float maxVal = 1.0f);
 
-	bool IsHovered(int mouseX, int mouseY) const noexcept;
+	bool IsHovered() const noexcept;
 	const std::string& GetLabel() const noexcept { return m_label; }
 	const std::string& GetTrackName() const noexcept { return m_trackName; }
 	float GetMinVal() const noexcept { return m_minVal; }
 	float GetMaxVal() const noexcept { return m_maxVal; }
 
-	bool Update(int mouseX, int mouseY, MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory);
+	bool Update(MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory);
 	void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const;
 };
 
@@ -114,23 +114,21 @@ class MorphEditorUI {
 	int m_saveNoticeTimer = 0;
 	std::string m_saveNoticeText;
 	bool m_showHelp = true;
-	int m_mouseX = 0;
-	int m_mouseY = 0;
 
-	static bool IsMouseOverGraph(int mouseX, int mouseY) noexcept;
-	static bool IsMouseOverTimeline(int mouseX, int mouseY) noexcept;
-	static bool IsMouseOverExportBtn(int mouseX, int mouseY) noexcept;
+	static bool IsMouseOverGraph() noexcept;
+	static bool IsMouseOverTimeline() noexcept;
+	static bool IsMouseOverExportBtn() noexcept;
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
 	static Util::Matrix4x4 GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept;
-	bool UpdateMotionPoint(int mouseX, int mouseY, CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
+	bool UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
 	void DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 
-	bool UpdateTimeline(int mouseX, int mouseY,
+	bool UpdateTimeline(
 		CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames);
 	void DrawTimeline(float currentFrame, uint32_t totalFrames) const;
 
-	bool UpdateWaveformGraph(int mouseX, int mouseY,
+	bool UpdateWaveformGraph(
 		MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame);
 	void DrawWaveformGraph(const MorphList& animList, const MorphSlider& selectedSlider, float currentFrame) const;
 	void DrawStatusAndHelp(float currentFrame, int totalFrames) const;
