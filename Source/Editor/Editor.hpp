@@ -6,7 +6,7 @@
 
 #include "../Util/Key.hpp"
 
-static const char* BaseAnimPath = "data/anim/wait";
+static const char* BaseAnimPath = "data/anim/load2end";
 
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;

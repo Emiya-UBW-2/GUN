@@ -109,13 +109,13 @@ public:
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {
 			m_CanShot = false;
-			bool Rand = GetRand(100) > 50;
+			bool Rand = (GetAmmoLimit() - m_AmmoCount) % 2 == 0;
 
 			if (m_AmmoCount > 0) {
-				ChangeCharaMotion(Rand ? CharaAnim::Load2 : CharaAnim::Load1Start);
+				ChangeCharaMotion(Rand ? CharaAnim::Load2Start : CharaAnim::Load1Start);
 			}
 			else {
-				ChangeCharaMotion(Rand ? CharaAnim::Load2 : CharaAnim::Load1Empty);
+				ChangeCharaMotion(Rand ? CharaAnim::Load2Empty : CharaAnim::Load1Empty);
 			}
 			return true;
 		}
