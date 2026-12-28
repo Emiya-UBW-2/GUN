@@ -136,7 +136,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
 		model.FlipAnimAll();
 	}
 	auto BaseMat = GetBoneWorldMat(CharaBone::UpperBody);
-	auto baseGunLocalMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
+	Util::Matrix4x4 baseGunLocalMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
 	//撃てる時の回転をこれに寄せる
 	auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
 	if (m_CanShot) {

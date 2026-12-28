@@ -487,11 +487,11 @@ public:
 		}
 	}
 
-	void SetScreen() {
+	void SetScreen() const {
 		DxLib::SetDrawScreen(BufferScreen);
 		DxLib::ClearDrawScreen();
 	}
-	void Flip() {
+	void Flip() const {
 		DxLib::SetDrawScreen(DX_SCREEN_BACK);
 		DxLib::ClearDrawScreen();
 		{

@@ -1,194 +1,4 @@
 ================================================== 
-FILE: Chara.cpp 
-================================================== 
-﻿#include "Chara.h"
-
-namespace {
-	// ReferenceChara を 0 フレームから終了時間まで step 刻みで進めつつ各フレームをベイクする共通ヘルパー
-	template<typename Func>
-	void BakeFrames(ReferenceChara* pRef, float step, Func&& callback) {
-		const float maxTime = pRef->ReferenceMaxTime();
-		float frame = 0.f;
-		while (true) {
-			pRef->UpdatePose(frame);
-			callback(frame);
-			if (frame >= maxTime) break;
-			frame = std::clamp(frame + step, 0.f, maxTime);
-		}
-	}
-}
-
-// リグキャラクターの各指関節の曲げ角度から、メインキャラクター用の指アニメーションブレンド率(14〜23)をベイク
-void Chara::BakeFingerAnim(ReferenceChara* pReferenceChara) {
-	for (const auto& finger : kFingerList) {
-		m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
-	}
-
-	constexpr float maxRad = Util::deg2rad(60); // 100%曲げとみなす平均角度（60度）
-	constexpr float minPer = -1.0f;
-	constexpr float maxPer = 1.0f;
-
-	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
-		for (const auto& finger : kFingerList) {
-			const int startIdx = static_cast<int>(finger.startBone);
-			const int endIdx = static_cast<int>(finger.endBone);
-			const int maxCount = endIdx - startIdx + 1;
-
-			// 対象指の複数関節の回転角を合算して平均化
-			float rad = 0.f;
-			for (int i = startIdx; i <= endIdx; ++i) {
-				CharaBone bone = static_cast<CharaBone>(i);
-				if (pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
-
-				rad += MathUtil::GetSignedMatrixRotationAngle(
-					pReferenceChara->GetBoneLocalMat(bone).rotation().get(),
-					finger.bendAxis
-				);
-			}
-
-			rad /= static_cast<float>(maxCount);
-			// 割合(-1.0～1.0)に正規化し、小数点第2位で丸める
-			float ratio = std::clamp(rad / maxRad, minPer, maxPer);
-			ratio = std::round(ratio * 100.f) / 100.f;
-
-			auto* targetTrack = m_animList.GetOrCreate(std::to_string(finger.animIndex));
-			targetTrack->keys.emplace_back();
-			auto& key = targetTrack->keys.back();
-			key.frameNo = static_cast<uint32_t>(frame);
-			key.weight = ratio;
-		}
-	});
-
-	m_animList.OnAfterSetup();
-}
-
-// リグキャラクターの上半身〜右手捩までのボーン回転をメインキャラクターの m_motionList へベイク
-void Chara::BakeUpperBodyMotion(ReferenceChara* pReferenceChara) {
-	constexpr int startBone = static_cast<int>(CharaBone::UpperBody);
-	constexpr int endBone = static_cast<int>(CharaBone::RightHandTwist);
-
-	for (int i = startBone; i <= endBone; ++i) {
-		CharaBone bone = static_cast<CharaBone>(i);
-		if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
-		m_motionList.GetOrCreate(GetBoneName(bone))->keys.clear();
-	}
-
-	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
-		for (int i = startBone; i <= endBone; ++i) {
-			CharaBone bone = static_cast<CharaBone>(i);
-			if (GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
-
-			auto* targetTrack = m_motionList.GetOrCreate(GetBoneName(bone));
-			targetTrack->keys.emplace_back();
-			auto& key = targetTrack->keys.back();
-			key.frameNo = static_cast<uint32_t>(frame);
-			key.localMatrix = pReferenceChara->GetBoneLocalMat(bone).rotation();
-			key.interpolation = kDefaultVmdInterpolation;
-		}
-	});
-
-	m_motionList.OnAfterSetup();
-}
-
-// リグキャラクターの左右手首のワールド姿勢を IK ターゲット軌道("LEFTARM", "RIGHTARM")としてベイク
-void Chara::BakeArmIk(ReferenceChara* pReferenceChara) {
-	m_motionList.GetOrCreate("LEFTARM")->keys.clear();
-	m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
-
-	m_motionList.GetOrCreate("GunBaseMat")->keys.clear();
-
-	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
-		auto addArmKey = [&](const char* name, CharaBone wrist) {
-			auto* targetTrack = m_motionList.GetOrCreate(name);
-			targetTrack->keys.emplace_back();
-			auto& key = targetTrack->keys.back();
-			key.frameNo = static_cast<uint32_t>(frame);
-			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist) * pReferenceChara->CalcGunBaseMat().inverse();
-			key.interpolation = kDefaultVmdInterpolation;
-		};
-		addArmKey("LEFTARM", CharaBone::LeftWrist);
-		addArmKey("RIGHTARM", CharaBone::RightWrist);
-		//銃のセンターからの座標
-		{
-			auto* targetTrack = m_motionList.GetOrCreate("GunBaseMat");
-			targetTrack->keys.emplace_back();
-			auto& key = targetTrack->keys.back();
-			key.frameNo = static_cast<uint32_t>(frame);
-			key.localMatrix = pReferenceChara->CalcGunBaseMat() * GetBoneWorldMat(CharaBone::UpperBody).inverse();
-			key.interpolation = kDefaultVmdInterpolation;
-		}
-	});
-
-	m_motionList.OnAfterSetup();
-	//
-	std::array<Ammo, 4> ammoReference; // リロード用の予備弾薬4発
-	for (auto& a : ammoReference) {
-		a.Load("data/Ammo/model.pmx");
-	}
-	for (auto& a : ammoReference) {
-		std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
-		m_motionList.GetOrCreate(Name)->keys.clear();
-	}
-
-	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
-		{
-			//アニメを反映
-			for (auto& a : ammoReference) {
-				a.model.SetAnim(&a - &ammoReference.front()).SetTime(frame);
-				a.model.SetAnim(&a - &ammoReference.front()).SetPer(1.f);
-				a.model.FlipAnimAll();
-			}
-			// 弾薬の親候補となる各ボーンのワールド行列を取得
-			auto gunCenter = pReferenceChara->CalcGunBaseMat();
-			//銃からの相対座標に変換する
-			const auto rightP = pReferenceChara->GetBoneWorldMat(CharaBone::RightP) * gunCenter.inverse();
-			const auto leftP = pReferenceChara->GetBoneWorldMat(CharaBone::LeftP) * gunCenter.inverse();
-			const auto upperBody = pReferenceChara->GetBoneWorldMat(CharaBone::UpperBody) * gunCenter.inverse();
-			gunCenter = gunCenter* gunCenter.inverse();
-			// 弾薬0～3を「弾帯(上半身) -> 手(外部親) -> 銃本体」の順で多段階補間して配置
-			Util::Matrix4x4 leftHandToGunMat{};
-			Util::Matrix4x4 rightHandToGunMat{};
-			Util::Matrix4x4 bodyToGunMat{};
-			{
-				rightHandToGunMat = Util::Lerp(rightP, gunCenter, m_animList.GetOrCreate("Ammo0_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, m_animList.GetOrCreate("Ammo0_1")->Evaluate(frame).GetWeight());
-				leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, m_animList.GetOrCreate("Ammo0_2")->Evaluate(frame).GetWeight());
-				ammoReference.at(0).model.SetMatrix(leftHandToGunMat);
-			}
-			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, m_animList.GetOrCreate("Ammo1_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, m_animList.GetOrCreate("Ammo1_1")->Evaluate(frame).GetWeight());
-				ammoReference.at(1).model.SetMatrix(bodyToGunMat);
-			}
-			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, m_animList.GetOrCreate("Ammo2_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, m_animList.GetOrCreate("Ammo2_1")->Evaluate(frame).GetWeight());
-				ammoReference.at(2).model.SetMatrix(bodyToGunMat);
-			}
-			{
-				leftHandToGunMat = Util::Lerp(leftP, gunCenter, m_animList.GetOrCreate("Ammo3_0")->Evaluate(frame).GetWeight());
-				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, m_animList.GetOrCreate("Ammo3_1")->Evaluate(frame).GetWeight());
-				ammoReference.at(3).model.SetMatrix(bodyToGunMat);
-			}
-			for (auto& a : ammoReference) {
-				std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
-				auto* targetTrack = m_motionList.GetOrCreate(Name);
-				targetTrack->keys.emplace_back();
-				auto& key = targetTrack->keys.back();
-				key.frameNo = static_cast<uint32_t>(frame);
-				key.localMatrix =
-					Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(),Util::deg2rad(90)) *
-					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f,-0.25f,0.f)) *
-					a.GetBoneWorldMat(AmmoBone::Center);
-				key.interpolation = kDefaultVmdInterpolation;
-			}
-		}
-	});
-	m_motionList.OnAfterSetup();
-}
- 
- 
-================================================== 
 FILE: main.cpp 
 ================================================== 
 ﻿#define NOMINMAX
@@ -198,220 +8,66 @@ FILE: main.cpp
 #include <algorithm>
 #include <format>
 #include "DxLib.h"
-#include "Util/MV1.hpp"
-#include "Chara.h"
-#include "UI.h"
+
+#include "Util/Util.hpp"
+#include "Editor/Editor.hpp"
+#include "Game/Game.hpp"
 
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
-	Chara chara;
-	std::array<Ammo, 4> ammo;
-	Ammo emptyAmmo;
+	Util::KeyParam::Create();
 
-	// 各モデルおよびリグの初期化・ロード
-	chara.Load("data/Main/model.pmx");
-	chara.gun.Load("data/Mod870/model.pmx");
-	for (auto& a : ammo) {
-		a.Load("data/Ammo/model.pmx");
-	}
-	emptyAmmo.Load("data/EmptyAmmo/model.pmx");
-	//dat空のモーションデータのロード
-	chara.Load("data");
-	{
-		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
-		//chara.gun.LoadByVMD("data/Mod870/model000.vmd");
-		//chara.LoadByVMD("data/Rig/model_rig000.vmd");
-		//リファレンスオブジェクトからベイクが必要な場合に使用する処理
-		/*
-		ReferenceChara referenceChara;
-		referenceChara.Setup();
-		//chara.BakeFingerAnim(&referenceChara); 
-		//chara.BakeUpperBodyMotion(&referenceChara);
-		//chara.BakeArmIk(&referenceChara);
-		//*/
-	}
-	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
-	for (auto& track : chara.m_motionList.m_tracks) {
-		track.targetId = chara.FindBoneIndexByName(track.name);
-	}
+	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
 
-	MorphEditorUI editorUi;
-	editorUi.Init();
+	scene->Load();
+	scene->StartUpdate();
 
-	// カメラ・マウス・フレーム再生状態
-	int prevMouseX = 0, prevMouseY = 0;
-	DxLib::GetMousePoint(&prevMouseX, &prevMouseY);
-	bool prevMouseLeft = false;
-	bool prevMouseRight = false;
-	bool isCameraRotating = false;
-	float xrad = 0.f, yrad = 0.f;
-	float currentFrame = 0.f;
-	bool isPlaying = false;
 
-	KeyInput keySpace(KEY_INPUT_SPACE);
-	KeyInput keyA(KEY_INPUT_A);
-	KeyInput keyD(KEY_INPUT_D);
-	KeyInput keyB(KEY_INPUT_B);
-
-	// 60FPSのメインループ上で30FPS基準のMMDアニメーションを進めるための比率
-	constexpr float kAnimFpsRatio = 30.f / 60.f;
 
 	manager.Start();
-
 	while (DxLib::ProcessMessage() == 0) {
 		manager.UpdateStart();
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
-			int mouseX = 0, mouseY = 0;
-			DxLib::GetMousePoint(&mouseX, &mouseY);
-			int mouseInput = DxLib::GetMouseInput();
-			bool isLeftDown = (mouseInput & MOUSE_INPUT_LEFT) != 0;
-			bool isLeftPress = isLeftDown && !prevMouseLeft;
-			bool isRightDown = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
-			bool isRightPress = isRightDown && !prevMouseRight;
-			prevMouseLeft = isLeftDown;
-			prevMouseRight = isRightDown;
-
-			// UI更新
-			auto uiResult = editorUi.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress, chara, currentFrame);
-			if (uiResult.stopPlayback) {
-				isPlaying = false;
-			}
-
-			// カメラ更新（UI以外の場所で右ドラッグ開始した時のみ回転）
-			{
-				if (isRightPress && !uiResult.rightClickedOnUi) {
-					isCameraRotating = true;
-				}
-				if (!isRightDown) {
-					isCameraRotating = false;
-				}
-				if (isCameraRotating) {
-					yrad += Util::deg2rad(mouseX - prevMouseX);
-					xrad = std::clamp(xrad + Util::deg2rad(mouseY - prevMouseY), Util::deg2rad(-45.f), Util::deg2rad(45.f));
-				}
-				prevMouseX = mouseX;
-				prevMouseY = mouseY;
-
-				Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), xrad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), yrad);
-				Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
-				manager.SetScreen(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target);
-
-				/*
-				Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
-				manager.SetScreen(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()));
-				DxLib::SetupCamera_Perspective(Util::deg2rad(90));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
-				//*/
-			}
-
-			// 再生フレーム制御（Space: 再生/一時停止、A/D: 1フレーム送り、B: 0フレームへリセット）
-			{
-				keySpace.Update();
-				keyA.Update();
-				keyD.Update();
-				keyB.Update();
-
-				// 再生フレーム制御（A/Dキー長押しでコマ送りできるように Repeat() を使用）
-				if (keySpace.Press()) {
-					isPlaying = !isPlaying;
-				}
-				if (keyA.Repeat()) {
-					currentFrame -= 1.f;
-					isPlaying = false;
-				}
-				if (keyD.Repeat()) {
-					currentFrame += 1.f;
-					isPlaying = false;
-				}
-				if (keyB.Press()) {
-					currentFrame = 0.f;
-					isPlaying = false;
-				}
-				if (isPlaying) {
-					currentFrame += kAnimFpsRatio;
-				}
-				currentFrame = std::clamp(currentFrame, 0.f, static_cast<float>(chara.GetAnimTotalTime()));
-			}
-
-			//モデルに反映
-			{
-				// キャラクター更新
-				chara.ApplyFrame(currentFrame);
-				//弾の座標を渡す
-				for (auto& a : ammo) {
-					std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-					a.model.SetMatrix(chara.m_motionList.GetOrCreate(Name)->Evaluate(currentFrame).GetLocalMatrix() * chara.gun.model.GetMatrix());
-				}
-				//薬莢のアニメは銃本体側の機能として用意
-				{
-					// 空薬莢は銃の中心基準でアニメーション再生
-					emptyAmmo.model.SetAnim(0).SetTime(currentFrame);
-					emptyAmmo.model.SetAnim(0).SetPer(1.f);
-					emptyAmmo.model.FlipAnimAll();
-					emptyAmmo.model.SetMatrix(chara.gun.model.GetMatrix());
-				}
-			}
-
-			// 3Dモデル描画
-			{
-				for (const auto& a : ammo) { a.model.DrawModel(); }
-				emptyAmmo.model.DrawModel();
-				chara.gun.model.DrawModel();
-				chara.model.DrawModel();
-			}
-
-			// UI描画
-			editorUi.Draw(chara, currentFrame);
+			Util::KeyParam::Instance()->Update();
+			scene->Update();
+		}
+		manager.SetScreen();
+		scene->GetCamera3D().GetCameraForDraw().FlipCamInfo();
+		{
+			scene->Draw();
 		}
 		manager.Flip();
 	}
-
-	// 終了時にアニメーション・モーションデータを保存
-	chara.Save("data");
-	chara.SaveRange("data/div", 0, 100);
+	scene->Dispose();
+	Util::KeyParam::Release();
 	return 0;
 }
  
  
 ================================================== 
-FILE: UI.cpp 
+FILE: Editor\EditorUI.cpp 
 ================================================== 
-﻿#include "UI.h"
+﻿#include "EditorUI.hpp"
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <utility>
+#include <shlobj.h>
 #include "DxLib.h"
 
-// ============================================================================
-// KeyInput
-// ============================================================================
-KeyInput::KeyInput(int keyCode) noexcept
-	: m_keyCode(keyCode) {
-}
+#include "../Util/Key.hpp"
 
-void KeyInput::Update() noexcept {
-	if (DxLib::CheckHitKey(m_keyCode) != 0) {
-		++m_holdFrames;
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
+
+namespace {
+	int CALLBACK BrowseFolderCallback(HWND hwnd, UINT uMsg, LPARAM /*lParam*/, LPARAM lpData) {
+		if (uMsg == BFFM_INITIALIZED && lpData != 0) {
+			SendMessageA(hwnd, BFFM_SETSELECTIONA, TRUE, lpData);
+		}
+		return 0;
 	}
-	else {
-		m_holdFrames = 0;
-	}
-}
-
-bool KeyInput::Press() const noexcept {
-	return m_holdFrames == 1;
-}
-
-bool KeyInput::Down() const noexcept {
-	return m_holdFrames > 0;
-}
-
-bool KeyInput::Repeat() const noexcept {
-	if (m_holdFrames == 1) return true;
-	if (m_holdFrames > kRepeatStartFrame) {
-		return ((m_holdFrames - (kRepeatStartFrame + 1)) % kRepeatInterval) == 0;
-	}
-	return false;
 }
 
 // ============================================================================
@@ -442,18 +98,18 @@ bool MorphSlider::IsHovered(int mouseX, int mouseY) const noexcept {
 	return (mouseX >= m_x && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
 }
 
-bool MorphSlider::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
+bool MorphSlider::Update(int mouseX, int mouseY,
 	MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory) {
 	m_isHovered = IsHovered(mouseX, mouseY);
 
-	if (isRightPress && m_isHovered) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && m_isHovered) {
 		selectedTrackName = (selectedTrackName == m_trackName) ? "" : m_trackName;
 	}
 
 	const int delBtnX1 = m_x + m_w - 16;
 	bool hoveredDelete = (mouseX >= delBtnX1 && mouseX <= m_x + m_w && mouseY >= m_y && mouseY <= m_y + m_h);
 
-	if (isLeftPress && m_isHovered) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && m_isHovered) {
 		auto* track = animList.GetOrCreate(m_trackName);
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
 			return k.GetFrameNo() == frameNo;
@@ -468,7 +124,7 @@ bool MorphSlider::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPre
 		}
 		m_isDragging = true;
 	}
-	if (!isLeftDown) {
+	if (!Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::Diside)) {
 		m_isDragging = false;
 	}
 
@@ -588,7 +244,7 @@ void MorphEditorUI::Init() {
 	constexpr int kSliderCol1X = kSliderCol2X - kSliderW - 10; // 左列（銃・弾薬）
 
 	m_sliders = {
-		// 左列：銃・弾薬ウェイト（0.0 ? 1.0）
+		// 左列：銃・弾薬ウェイト（0.0 ～ 1.0）
 		MorphSlider("Sling",    "Sling",    kSliderCol1X, 20,  kSliderW),
 		MorphSlider("RightGun", "RightGun", kSliderCol1X, 42,  kSliderW),
 		MorphSlider("LeftGun",  "LeftGun",  kSliderCol1X, 64,  kSliderW),
@@ -606,7 +262,7 @@ void MorphEditorUI::Init() {
 		MorphSlider("Ammo3_0",  "Ammo3_0",  kSliderCol1X, 280, kSliderW),
 		MorphSlider("Ammo3_1",  "Ammo3_1",  kSliderCol1X, 302, kSliderW),
 
-		// 右列：左右10本の指モーフ（-1.0 ? 1.0、番号は kFingerList に準拠）
+		// 右列：左右10本の指モーフ（-1.0 ～ 1.0、番号は kFingerList に準拠）
 		MorphSlider("R_Thumb",  "14", kSliderCol2X, 20,  kSliderW, 18, -1.0f, 1.0f),
 		MorphSlider("R_Index",  "15", kSliderCol2X, 42,  kSliderW, 18, -1.0f, 1.0f),
 		MorphSlider("R_Middle", "16", kSliderCol2X, 64,  kSliderW, 18, -1.0f, 1.0f),
@@ -625,8 +281,184 @@ bool MorphEditorUI::IsMouseOverGraph(int mouseX, int mouseY) noexcept {
 	return (mouseX >= kGraphX && mouseX <= kGraphX + kGraphW && mouseY >= kGraphY && mouseY <= kGraphY + kGraphH);
 }
 
-bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
-	MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame) {
+bool MorphEditorUI::IsMouseOverTimeline(int mouseX, int mouseY) noexcept {
+	// 上下のハンドル（マーカー）突起分も含めて判定
+	return (mouseX >= kTimelineX - 8 && mouseX <= kTimelineX + kTimelineW + 8 &&
+		mouseY >= kTimelineY - 8 && mouseY <= kTimelineY + kTimelineH + 8);
+}
+
+bool MorphEditorUI::IsMouseOverExportBtn(int mouseX, int mouseY) noexcept {
+	return (mouseX >= kExportBtnX && mouseX <= kExportBtnX + kExportBtnW &&
+		mouseY >= kExportBtnY && mouseY <= kExportBtnY + kExportBtnH);
+}
+
+bool MorphEditorUI::SelectFolderDialog(std::string& outPath, const std::string& initialDir) {
+	// 相対パスを絶対パスへ変換（BFFM_SETSELECTIONA はフルパスを必要とする）
+	std::string absInitialDir;
+	if (!initialDir.empty()) {
+		std::error_code ec;
+		auto p = std::filesystem::weakly_canonical(initialDir, ec);
+		if (!ec) {
+			if (!std::filesystem::exists(p, ec) && p.has_parent_path()) {
+				p = p.parent_path();
+			}
+			absInitialDir = p.string();
+		}
+	}
+
+	BROWSEINFOA bi{};
+	bi.hwndOwner = DxLib::GetMainWindowHandle();
+	bi.lpszTitle = "切り出しデータの保存先フォルダを選択してください";
+	bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
+	if (!absInitialDir.empty()) {
+		bi.lpfn = BrowseFolderCallback;
+		bi.lParam = reinterpret_cast<LPARAM>(absInitialDir.c_str());
+	}
+
+	LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
+	if (!pidl) return false;
+
+	char path[MAX_PATH]{};
+	bool ok = (SHGetPathFromIDListA(pidl, path) != FALSE);
+	CoTaskMemFree(pidl);
+
+	if (ok) {
+		outPath = path;
+	}
+	return ok;
+}
+
+bool MorphEditorUI::UpdateTimeline(int mouseX, int mouseY,
+	CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames) {
+	if (!m_timelineState.initialized) {
+		m_timelineState.rangeStart = 0;
+		m_timelineState.rangeEnd = totalFrames;
+		m_timelineState.initialized = true;
+	}
+	m_timelineState.rangeStart = std::min(m_timelineState.rangeStart, totalFrames);
+	m_timelineState.rangeEnd = std::clamp(m_timelineState.rangeEnd, m_timelineState.rangeStart, totalFrames);
+
+	const float denom = static_cast<float>(std::max<uint32_t>(1, totalFrames));
+	auto frameToX = [&](uint32_t f) -> int {
+		float t = std::clamp(static_cast<float>(f) / denom, 0.0f, 1.0f);
+		return kTimelineX + static_cast<int>(t * kTimelineW);
+		};
+	auto xToFrame = [&](int x) -> uint32_t {
+		float t = std::clamp(static_cast<float>(x - kTimelineX) / static_cast<float>(kTimelineW), 0.0f, 1.0f);
+		return static_cast<uint32_t>(std::round(t * static_cast<float>(totalFrames)));
+		};
+
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside)) {
+		// 1. Exportボタンクリック判定
+		if (IsMouseOverExportBtn(mouseX, mouseY)) {
+			std::string folderPath;
+			if (SelectFolderDialog(folderPath, m_lastExportDir)) {
+				m_lastExportDir = folderPath;
+				charaMotion.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
+				m_saveNoticeText = std::format("Exported ({}F - {}F) -> {}",
+					m_timelineState.rangeStart, m_timelineState.rangeEnd, folderPath);
+				m_saveNoticeTimer = 180;
+			}
+			return true;
+		}
+
+		// 2. タイムライン上のドラッグ開始判定（開始/終了マーカー優先、それ以外はシーク）
+		if (IsMouseOverTimeline(mouseX, mouseY)) {
+			int startX = frameToX(m_timelineState.rangeStart);
+			int endX = frameToX(m_timelineState.rangeEnd);
+			int distStart = std::abs(mouseX - startX);
+			int distEnd = std::abs(mouseX - endX);
+
+			if (distStart <= 9 && distStart <= distEnd) {
+				m_timelineState.mode = TimelineState::DragMode::RangeStart;
+			}
+			else if (distEnd <= 9) {
+				m_timelineState.mode = TimelineState::DragMode::RangeEnd;
+			}
+			else {
+				m_timelineState.mode = TimelineState::DragMode::Seek;
+			}
+		}
+	}
+
+	if (!Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::Diside)) {
+		m_timelineState.mode = TimelineState::DragMode::None;
+	}
+
+	if (m_timelineState.mode != TimelineState::DragMode::None) {
+		uint32_t targetF = xToFrame(mouseX);
+		if (m_timelineState.mode == TimelineState::DragMode::RangeStart) {
+			m_timelineState.rangeStart = std::min(targetF, m_timelineState.rangeEnd);
+			currentFrame = static_cast<float>(m_timelineState.rangeStart);
+		}
+		else if (m_timelineState.mode == TimelineState::DragMode::RangeEnd) {
+			m_timelineState.rangeEnd = std::max(targetF, m_timelineState.rangeStart);
+			currentFrame = static_cast<float>(m_timelineState.rangeEnd);
+		}
+		else if (m_timelineState.mode == TimelineState::DragMode::Seek) {
+			currentFrame = static_cast<float>(targetF);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+void MorphEditorUI::DrawTimeline(float currentFrame, uint32_t totalFrames) const {
+	const float denom = static_cast<float>(std::max<uint32_t>(1, totalFrames));
+	auto frameToX = [&](float f) -> int {
+		float t = std::clamp(f / denom, 0.0f, 1.0f);
+		return kTimelineX + static_cast<int>(t * kTimelineW);
+		};
+
+	// 背景ボックス
+	DxLib::DrawBox(kTimelineX, kTimelineY, kTimelineX + kTimelineW, kTimelineY + kTimelineH, GetColor(18, 22, 28), TRUE);
+
+	// 選択範囲（切り出し区間）のハイライト
+	int startX = frameToX(static_cast<float>(m_timelineState.rangeStart));
+	int endX = frameToX(static_cast<float>(m_timelineState.rangeEnd));
+	DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 110);
+	DxLib::DrawBox(startX, kTimelineY, endX, kTimelineY + kTimelineH, GetColor(0, 180, 255), TRUE);
+	DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+
+	// 30F（1秒）ごとの目盛り線
+	for (uint32_t f = 30; f < totalFrames; f += 30) {
+		int gx = frameToX(static_cast<float>(f));
+		DxLib::DrawLine(gx, kTimelineY + 2, gx, kTimelineY + kTimelineH - 2, GetColor(75, 85, 100));
+	}
+
+	// 外枠
+	DxLib::DrawBox(kTimelineX, kTimelineY, kTimelineX + kTimelineW, kTimelineY + kTimelineH, GetColor(160, 170, 185), FALSE);
+
+	// 切り出し開始マーカー（緑・上側ハンドル）
+	DxLib::DrawLine(startX, kTimelineY - 5, startX, kTimelineY + kTimelineH, GetColor(80, 255, 120));
+	DxLib::DrawBox(startX - 4, kTimelineY - 7, startX + 5, kTimelineY, GetColor(80, 255, 120), TRUE);
+
+	// 切り出し終了マーカー（赤・下側ハンドル）
+	DxLib::DrawLine(endX, kTimelineY, endX, kTimelineY + kTimelineH + 5, GetColor(255, 90, 90));
+	DxLib::DrawBox(endX - 4, kTimelineY + kTimelineH, endX + 5, kTimelineY + kTimelineH + 7, GetColor(255, 90, 90), TRUE);
+
+	// 現在再生位置カーソル（黄色）
+	int curX = frameToX(currentFrame);
+	DxLib::DrawLine(curX, kTimelineY - 2, curX, kTimelineY + kTimelineH + 2, GetColor(255, 230, 0));
+	DxLib::DrawLine(curX + 1, kTimelineY - 2, curX + 1, kTimelineY + kTimelineH + 2, GetColor(255, 230, 0));
+
+	// 範囲テキスト表示
+	uint32_t duration = (m_timelineState.rangeEnd >= m_timelineState.rangeStart)
+		? (m_timelineState.rangeEnd - m_timelineState.rangeStart) : 0;
+	DxLib::DrawFormatStringToHandle(kTimelineX + 8, kTimelineY + 1, GetColor(255, 255, 255), m_fontHandle,
+		"Cut Range: %uF - %uF (Len: %uF / %.2fs)",
+		m_timelineState.rangeStart, m_timelineState.rangeEnd, duration, static_cast<float>(duration) / 30.f);
+
+	// Export ボタン描画
+	bool hoveredBtn = IsMouseOverExportBtn(m_mouseX, m_mouseY);
+	unsigned int btnBg = hoveredBtn ? GetColor(0, 140, 220) : GetColor(25, 90, 145);
+	DxLib::DrawBox(kExportBtnX, kExportBtnY, kExportBtnX + kExportBtnW, kExportBtnY + kExportBtnH, btnBg, TRUE);
+	DxLib::DrawBox(kExportBtnX, kExportBtnY, kExportBtnX + kExportBtnW, kExportBtnY + kExportBtnH, GetColor(120, 210, 255), FALSE);
+	DxLib::DrawStringToHandle(kExportBtnX + 12, kExportBtnY + 3, "Export Range", GetColor(255, 255, 255), m_fontHandle);
+}
+
+bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY,	MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame) {
 	++m_graphState.framesSinceLastClick;
 
 	const float minVal = selectedSlider.GetMinVal();
@@ -658,7 +490,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 		catch (...) {}
 	}
 
-	if (isLeftPress && IsMouseOverGraph(mouseX, mouseY)) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && IsMouseOverGraph(mouseX, mouseY)) {
 		bool isDoubleClick = (m_graphState.framesSinceLastClick <= 20 &&
 			std::abs(mouseX - m_graphState.lastClickX) <= 5 &&
 			std::abs(mouseY - m_graphState.lastClickY) <= 5);
@@ -719,7 +551,7 @@ bool MorphEditorUI::UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown,
 		}
 	}
 
-	if (!isLeftDown) {
+	if (!Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::Diside)) {
 		m_graphState.mode = WaveformGraphState::DragMode::None;
 	}
 
@@ -783,14 +615,7 @@ void MorphEditorUI::DrawWaveformGraph(const MorphList& animList, const MorphSlid
 	DxLib::DrawLine(centerX, kGraphY, centerX, kGraphY + kGraphH, GetColor(255, 0, 0));
 
 	// 補間波形とキー打点の描画
-	const AnimTrack<MorphKey>* targetTrack = nullptr;
-	for (const auto& track : animList.GetList()) {
-		if (track.name == selectedSlider.GetTrackName()) {
-			targetTrack = &track;
-			break;
-		}
-	}
-
+	const AnimTrack<MorphKey>* targetTrack = animList.Get(selectedSlider.GetTrackName());
 	if (targetTrack && !targetTrack->keys.empty()) {
 		int prevPx = kGraphX;
 		int prevPy = valToY(targetTrack->Evaluate(std::max(0.0f, startF)).GetWeight());
@@ -831,7 +656,7 @@ void MorphEditorUI::DrawWaveformGraph(const MorphList& animList, const MorphSlid
 	}
 
 	DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, GetColor(0, 255, 0), FALSE);
-	DxLib::DrawFormatStringToHandle(kGraphX, kGraphY + kGraphH + 6, GetColor(0, 255, 0), m_fontHandle,
+	DxLib::DrawFormatStringToHandle(kGraphX, kGraphY - 18, GetColor(0, 255, 0), m_fontHandle,
 		"[%s] %dF ~ %dF (DblClick: Add / DragKey: Edit / Del: Remove)", selectedSlider.GetLabel().c_str(),
 		static_cast<int>(std::max(0.0f, startF)), static_cast<int>(endF));
 }
@@ -842,26 +667,27 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 		static_cast<int>(currentFrame), totalFrames, currentFrame / 30.f);
 
 	if (m_saveNoticeTimer > 0) {
-		DxLib::DrawFormatStringToHandle(0, 36, GetColor(100, 255, 140), m_fontHandle, "Saved! (data/anim.dat, data/motion.dat)");
+		DxLib::DrawStringToHandle(0, 36, m_saveNoticeText.c_str(), GetColor(100, 255, 140), m_fontHandle);
 	}
 
 	if (m_showHelp) {
-		constexpr std::array<const char*, 9> kHelpLines = {
+		constexpr std::array<const char*, 10> kHelpLines = {
 			"[H] 操作説明 表示/非表示",
 			"[Space] 再生 / 一時停止",
 			"[A / D] 1F戻る / 進む (長押し連続)",
-			"[B] 先頭(0F)へリセット",
+			"[R] 先頭(0F)へリセット",
 			"[右ドラッグ] カメラ回転",
 			"[左ドラッグ] スライダー値変更",
 			"[右クリック] グラフ表示切替 (背景で解除)",
 			"[グラフ] クリック:シーク / 点ドラッグ:編集 / DblClick:追加",
-			"[Del] キー削除  [Ctrl+Z] 元に戻す  [Ctrl+S] 保存",
+			"[シークバー] ドラッグ:移動 / 緑・赤つまみ or [ / ]:切り出し範囲指定",
+			"[Del] キー削除  [Ctrl+Z] 元に戻す  [Ctrl+S] 保存  [Ctrl+E] 範囲出力",
 		};
 
 		constexpr int kHelpX = 6;
 		constexpr int kHelpY = 58;
 		constexpr int kLineH = 18;
-		constexpr int kBoxW = 430;
+		constexpr int kBoxW = 470;
 		const int boxH = static_cast<int>(kHelpLines.size()) * kLineH + 8;
 
 		DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 160);
@@ -869,9 +695,9 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 		DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 		DxLib::DrawBox(kHelpX, kHelpY, kHelpX + kBoxW, kHelpY + boxH, GetColor(90, 100, 115), FALSE);
 
-		for (size_t i = 0; i < kHelpLines.size(); ++i) {
-			DxLib::DrawStringToHandle(kHelpX + 6, kHelpY + 4 + static_cast<int>(i) * kLineH,
-				kHelpLines[i], GetColor(225, 230, 240), m_fontHandle);
+		for (size_t loop = 0; loop < kHelpLines.size(); ++loop) {
+			DxLib::DrawStringToHandle(kHelpX + 6, kHelpY + 4 + static_cast<int>(loop) * kLineH,
+				kHelpLines[loop], GetColor(225, 230, 240), m_fontHandle);
 		}
 	}
 	else {
@@ -879,35 +705,41 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 	}
 }
 
-MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-	Chara& chara, float& currentFrame) {
+MorphEditorUI::UpdateResult MorphEditorUI::Update(CharaMotion& charaMotion, float& currentFrame) {
 	UpdateResult result{};
+	int mouseX = 0, mouseY = 0;
+	DxLib::GetMousePoint(&mouseX, &mouseY);
 	m_mouseX = mouseX;
 	m_mouseY = mouseY;
 
 	const uint32_t frameNo = static_cast<uint32_t>(currentFrame);
-	const float maxFrame = static_cast<float>(chara.GetAnimTotalTime());
+	const uint32_t totalFrames = charaMotion.GetAnimTotalTime();
+	const float maxFrame = static_cast<float>(totalFrames);
 
-	// 1. スライダー更新
+	// 1. 全体タイムライン＆切り出し範囲更新
+	if (UpdateTimeline(m_mouseX, m_mouseY, charaMotion, currentFrame, totalFrames)) {
+		result.stopPlayback = true;
+	}
+
+	// 2. スライダー更新
 	for (auto& slider : m_sliders) {
-		if (isRightPress && slider.IsHovered(mouseX, mouseY)) {
+		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && slider.IsHovered(m_mouseX, m_mouseY)) {
 			result.rightClickedOnUi = true;
 		}
-		if (slider.Update(mouseX, mouseY, isLeftDown, isLeftPress, isRightPress,
-			chara.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
+		if (slider.Update(m_mouseX, m_mouseY,
+			charaMotion.m_animList, frameNo, m_selectedTrackName, m_undoHistory)) {
 			result.stopPlayback = true;
 		}
 	}
 
-	// 2. 選択中トラックの波形グラフ更新
+	// 3. 選択中トラックの波形グラフ更新
 	if (!m_selectedTrackName.empty()) {
-		if (isRightPress && IsMouseOverGraph(mouseX, mouseY)) {
+		if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && IsMouseOverGraph(m_mouseX, m_mouseY)) {
 			result.rightClickedOnUi = true;
 		}
 		for (const auto& slider : m_sliders) {
 			if (slider.GetTrackName() == m_selectedTrackName) {
-				if (UpdateWaveformGraph(mouseX, mouseY, isLeftDown, isLeftPress,
-					chara.m_animList, slider, currentFrame, maxFrame)) {
+				if (UpdateWaveformGraph(m_mouseX, m_mouseY, charaMotion.m_animList, slider, currentFrame, maxFrame)) {
 					result.stopPlayback = true;
 				}
 				break;
@@ -919,40 +751,61 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 	}
 
 	// スライダー・グラフ以外の場所を右クリックしたら選択解除
-	if (isRightPress && !result.rightClickedOnUi) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && !result.rightClickedOnUi) {
 		m_selectedTrackName.clear();
 	}
 
-	// 3. キーボードショートカット（Del / Ctrl+Z / Ctrl+S / H）
-	m_keyDelete.Update();
-	if (m_keyDelete.Press() && !m_selectedTrackName.empty()) {
-		auto* track = chara.m_animList.GetOrCreate(m_selectedTrackName);
+	// 4. キーボードショートカット（Del / Ctrl+Z / Ctrl+S / Ctrl+E / [ / ] / H）
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Delete) && !m_selectedTrackName.empty()) {
+		auto* track = charaMotion.m_animList.GetOrCreate(m_selectedTrackName);
 		auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MorphKey& k) {
 			return k.GetFrameNo() == frameNo;
 			});
 		if (it != track->keys.end()) {
-			m_undoHistory.PushSnapshot(chara.m_animList);
+			m_undoHistory.PushSnapshot(charaMotion.m_animList);
 			track->keys.erase(it);
 		}
 	}
 
-	bool isCtrlDown = (DxLib::CheckHitKey(KEY_INPUT_LCONTROL) != 0 || DxLib::CheckHitKey(KEY_INPUT_RCONTROL) != 0);
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::LBracket)) {
+		m_timelineState.rangeStart = std::min(frameNo, totalFrames);
+		if (m_timelineState.rangeEnd < m_timelineState.rangeStart) {
+			m_timelineState.rangeEnd = m_timelineState.rangeStart;
+		}
+	}
 
-	m_keyZ.Update();
-	if (isCtrlDown && m_keyZ.Press()) {
-		if (m_undoHistory.Undo(chara.m_animList)) {
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::RBracket)) {
+		m_timelineState.rangeEnd = std::min(frameNo, totalFrames);
+		if (m_timelineState.rangeStart > m_timelineState.rangeEnd) {
+			m_timelineState.rangeStart = m_timelineState.rangeEnd;
+		}
+	}
+
+	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Z)) {
+		if (m_undoHistory.Undo(charaMotion.m_animList)) {
 			result.stopPlayback = true;
 		}
 	}
 
-	m_keyS.Update();
-	if (isCtrlDown && m_keyS.Press()) {
-		chara.Save("data");
+	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::DOWN)) {
+		charaMotion.Save("data");
+		m_saveNoticeText = "Saved! (data/anim.dat, data/motion.dat)";
 		m_saveNoticeTimer = 120;
 	}
 
-	m_keyH.Update();
-	if (m_keyH.Press()) {
+	if (Util::KeyParam::Instance()->GetMenuKeyPress(Util::EnumMenu::LCtrl) && Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::E)) {
+		result.stopPlayback = true;
+		std::string folderPath;
+		if (SelectFolderDialog(folderPath, m_lastExportDir)) {
+			m_lastExportDir = folderPath;
+			charaMotion.SaveRange(folderPath, m_timelineState.rangeStart, m_timelineState.rangeEnd);
+			m_saveNoticeText = std::format("Exported ({}F - {}F) -> {}",
+				m_timelineState.rangeStart, m_timelineState.rangeEnd, folderPath);
+			m_saveNoticeTimer = 180;
+		}
+	}
+
+	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::H)) {
 		m_showHelp = !m_showHelp;
 	}
 
@@ -963,20 +816,1091 @@ MorphEditorUI::UpdateResult MorphEditorUI::Update(int mouseX, int mouseY, bool i
 	return result;
 }
 
-void MorphEditorUI::Draw(const Chara& chara, float currentFrame) const {
+void MorphEditorUI::Draw(const CharaMotion& charaMotion, float currentFrame) const {
 	for (const auto& slider : m_sliders) {
 		bool isSelected = (!m_selectedTrackName.empty() && slider.GetTrackName() == m_selectedTrackName);
-		slider.Draw(m_fontHandle, chara.m_animList, currentFrame, isSelected);
+		slider.Draw(m_fontHandle, charaMotion.m_animList, currentFrame, isSelected);
 		if (isSelected) {
-			DrawWaveformGraph(chara.m_animList, slider, currentFrame);
+			DrawWaveformGraph(charaMotion.m_animList, slider, currentFrame);
 		}
 	}
-	DrawStatusAndHelp(currentFrame, chara.GetAnimTotalTime());
+	DrawTimeline(currentFrame, charaMotion.GetAnimTotalTime());
+	DrawStatusAndHelp(currentFrame, charaMotion.GetAnimTotalTime());
 }
  
  
 ================================================== 
-FILE: Chara.h 
+FILE: Editor\Editor.hpp 
+================================================== 
+﻿#pragma once
+
+#include "EditorUI.hpp"
+
+#include "../Util/SceneBase.hpp"
+
+#include "../Util/Key.hpp"
+
+class Editor :public SceneBase {
+	MorphEditorUI editorUi;
+
+	Chara chara;
+	CharaMotion m_CharaMotion;
+	Ammo emptyAmmo;
+
+	// カメラ・マウス・フレーム再生状態
+	int m_PrevMouseX = 0, m_PrevMouseY = 0;
+	bool m_IsCameraRotating = false;
+	float m_XRad = 0.f, m_YRad = 0.f;
+	float m_CurrentFrame = 0.f;
+	bool m_IsPlaying = false;
+public:
+	const auto& GetCurrentFrame() const noexcept { return static_cast<float>(static_cast<int>(m_CurrentFrame)); }
+public:
+	Editor() {}
+	virtual ~Editor() {}
+public:
+	void Load() override {
+		// 各モデルおよびリグの初期化・ロード
+		chara.LoadChara();
+		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
+		//dat空のモーションデータのロード
+		m_CharaMotion.LoadDat("data/anim/base", &chara);
+	}
+	void StartUpdate() override {
+		editorUi.Init();
+		DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
+	}
+	void UpdateSub() override {
+		// UI更新
+		auto uiResult = editorUi.Update(m_CharaMotion, m_CurrentFrame);
+		if (uiResult.stopPlayback) {
+			m_IsPlaying = false;
+		}
+
+		// カメラ更新（UI以外の場所で右ドラッグ開始した時のみ回転）
+		{
+			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && !uiResult.rightClickedOnUi) {
+				m_IsCameraRotating = true;
+			}
+			if (Util::KeyParam::Instance()->GetMenuKeyRelease(Util::EnumMenu::Cancel)) {
+				m_IsCameraRotating = false;
+			}
+
+			int mouseX = 0, mouseY = 0;
+			DxLib::GetMousePoint(&mouseX, &mouseY);
+			if (m_IsCameraRotating) {
+				m_YRad += Util::deg2rad(mouseX - m_PrevMouseX);
+				m_XRad = std::clamp(m_XRad + Util::deg2rad(mouseY - m_PrevMouseY), Util::deg2rad(-45.f), Util::deg2rad(45.f));
+			}
+			m_PrevMouseX = mouseX;
+			m_PrevMouseY = mouseY;
+
+			Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+			Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
+			m_Camera3D.SetCamPos(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target, Util::VECTOR3D::up());
+			m_Camera3D.SetCamInfo(Util::deg2rad(45), 12.5f * 0.01f, 12.5f * 70.f);
+			//FPS
+			//*
+			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
+			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
+			m_Camera3D.SetCamInfo(Util::deg2rad(90), 12.5f * 0.01f, 12.5f * 70.f);
+			//*/
+		}
+
+		// 再生フレーム制御（Space: 再生/一時停止、A/D: 1フレーム送り、R: 0フレームへリセット）
+		{
+			// 再生フレーム制御（A/Dキー長押しでコマ送りできるように Repeat() を使用）
+			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Space)) {
+				m_IsPlaying = !m_IsPlaying;
+			}
+			if (Util::KeyParam::Instance()->GetMenuKeyRepeat(Util::EnumMenu::LEFT)) {
+				m_CurrentFrame -= 1.f;
+				m_IsPlaying = false;
+			}
+			if (Util::KeyParam::Instance()->GetMenuKeyRepeat(Util::EnumMenu::RIGHT)) {
+				m_CurrentFrame += 1.f;
+				m_IsPlaying = false;
+			}
+			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Reset)) {
+				m_CurrentFrame = 0.f;
+				m_IsPlaying = false;
+			}
+			if (m_IsPlaying) {
+				m_CurrentFrame += 30.f / 60.f;
+			}
+			m_CurrentFrame = std::clamp(m_CurrentFrame, 0.f, static_cast<float>(m_CharaMotion.GetAnimTotalTime()));
+		}
+
+		//モデルに反映
+		{
+			// キャラクター更新
+			chara.Calc(m_CharaMotion, m_CurrentFrame);
+			//薬莢のアニメは銃本体側の機能として用意
+			{
+				// 空薬莢は銃の中心基準でアニメーション再生
+				emptyAmmo.model.SetAnim(0).SetTime(GetCurrentFrame());
+				emptyAmmo.model.SetAnim(0).SetPer(1.f);
+				emptyAmmo.model.FlipAnimAll();
+				emptyAmmo.model.SetMatrix(chara.GetGun().model.GetMatrix());
+			}
+		}
+	}
+	void Draw() override {
+		// 3Dモデル描画
+		{
+			emptyAmmo.model.DrawModel();
+			chara.Draw();
+		}
+		// UI描画
+		editorUi.Draw(m_CharaMotion, GetCurrentFrame());
+	}
+	void Dispose() override {
+		// 終了時にアニメーション・モーションデータを保存
+		m_CharaMotion.Save("data/anim/base");
+	}
+};
+ 
+ 
+================================================== 
+FILE: Editor\EditorUI.hpp 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#include <string>
+#include <vector>
+#include <cstdint>
+#include "../Obj/Chara.h"
+
+// モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
+class MorphUndoHistory {
+	static constexpr size_t kMaxHistory = 50;
+	std::vector<std::vector<AnimTrack<MorphKey>>> m_snapshots;
+
+public:
+	void PushSnapshot(const MorphList& animList);
+	bool Undo(MorphList& animList);
+	size_t GetCount() const noexcept { return m_snapshots.size(); }
+};
+
+// モーフ値調整用スライダーUI
+class MorphSlider {
+	std::string m_label;     // 表示名
+	std::string m_trackName; // m_animList 内のトラック名（指の場合は "14"~"23"）
+	int m_x, m_y, m_w, m_h;
+	float m_minVal, m_maxVal;
+	bool m_isDragging = false;
+	bool m_isHovered = false;
+
+public:
+	MorphSlider(std::string label, std::string trackName, int x, int y, int w = 175, int h = 18, float minVal = 0.0f, float maxVal = 1.0f);
+
+	bool IsHovered(int mouseX, int mouseY) const noexcept;
+	const std::string& GetLabel() const noexcept { return m_label; }
+	const std::string& GetTrackName() const noexcept { return m_trackName; }
+	float GetMinVal() const noexcept { return m_minVal; }
+	float GetMaxVal() const noexcept { return m_maxVal; }
+
+	bool Update(int mouseX, int mouseY, MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory);
+	void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const;
+};
+
+// モーフ編集UI一式（スライダー・波形グラフ・タイムライン切り出し・アンドゥ・ショートカット）を統合管理するクラス
+class MorphEditorUI {
+	// 全体シークバー＆範囲切り出しUIレイアウト（画面下部）
+	static constexpr int kTimelineX = 16;
+	static constexpr int kTimelineY = kWindowHeight - 36;
+	static constexpr int kTimelineW = kWindowWidth - 150;
+	static constexpr int kTimelineH = 18;
+	static constexpr int kExportBtnX = kTimelineX + kTimelineW + 10;
+	static constexpr int kExportBtnY = kTimelineY - 2;
+	static constexpr int kExportBtnW = 110;
+	static constexpr int kExportBtnH = 22;
+
+	// 選択トラック用波形グラフ（シークバーのすぐ上に配置）
+	static constexpr int kGraphX = 16;
+	static constexpr int kGraphY = kTimelineY - 166;
+	static constexpr int kGraphW = 360;
+	static constexpr int kGraphH = 140;
+	static constexpr float kGraphHalfRangeF = 60.0f; // 前後60F
+
+	struct WaveformGraphState {
+		enum class DragMode { None, Seek, DragKey };
+		DragMode mode = DragMode::None;
+		float dragStartFrame = 0.0f;
+		uint32_t draggingKeyFrame = 0;
+
+		// ダブルクリック検出用
+		int framesSinceLastClick = 999;
+		int lastClickX = 0;
+		int lastClickY = 0;
+	};
+
+	struct TimelineState {
+		enum class DragMode { None, Seek, RangeStart, RangeEnd };
+		DragMode mode = DragMode::None;
+		uint32_t rangeStart = 0;
+		uint32_t rangeEnd = 0;
+		bool initialized = false;
+	};
+
+	int m_fontHandle = -1;
+	std::vector<MorphSlider> m_sliders;
+	std::string m_selectedTrackName;
+	WaveformGraphState m_graphState;
+	TimelineState m_timelineState;
+	MorphUndoHistory m_undoHistory;
+	std::string m_lastExportDir = "data/anim"; // ダイアログの初期フォルダ（初回は data、以降は前回選択先）
+
+	int m_saveNoticeTimer = 0; // 保存完了メッセージの表示残りフレーム数
+	std::string m_saveNoticeText;
+	bool m_showHelp = true;    // 操作説明の表示フラグ
+	int m_mouseX = 0;
+	int m_mouseY = 0;
+
+	static bool IsMouseOverGraph(int mouseX, int mouseY) noexcept;
+	static bool IsMouseOverTimeline(int mouseX, int mouseY) noexcept;
+	static bool IsMouseOverExportBtn(int mouseX, int mouseY) noexcept;
+	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
+
+	bool UpdateTimeline(int mouseX, int mouseY,
+		CharaMotion& charaMotion, float& currentFrame, uint32_t totalFrames);
+	void DrawTimeline(float currentFrame, uint32_t totalFrames) const;
+
+	bool UpdateWaveformGraph(int mouseX, int mouseY,
+		MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame);
+	void DrawWaveformGraph(const MorphList& animList, const MorphSlider& selectedSlider, float currentFrame) const;
+	void DrawStatusAndHelp(float currentFrame, int totalFrames) const;
+
+public:
+	struct UpdateResult {
+		bool rightClickedOnUi = false; // UI上で右クリックが消費されたか（カメラ回転の抑止判定用）
+		bool stopPlayback = false;     // UI操作やUndoにより再生を一時停止すべきか
+	};
+
+	MorphEditorUI() = default;
+	~MorphEditorUI();
+
+	MorphEditorUI(const MorphEditorUI&) = delete;
+	MorphEditorUI& operator=(const MorphEditorUI&) = delete;
+
+	void Init();
+	UpdateResult Update(CharaMotion& charaMotion, float& currentFrame);
+	void Draw(const CharaMotion& charaMotion, float currentFrame) const;
+};
+ 
+ 
+================================================== 
+FILE: Game\Game.hpp 
+================================================== 
+﻿#pragma once
+
+#include "../Util/SceneBase.hpp"
+
+#include "../Obj/Obj.h"
+#include "../Obj/Chara.h"
+
+class Game :public SceneBase {
+	Chara chara;
+	Draw::MV1 m_Map;
+
+
+	// カメラ・マウス・フレーム再生状態
+	int m_PrevMouseX = 0, m_PrevMouseY = 0;
+	bool m_IsCameraRotating = false;
+	float m_XRad = 0.f, m_YRad = 0.f;
+public:
+	Game() {}
+	virtual ~Game() {}
+public:
+	void Load() override {
+		chara.LoadChara();
+		//マップロード
+		Draw::MV1::Load("data/Model/Map/model.pmx", &m_Map);
+		m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
+	}
+	void StartUpdate() override {
+		chara.Init();
+	}
+	void UpdateSub() override {
+		// キャラクター更新
+		chara.Update();
+		//カメラ更新
+		{
+			Util::Matrix4x4 CamMat = chara.GetCamMat();
+			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - chara.GetGunReverseFov()) * 90.f / 90.f), 12.5f * 0.03f, 12.5f * 50.f);
+			auto CamShake = chara.PopCamShake();
+			if (CamShake.first > 0.f) {
+				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
+			}
+		}
+	}
+	void Draw() override {
+		m_Map.DrawModel();
+		chara.Draw();
+		//
+		clsDx();
+		printfDx("fps %5.2f\n", GetFPS());
+
+		DrawLine(1280 / 2, 720 / 2, 1280 / 2, 720, GetColor(0, 255, 0));
+	}
+	void Dispose() override {
+	}
+};
+ 
+ 
+================================================== 
+FILE: Obj\Chara.cpp 
+================================================== 
+﻿#include "Chara.h"
+
+void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
+	eventManager->ChangeMotion(charaAnim, this);
+}
+void Chara::Init() noexcept {
+	eventManager = std::make_unique<EventManager>(this);
+	ChangeCharaMotion(CharaAnim::Ready);
+
+	DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
+
+	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+}
+
+void Chara::Update() noexcept {
+	if (eventManager->GetNowEvent()) {
+		eventManager->Update(this);
+		//モデルに反映
+		Util::Easing(&m_ADSPer, m_IsADS ? 1.f : 0.f, 0.9f);
+		// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
+		Calc(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame());
+	}
+}
+
+void Chara::Calc(const CharaMotion& charaMotion, float frame) noexcept {
+	float Limit = std::clamp(static_cast<float>(charaMotion.GetAnimTotalTime()), 1.f, 5.f);
+	float BlendPer = std::clamp(frame / Limit, 0.f, 1.f);//10フレームで混ざるように
+	if (charaMotion.GetAnimTotalTime() == 0.f) {
+		BlendPer = 1.f;
+	}
+	//リコイルを追加
+	{
+		//跳ね上がり
+		if (m_AddRecoilPowerBuffer != 0) {
+			m_AddRecoilPower += m_AddRecoilPowerBuffer;
+			m_AddHorizontalRecoil += Util::GetRandf(0.1f);
+			m_AddRecoilPowerBuffer = 0.f;
+		}
+		Util::Easing(&m_AddRecoilPowerReal, m_AddRecoilPower, 0.9f);
+		m_AddRecoilPower = std::max(m_AddRecoilPower - (1.f / 0.2f) / 60.f, 0.f);
+
+		Util::Easing(&m_AddHorizontalRecoilReal, m_AddHorizontalRecoil, 0.9f);
+		if (m_AddHorizontalRecoil > 0.f) {
+			m_AddHorizontalRecoil = std::max(m_AddHorizontalRecoil - (1.f / 0.1f) / 60.f, 0.f);
+		}
+		else if (m_AddHorizontalRecoil < 0.f) {
+			m_AddHorizontalRecoil = std::min(m_AddHorizontalRecoil + (1.f / 0.1f) / 60.f, 0.f);
+		}
+
+		//FOVの減少値
+		Util::Easing(&m_SendGunReverseFovReal, m_SendGunReverseFov, 0.9f);
+		m_SendGunReverseFov = std::max(m_SendGunReverseFov - (1.f / 0.2f) / 60.f, 0.f);
+	}
+	// キャラクター更新
+	{
+		int mouseX = 0, mouseY = 0;
+		DxLib::GetMousePoint(&mouseX, &mouseY);
+		m_YRad += Util::deg2rad(static_cast<float>(mouseX - kWindowWidth / 2) * 0.1f);
+		m_XRad -= Util::deg2rad(static_cast<float>(mouseY - kWindowHeight / 2) * 0.1f);
+		DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
+
+		m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
+
+		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);
+		//移動処理
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
+			m_FrontInput += (1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W)) {
+			m_FrontInput += -(1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
+			m_FrontInput += (m_FrontInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
+			if (std::abs(m_FrontInput) <= (1.f / 0.25f) / 60.f) {
+				m_FrontInput = 0.f;
+			}
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
+			m_SideInput += -(1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A)) {
+			m_SideInput += (1.f / 0.25f) / 60.f;
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
+			m_SideInput += (m_SideInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
+			if (std::abs(m_SideInput) <= (1.f / 0.25f) / 60.f) {
+				m_SideInput = 0.f;
+			}
+		}
+
+		m_SideInput = std::clamp(m_SideInput, -1.f, 1.f);
+		m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
+		auto LocalVec = Util::VECTOR3D::vget(m_SideInput, 0.f, m_FrontInput) * -1.f;
+		if (LocalVec.magnitude() > 1.f) {
+			LocalVec = LocalVec.normalized();
+		}
+		Util::Easing(&m_LocalVec, LocalVec, 0.9f);
+
+
+		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * m_Speed, Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
+
+		model.SetMatrix(Mat);
+		//歩行アニメ
+		model.SetAnim(0).SetPer(1.f);
+		//ボーンアニメ
+		if (m_CharaBoneEasingMat.size() < m_BoneInfo.size()) {
+			m_CharaBoneEasingMat.resize(m_BoneInfo.size());
+		}
+		for (size_t loop = 0; loop < m_BoneInfo.size(); ++loop) {
+			auto& bone = m_BoneInfo[loop];
+			if (bone.boneId == -1) { continue; }
+			auto boneSelect = static_cast<CharaBone>(loop);
+			//全部リセット
+			ResetBoneLocalMatrix(boneSelect);
+			//アニメの更新がある場合ローカル座標を更新する
+			for (const auto& track : charaMotion.m_motionList.GetList()) {
+				if (track.GetTargetId() != loop) continue;
+				Util::Easing(&m_CharaBoneEasingMat.at(loop), track.Evaluate(frame).GetLocalMatrix(), 0.75f);
+				SetBoneLocalMatrix(boneSelect, m_CharaBoneEasingMat.at(loop) * GetBoneLocalMat(boneSelect));
+			}
+		}
+
+		SetBoneLocalMatrix(CharaBone::UpperBody,
+			GetBoneLocalMat(CharaBone::UpperBody).rotation() *
+			m_UpperLocalRot *
+			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
+		);
+		//指アニメ
+		for (const auto& track : charaMotion.m_animList.GetList()) {
+			if (track.GetTargetId() == -1) continue;
+			model.SetAnim(track.GetTargetId()).SetPer(Util::Lerp(model.SetAnim(track.GetTargetId()).GetPer(), track.Evaluate(frame).GetWeight(), BlendPer));
+		}
+		model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
+		model.FlipAnimAll();
+	}
+	auto BaseMat = GetBoneWorldMat(CharaBone::UpperBody);
+	auto baseGunLocalMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
+	//撃てる時の回転をこれに寄せる
+	auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
+	if (m_CanShot) {
+		baseGunLocalMat = AimLocal * Util::Matrix4x4::Mtrans(baseGunLocalMat.pos());
+	}
+	Util::Easing(&m_GunEasingMat, baseGunLocalMat, 0.75f);
+
+
+	auto gunBaseMat = m_GunEasingMat * BaseMat;
+	//リコイルを追加
+	auto gunMat =
+		(
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VerticalRecoil * m_AddRecoilPowerReal)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
+			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
+			) *
+		gunBaseMat;
+	// 銃・弾薬の更新
+	{
+		//移動処理
+		gun.model.SetMatrix(Util::Lerp(
+			gunMat,
+			GetSlingMat(),
+			charaMotion.m_animList.GetNow("Sling", frame).GetWeight()
+		));
+		//ボーンアニメ
+		if (m_GunBoneEasingMat.size() < m_BoneInfo.size()) {
+			m_GunBoneEasingMat.resize(m_BoneInfo.size());
+		}
+		for (size_t loop = 0; loop < gun.m_BoneInfo.size(); ++loop) {
+			auto& bone = gun.m_BoneInfo[loop];
+			if (bone.boneId == -1) { continue; }
+			auto boneSelect = static_cast<GunBone>(loop);
+			//全部リセット
+			gun.ResetBoneLocalMatrix(boneSelect);
+			//アニメの更新がある場合ローカル座標を更新する
+			for (const auto& track : charaMotion.m_gunMotionList.GetList()) {
+				if (track.GetTargetId() != loop) continue;
+				Util::Easing(&m_GunBoneEasingMat.at(loop), track.Evaluate(frame).GetLocalMatrix(), 0.75f);
+				gun.SetBoneLocalMatrix(boneSelect, m_GunBoneEasingMat.at(loop) * gun.GetBoneLocalMat(boneSelect));
+			}
+		}
+	}
+	//腕IK反映
+	Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
+	Draw::IK_RightArm(&model,
+		GetBoneInfo(CharaBone::RightArm).boneId, GetBoneInfo(CharaBone::RightArm).localMat,
+		GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
+		GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
+		Util::Lerp(
+			m_CharaRightHandEasingMat * gunMat,
+			gun.CalcRightHandGripMat(),
+			charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
+		)
+
+	);
+	Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
+	Draw::IK_LeftArm(&model,
+		GetBoneInfo(CharaBone::LeftArm).boneId, GetBoneInfo(CharaBone::LeftArm).localMat,
+		GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
+		GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
+		Util::Lerp(
+			m_CharaLeftHandEasingMat * gunMat,
+			gun.CalcLeftHandGripMat(),
+			charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
+		)
+	);
+	//FPSカメラ座標更新
+	auto GunLocalMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
+	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
+	auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
+	if (m_CanShot) {
+		//銃の方を向く
+		CamMatLocal = GunLocalMat.rotation() * Util::Matrix4x4::Mtrans(CamMatLocal.pos());
+	}
+	CamMatLocal = Util::Matrix4x4::Axis1(AimLocal.yvec(), CamMatLocal.zvec(), CamMatLocal.pos());//真上固定
+
+	CamMatLocal = CamMatLocal.rotation() *
+		Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal)) *
+		Util::Matrix4x4::Mtrans(CamMatLocal.pos());
+
+	m_CamMatLocal = m_CamMatLocal.rotation();
+	Util::Easing(&m_CamMatLocal, CamMatLocal.rotation(), 0.9f);
+	m_CamMatLocal = m_CamMatLocal * Util::Matrix4x4::Mtrans(CamMatLocal.pos());
+
+	m_CamMat = m_CamMatLocal  * BaseMat;
+
+	//弾の座標を渡す
+	for (auto& a : ammo) {
+		std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
+		auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
+		Util::Easing(&easing, charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
+		a.model.SetMatrix(easing * GetGun().model.GetMatrix());
+	}
+} 
+ 
+================================================== 
+FILE: Obj\CharaMotion.cpp 
+================================================== 
+﻿#include "CharaMotion.h"
+
+#include "Chara.h"
+
+#include "ReferenceChara.h"
+
+void CharaMotion::LoadDat(const std::string& Path, const Chara* pChara) {
+	m_animList.Load((Path + "/anim.dat").c_str());
+	m_gunMotionList.Load((Path + "/gunmotion.dat").c_str());
+	m_motionList.Load((Path + "/motion.dat").c_str());
+
+	{
+		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
+		//m_gunMotionList.LoadByVMD("data/Model/Mod870/model000.vmd");
+		//m_motionList.LoadByVMD("data/Rig/model_rig000.vmd");
+		//リファレンスオブジェクトからベイクが必要な場合に使用する処理
+		/*
+		ReferenceChara referenceChara;
+		referenceChara.Setup();
+		//BakeFingerAnim(this, *pChara, &referenceChara);
+		BakeUpperBodyMotion(this, *pChara, &referenceChara);
+		BakeArmIk(this, *pChara, &referenceChara);
+		//*/
+	}
+	// ロードしたモーション名とキャラクター側のボーンインデックスを紐付け
+	for (auto& track : m_motionList.m_tracks) {
+		track.targetId = pChara->FindBoneIndexByName(track.name);
+	}
+	for (auto& track : m_gunMotionList.m_tracks) {
+		track.targetId = pChara->GetGun().FindBoneIndexByName(track.name);
+	}
+} 
+ 
+================================================== 
+FILE: Obj\Event.cpp 
+================================================== 
+﻿#include "Event.hpp"
+
+
+
+template<CharaAnim T>
+EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
+	std::string Path = "data/anim/";
+	Path += EnumCharaAnimName[static_cast<size_t>(T)];
+	m_Motion.LoadDat(Path, pChara);
+}
+
+//イベント
+class EventReady : public EventBase<CharaAnim::Ready> {
+public:
+	using EventBase<CharaAnim::Ready>::EventBase;
+	virtual ~EventReady() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+
+class EventAway : public EventBase<CharaAnim::Away> {
+public:
+	using EventBase<CharaAnim::Away>::EventBase;
+	virtual ~EventAway() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Ready);
+	}
+};
+
+class EventADS : public EventBase<CharaAnim::ADS> {
+public:
+	using EventBase<CharaAnim::ADS>::EventBase;
+	virtual ~EventADS() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_CanShot = true;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::ADS);
+	}
+	void OnReleaseADSButton(Chara* pChara) override {
+		pChara->m_IsADS = false;
+		pChara->m_CanShot = false;
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		if (pChara->m_AmmoCount > 0) {
+			--pChara->m_AmmoCount;
+			pChara->SetGunReverseFov();
+			pChara->SetCamShake(0.25f, 0.25f * 12.5f);
+			pChara->m_AddRecoilPowerBuffer = 1.f;
+			if (pChara->m_AmmoCount > 0) {
+				pChara->ChangeCharaMotion(CharaAnim::Cock);
+			}
+		}
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		pChara->StartReload();
+	}
+};
+
+class EventAim : public EventBase<CharaAnim::Aim> {
+public:
+	using EventBase<CharaAnim::Aim>::EventBase;
+	virtual ~EventAim() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = false;
+		pChara->m_CanShot = true;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+	void OnPressADSButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::ADS);
+		pChara->m_IsADS = true;
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		if (pChara->m_AmmoCount > 0) {
+			--pChara->m_AmmoCount;
+			pChara->SetGunReverseFov();
+			pChara->SetCamShake(0.25f, 0.25f * 12.5f);
+			pChara->m_AddRecoilPowerBuffer = 1.f;
+			if (pChara->m_AmmoCount > 0) {
+				pChara->ChangeCharaMotion(CharaAnim::Cock);
+			}
+		}
+	}
+	void OnWatchButton(Chara* pChara) override {
+		pChara->m_CanShot = false;
+		pChara->ChangeCharaMotion(CharaAnim::Watch);
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		pChara->StartReload();
+	}
+};
+
+class EventLoad1Empty : public EventBase<CharaAnim::Load1Empty> {
+public:
+	using EventBase<CharaAnim::Load1Empty>::EventBase;
+	virtual ~EventLoad1Empty() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->m_AmmoCount++;
+		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load1End);
+		}
+	}
+};
+class EventLoad1Start : public EventBase<CharaAnim::Load1Start> {
+public:
+	using EventBase<CharaAnim::Load1Start>::EventBase;
+	virtual ~EventLoad1Start() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+	}
+};
+
+class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
+	bool m_IsCancel = false;
+public:
+	using EventBase<CharaAnim::Load1ing>::EventBase;
+	virtual ~EventLoad1ing() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		m_IsCancel = false;
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		m_IsCancel = true;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->m_AmmoCount++;
+		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
+			m_IsCancel = false;
+			pChara->ChangeCharaMotion(CharaAnim::Load1End);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
+		}
+	}
+};
+class EventLoad1End : public EventBase<CharaAnim::Load1End> {
+public:
+	using EventBase<CharaAnim::Load1End>::EventBase;
+	virtual ~EventLoad1End() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_CanShot = true;
+	}
+	void OnPressADSButton(Chara* pChara) override {
+		pChara->m_IsADS = true;
+		pChara->ChangeCharaMotion(CharaAnim::ADS);
+	}
+	void OnReleaseADSButton(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		if (pChara->m_IsADS) {
+			pChara->ChangeCharaMotion(CharaAnim::ADS);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Aim);
+		}
+	}
+};
+
+class EventLoad2 : public EventBase<CharaAnim::Load2> {
+public:
+	using EventBase<CharaAnim::Load2>::EventBase;
+	virtual ~EventLoad2() = default;
+public:
+	void OnReleaseADSButton(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+
+class EventCock : public EventBase<CharaAnim::Cock> {
+	bool m_IsReserveReload = false;
+public:
+	using EventBase<CharaAnim::Cock>::EventBase;
+	virtual ~EventCock() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		m_IsReserveReload = false;
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		m_IsReserveReload = true;
+	}
+	void OnPressADSButton(Chara* pChara) override {
+		pChara->m_IsADS = true;
+	}
+	void OnReleaseADSButton(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		if (m_IsReserveReload) {
+			if (pChara->StartReload()) {
+				pChara->m_IsADS = false;
+				m_IsReserveReload = false;
+				return;
+			}
+		}
+		//
+		if (pChara->m_IsADS) {
+			pChara->ChangeCharaMotion(CharaAnim::ADS);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Aim);
+		}
+	}
+};
+
+class EventWatch : public EventBase<CharaAnim::Watch> {
+public:
+	using EventBase<CharaAnim::Watch>::EventBase;
+	virtual ~EventWatch() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+
+EventManager::EventManager(const Chara* pChara) {
+	// datのモーションデータのロード
+	m_CharaMotionList.clear();
+	m_CharaMotionList.emplace_back(std::make_unique<EventADS>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventAim>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventAway>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1Empty>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1Start>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1ing>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1End>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventReady>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
+}
+ 
+ 
+================================================== 
+FILE: Obj\Obj.cpp 
+================================================== 
+﻿#include "Obj.h"
+ 
+ 
+================================================== 
+FILE: Obj\ReferenceChara.cpp 
+================================================== 
+﻿#include "ReferenceChara.h"
+
+// 指アニメーションベイク用の定義情報（対象関節範囲、アニメ番号、曲げ回転軸）
+struct FingerAnimInfo {
+	CharaBone startBone;
+	CharaBone endBone;
+	int animIndex;
+	VECTOR bendAxis;
+};
+
+// 左右10本分の指定義テーブル（アニメ番号14〜23にマッピング）
+inline const std::array<FingerAnimInfo, 10> kFingerList = { {
+	{ CharaBone::RightThumb1,  CharaBone::RightThumb2,  14, VNorm(VGet(0.f,  0.5f,  1.f)) },
+	{ CharaBone::RightIndex1,  CharaBone::RightIndex3,  15, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightMiddle1, CharaBone::RightMiddle3, 16, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightRing1,   CharaBone::RightRing3,   17, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::RightLittle1, CharaBone::RightLittle3, 18, VGet(0.f,  0.f,   1.f) },
+	{ CharaBone::LeftThumb1,   CharaBone::LeftThumb2,   19, VNorm(VGet(0.f, -0.5f, -1.f)) },
+	{ CharaBone::LeftIndex1,   CharaBone::LeftIndex3,   20, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftMiddle1,  CharaBone::LeftMiddle3,  21, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftRing1,    CharaBone::LeftRing3,    22, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftLittle1,  CharaBone::LeftLittle3,  23, VGet(0.f,  0.f,  -1.f) },
+} };
+
+namespace {
+	// ReferenceChara を 0 フレームから終了時間まで step 刻みで進めつつ各フレームをベイクする共通ヘルパー
+	template<typename Func>
+	void BakeFrames(ReferenceChara* pRef, float step, Func&& callback) {
+		const float maxTime = pRef->ReferenceMaxTime();
+		float frame = 0.f;
+		while (true) {
+			pRef->UpdatePose(frame);
+			callback(frame);
+			if (frame >= maxTime) break;
+			frame = std::clamp(frame + step, 0.f, maxTime);
+		}
+	}
+}
+
+void BakeFingerAnim(CharaMotion* pCharaMotion, const Chara&, ReferenceChara* pReferenceChara) {
+	for (const auto& finger : kFingerList) {
+		pCharaMotion->m_animList.GetOrCreate(std::to_string(finger.animIndex))->keys.clear();
+	}
+
+	constexpr float maxRad = Util::deg2rad(60); // 100%曲げとみなす平均角度（60度）
+	constexpr float minPer = -1.0f;
+	constexpr float maxPer = 1.0f;
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		for (const auto& finger : kFingerList) {
+			const int startIdx = static_cast<int>(finger.startBone);
+			const int endIdx = static_cast<int>(finger.endBone);
+			const int maxCount = endIdx - startIdx + 1;
+
+			// 対象指の複数関節の回転角を合算して平均化
+			float rad = 0.f;
+			for (int loop = startIdx; loop <= endIdx; ++loop) {
+				CharaBone bone = static_cast<CharaBone>(loop);
+				if (pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+
+				rad += MathUtil::GetSignedMatrixRotationAngle(
+					pReferenceChara->GetBoneLocalMat(bone).rotation().get(),
+					finger.bendAxis
+				);
+			}
+
+			rad /= static_cast<float>(maxCount);
+			// 割合(-1.0～1.0)に正規化し、小数点第2位で丸める
+			float ratio = std::clamp(rad / maxRad, minPer, maxPer);
+			ratio = std::round(ratio * 100.f) / 100.f;
+
+			auto* targetTrack = pCharaMotion->m_animList.GetOrCreate(std::to_string(finger.animIndex));
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.weight = ratio;
+		}
+		});
+
+	pCharaMotion->m_animList.OnAfterSetup();
+}
+
+void BakeUpperBodyMotion(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara) {
+	constexpr int startBone = static_cast<int>(CharaBone::UpperBody);
+	constexpr int endBone = static_cast<int>(CharaBone::RightHandTwist);
+
+	for (int loop = startBone; loop <= endBone; ++loop) {
+		CharaBone bone = static_cast<CharaBone>(loop);
+		if (chara.GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+		pCharaMotion->m_motionList.GetOrCreate(chara.GetBoneName(bone))->keys.clear();
+	}
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		for (int loop = startBone; loop <= endBone; ++loop) {
+			CharaBone bone = static_cast<CharaBone>(loop);
+			if (chara.GetBoneInfo(bone).boneId == -1 || pReferenceChara->GetBoneInfo(bone).boneId == -1) continue;
+
+			auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate(chara.GetBoneName(bone));
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->GetBoneLocalMat(bone).rotation();
+			key.interpolation = kDefaultVmdInterpolation;
+		}
+		});
+
+	pCharaMotion->m_motionList.OnAfterSetup();
+}
+
+void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara) {
+	pCharaMotion->m_motionList.GetOrCreate("LEFTARM")->keys.clear();
+	pCharaMotion->m_motionList.GetOrCreate("RIGHTARM")->keys.clear();
+
+	pCharaMotion->m_motionList.GetOrCreate("GunBaseMat")->keys.clear();
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		auto addArmKey = [&](const char* name, CharaBone wrist) {
+			auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate(name);
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->GetBoneWorldMat(wrist) * pReferenceChara->CalcGunBaseMat().inverse();
+			key.interpolation = kDefaultVmdInterpolation;
+			};
+		addArmKey("LEFTARM", CharaBone::LeftWrist);
+		addArmKey("RIGHTARM", CharaBone::RightWrist);
+		//銃のセンターからの座標
+		{
+			auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate("GunBaseMat");
+			targetTrack->keys.emplace_back();
+			auto& key = targetTrack->keys.back();
+			key.frameNo = static_cast<uint32_t>(frame);
+			key.localMatrix = pReferenceChara->CalcGunBaseMat() * chara.GetBoneWorldMat(CharaBone::UpperBody).inverse();
+			key.interpolation = kDefaultVmdInterpolation;
+		}
+		});
+
+	pCharaMotion->m_motionList.OnAfterSetup();
+	//
+	std::array<Ammo, 4> ammoReference; // リロード用の予備弾薬4発
+	for (auto& a : ammoReference) {
+		a.Load("data/Ammo/model.pmx");
+	}
+	for (auto& a : ammoReference) {
+		std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
+		pCharaMotion->m_motionList.GetOrCreate(Name)->keys.clear();
+	}
+
+	BakeFrames(pReferenceChara, 1.0f, [&](float frame) {
+		{
+			//アニメを反映
+			for (auto& a : ammoReference) {
+				a.model.SetAnim(&a - &ammoReference.front()).SetTime(frame);
+				a.model.SetAnim(&a - &ammoReference.front()).SetPer(1.f);
+				a.model.FlipAnimAll();
+			}
+			// 弾薬の親候補となる各ボーンのワールド行列を取得
+			auto gunCenter = pReferenceChara->CalcGunBaseMat();
+			//銃からの相対座標に変換する
+			const auto rightP = pReferenceChara->GetBoneWorldMat(CharaBone::RightP) * gunCenter.inverse();
+			const auto leftP = pReferenceChara->GetBoneWorldMat(CharaBone::LeftP) * gunCenter.inverse();
+			const auto upperBody = pReferenceChara->GetBoneWorldMat(CharaBone::UpperBody) * gunCenter.inverse();
+			gunCenter = gunCenter * gunCenter.inverse();
+			// 弾薬0～3を「弾帯(上半身) -> 手(外部親) -> 銃本体」の順で多段階補間して配置
+			Util::Matrix4x4 leftHandToGunMat{};
+			Util::Matrix4x4 rightHandToGunMat{};
+			Util::Matrix4x4 bodyToGunMat{};
+			{
+				rightHandToGunMat = Util::Lerp(rightP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo0_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, rightHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo0_1", frame).GetWeight());
+				leftHandToGunMat = Util::Lerp(leftP, bodyToGunMat, pCharaMotion->m_animList.GetNow("Ammo0_2", frame).GetWeight());
+				ammoReference.at(0).model.SetMatrix(leftHandToGunMat);
+			}
+			{
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo1_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo1_1", frame).GetWeight());
+				ammoReference.at(1).model.SetMatrix(bodyToGunMat);
+			}
+			{
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo2_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo2_1", frame).GetWeight());
+				ammoReference.at(2).model.SetMatrix(bodyToGunMat);
+			}
+			{
+				leftHandToGunMat = Util::Lerp(leftP, gunCenter, pCharaMotion->m_animList.GetNow("Ammo3_0", frame).GetWeight());
+				bodyToGunMat = Util::Lerp(upperBody, leftHandToGunMat, pCharaMotion->m_animList.GetNow("Ammo3_1", frame).GetWeight());
+				ammoReference.at(3).model.SetMatrix(bodyToGunMat);
+			}
+			for (auto& a : ammoReference) {
+				std::string Name = "AmmoMat" + std::to_string(&a - &ammoReference.front());
+				auto* targetTrack = pCharaMotion->m_motionList.GetOrCreate(Name);
+				targetTrack->keys.emplace_back();
+				auto& key = targetTrack->keys.back();
+				key.frameNo = static_cast<uint32_t>(frame);
+				key.localMatrix =
+					Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(90)) *
+					Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, -0.25f, 0.f)) *
+					a.GetBoneWorldMat(AmmoBone::Center);
+				key.interpolation = kDefaultVmdInterpolation;
+			}
+		}
+		});
+	pCharaMotion->m_motionList.OnAfterSetup();
+}
+ 
+ 
+================================================== 
+FILE: Obj\Chara.h 
 ================================================== 
 ﻿#pragma once
 #define NOMINMAX
@@ -991,10 +1915,252 @@ FILE: Chara.h
 #include <cstring>
 
 #include "DxLib.h"
-#include "Util/MV1.hpp"
 
-//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
-//ReplaceVmdBoneName("data/Mod870/model000.vmd", "data/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
+#include "../Util/MV1.hpp"
+#include "../Util/Key.hpp"
+
+#include "Obj.h"
+#include "CharaMotion.h"
+
+#include "CharaEnum.h"
+#include "Event.hpp"
+
+class EventManager;
+// 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
+class Chara : public ModelBase<CharaBone> {
+public:
+	bool m_CanShot{ false };
+	bool m_IsADS{ false };
+	int m_AmmoCount{ 6 };
+	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
+
+	float m_AddRecoilPowerBuffer{ 0.f };
+private:
+	float m_XRad = 0.f, m_YRad = 0.f;
+
+	float m_FrontInput = 0.f, m_SideInput = 0.f;
+	Util::VECTOR3D m_LocalVec{};
+	Util::VECTOR3D m_Pos{};
+
+	const float m_Speed = 1.f;
+
+	const float m_VisualRecoil{ 10.f };
+	const float m_VerticalRecoil{ 90.f };
+	const float m_HorizontalRecoil{ 90.f };
+
+	float m_AddHorizontalRecoil{ 0.f };
+	float m_AddHorizontalRecoilReal{ 0.f };
+
+	float m_AddRecoilPower{ 0.f };
+	float m_AddRecoilPowerReal{ 0.f };
+
+	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
+
+	Gun gun;
+
+	std::array<Ammo, 4> ammo;
+	std::array<Util::Matrix4x4, 4> m_ammoEasingMat;
+
+	float m_ADSPer{ 0.f };
+
+	Util::Matrix4x4 m_CamMatLocal;
+	Util::Matrix4x4 m_CamMat;
+
+	std::vector<Util::Matrix4x4> m_CharaBoneEasingMat;
+	std::vector<Util::Matrix4x4> m_GunBoneEasingMat;
+	Util::Matrix4x4 m_GunEasingMat;
+
+	Util::Matrix4x4 m_CharaRightHandEasingMat;
+	Util::Matrix4x4 m_CharaLeftHandEasingMat;
+	std::unique_ptr<EventManager> eventManager;
+
+	Util::Matrix4x4 m_UpperLocalRot;
+
+	bool						m_SwitchShake{ false };
+	float						m_SendShakeTime{ 1.f };
+	float						m_SendShakePower{ 1.f };
+
+	float						m_SendGunReverseFov{ 0.f };
+	float						m_SendGunReverseFovReal{ 0.f };
+private:
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
+private:
+	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
+	const auto GetSlingMat() const noexcept {
+		Util::VECTOR3D pos = GetBoneWorldMat(CharaBone::SlingPos).pos();
+		Util::VECTOR3D yVec = GetBoneWorldMat(CharaBone::SlingYVec).pos() - pos;
+		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
+		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
+	}
+public:
+	const auto& GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
+	const auto& GetGun() const noexcept { return gun; }
+	const auto GetCamMat() const noexcept { return m_CamMat; }
+	void ChangeCharaMotion(CharaAnim);
+	void Calc(const CharaMotion& charaMotion, float frame) noexcept;
+public:
+	bool StartReload() {
+		if (m_AmmoCount < GetAmmoLimit()) {
+			m_CanShot = false;
+			if (m_AmmoCount > 0) {
+				ChangeCharaMotion(CharaAnim::Load1Start);
+			}
+			else {
+				ChangeCharaMotion(CharaAnim::Load1Empty);
+			}
+			return true;
+		}
+		return false;
+	}
+	std::pair<float, float> PopCamShake() noexcept {
+		std::pair<float, float> Result;
+		Result.first = 0.f;
+		if (this->m_SwitchShake) {
+			this->m_SwitchShake = false;
+			Result.first = this->m_SendShakeTime;
+			Result.second = this->m_SendShakePower;
+		}
+		return Result;
+	}
+	void			SetCamShake(float time, float power) noexcept {
+		this->m_SwitchShake = true;
+		this->m_SendShakeTime = time;
+		this->m_SendShakePower = power;
+	}
+
+	void			SetGunReverseFov() noexcept {
+		this->m_SendGunReverseFov = 1.f;
+	}
+public:
+	void LoadChara() noexcept {
+		Load("data/Model/Main/model.pmx");
+		gun.Load("data/Model/Mod870/model.pmx");
+		for (auto& a : ammo) {
+			a.Load("data/Model/Ammo/model.pmx");
+		}
+	}
+	void Init() noexcept;
+	void Update() noexcept;
+
+	void Draw() noexcept {
+		for (const auto& a : ammo) { a.model.DrawModel(); }
+		GetGun().model.DrawModel();
+		model.DrawModel();
+
+		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * 12.5f).get(), GetColor(255, 0, 0));
+
+
+		Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * 12.5f).get(), GetColor(0, 0, 255));
+	}
+};
+ 
+ 
+================================================== 
+FILE: Obj\CharaEnum.h 
+================================================== 
+﻿#pragma once
+
+enum class CharaAnim {
+	Aim,
+	Away,
+	Load1Empty,
+	Load1Start,
+	Load1ing,
+	Load1End,
+	Load2,
+	Ready,
+	Cock,
+	Watch,
+	ADS,
+
+	Max,
+};
+
+static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Max)] = {
+	"aim",
+	"away",
+	"load1empty",
+	"load1start",
+	"load1ing",
+	"load1end",
+	"load2",
+	"ready",
+	"cock",
+	"watch",
+	"ADS",
+};
+
+// キャラクターおよびリグモデルのボーン識別子
+enum class CharaBone {
+	Center,
+	SlingPos, SlingZVec, SlingYVec, // スリング（銃を吊るす位置・向き）用ダミーボーン
+	RightArm, RightArm2, RightWrist,
+	LeftArm, LeftArm2, LeftWrist,
+	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
+	RightEye,
+	UpperBody, UpperBody2, Neck, Head, Eyes,
+	LeftShoulderP, LeftHandTwist,
+	RightShoulderP, RightHandTwist,
+	LeftThumb0, LeftThumb1, LeftThumb2,
+	LeftIndex0, LeftIndex1, LeftIndex2, LeftIndex3,
+	LeftMiddle0, LeftMiddle1, LeftMiddle2, LeftMiddle3,
+	LeftRing0, LeftRing1, LeftRing2, LeftRing3,
+	LeftLittle0, LeftLittle1, LeftLittle2, LeftLittle3,
+	RightThumb0, RightThumb1, RightThumb2,
+	RightIndex1, RightIndex2, RightIndex3,
+	RightMiddle0, RightMiddle1, RightMiddle2, RightMiddle3,
+	RightRing0, RightRing1, RightRing2, RightRing3,
+	RightLittle0, RightLittle1, RightLittle2, RightLittle3,
+	Dummy, // 腕IKダミー（リグ側での銃の基準位置）
+	Max,
+};
+// CharaBoneに対応するPMXモデル上の日本語ボーン名
+static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] = {
+	"センター",
+	"SlingPos", "SlingZVec", "SlingYVec",
+	"右腕", "右ひじ", "右手首",
+	"左腕", "左ひじ", "左手首",
+	"左手外部親", "右手外部親",
+	"右目",
+	"上半身", "上半身2", "首", "頭", "両目",
+	"左肩P", "左手捩",
+	"右肩P", "右手捩",
+	"左親指０", "左親指１", "左親指２",
+	"左人指０", "左人指１", "左人指２", "左人指３",
+	"左中指０", "左中指１", "左中指２", "左中指３",
+	"左薬指０", "左薬指１", "左薬指２", "左薬指３",
+	"左小指０", "左小指１", "左小指２", "左小指３",
+	"右親指０", "右親指１", "右親指２",
+	"右人指１", "右人指２", "右人指３",
+	"右中指０", "右中指１", "右中指２", "右中指３",
+	"右薬指０", "右薬指１", "右薬指２", "右薬指３",
+	"右小指０", "右小指１", "右小指２", "右小指３",
+	"腕IKダミー",
+};
+ 
+ 
+================================================== 
+FILE: Obj\CharaMotion.h 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#include <string>
+#include <vector>
+#include <array>
+#include <cmath>
+#include <algorithm>
+#include <fstream>
+#include <format>
+#include <sstream>
+#include <cstring>
+
+#include "DxLib.h"
+#include "../Util/MV1.hpp"
+
+//ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
+//ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
 
 static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& outputPath,
 	const std::string& targetPrefix, const std::string& newName) {
@@ -1017,7 +2183,7 @@ static bool ReplaceVmdBoneName(const std::string& inputPath, const std::string& 
 	size_t offset = 54;
 	const size_t recordSize = 111;
 
-	for (uint32_t i = 0; i < frameCount; ++i) {
+	for (uint32_t loop = 0; loop < frameCount; ++loop) {
 		if (offset + recordSize > buffer.size()) break;
 
 		// 先頭15バイトが targetPrefix で始まっているか判定
@@ -1181,7 +2347,7 @@ struct BezierParam {
 		if (x1 == y1 && x2 == y2) return t; // 直線補間なら即リターン
 
 		float low = 0.0f, high = 1.0f, s = t;
-		for (int i = 0; i < 16; ++i) {
+		for (int loop = 0; loop < 16; ++loop) {
 			s = (low + high) * 0.5f;
 			float invS = 1.0f - s;
 			float x = 3.0f * invS * invS * s * x1 + 3.0f * invS * s * s * x2 + s * s * s;
@@ -1277,7 +2443,7 @@ public:
 class MotionKey : public KeyframeBase<MotionKey, VmdMotionRecord> {
 	friend class KeyframeBase<MotionKey, VmdMotionRecord>;
 public:
-	Util::Matrix4x4 localMatrix{};
+	Util::Matrix4x4 localMatrix{ Util::Matrix4x4::identity() };
 	VmdInterpolation interpolation{ kDefaultVmdInterpolation };
 protected:
 	void LerpSub(const MotionKey* pStart, const MotionKey* pEnd, float ratio) override {
@@ -1341,7 +2507,7 @@ public:
 class MorphKey : public KeyframeBase<MorphKey, VmdMorphRecord> {
 	friend class KeyframeBase<MorphKey, VmdMorphRecord>;
 public:
-	float weight{};
+	float weight{0.f};
 protected:
 	void LerpSub(const MorphKey* pStart, const MorphKey* pEnd, float ratio) override {
 		weight = Util::Lerp(pStart->weight, pEnd->weight, ratio);
@@ -1388,11 +2554,11 @@ private:
 		float maxNormErr = 0.0f;
 		size_t maxIdx = startIdx;
 
-		for (size_t i = startIdx + 1; i < endIdx; ++i) {
-			float normErr = T::CalcNormalizedError(points[i], points[startIdx], points[endIdx], eps1, eps2);
+		for (size_t loop = startIdx + 1; loop < endIdx; ++loop) {
+			float normErr = T::CalcNormalizedError(points[loop], points[startIdx], points[endIdx], eps1, eps2);
 			if (normErr > maxNormErr) {
 				maxNormErr = normErr;
-				maxIdx = i;
+				maxIdx = loop;
 			}
 		}
 		// 許容誤差(1.0)を超えるキーのみ残し、区間を分割して再帰
@@ -1418,8 +2584,8 @@ public:
 
 		std::vector<T> buffer;
 		buffer.reserve(keys.size());
-		for (size_t i = 0; i < keys.size(); ++i) {
-			if (keep[i]) buffer.push_back(std::move(keys[i]));
+		for (size_t loop = 0; loop < keys.size(); ++loop) {
+			if (keep[loop]) buffer.push_back(std::move(keys[loop]));
 		}
 		keys = std::move(buffer);
 	}
@@ -1469,6 +2635,13 @@ public:
 		uint32_t frameMax = 0;
 		for (const auto& track : m_tracks) frameMax = std::max(frameMax, track.GetTotalTime());
 		return frameMax;
+	}
+	// 名前でトラックを検索
+	const AnimTrack<T>* Get(const std::string& name) const {
+		for (auto& track : m_tracks) {
+			if (track.name == name) return &track;
+		}
+		return nullptr;
 	}
 	// 名前でトラックを検索（存在しない場合は新規作成して返す）
 	AnimTrack<T>* GetOrCreate(const std::string& name) {
@@ -1582,6 +2755,16 @@ public:
 
 		target->OnAfterSetup();
 	}
+public:
+	const auto GetNow(const std::string& Name, float frame) const noexcept {
+		auto* pTrack = Get(Name);
+		if (pTrack) {
+			return pTrack->Evaluate(frame);
+		}
+		else {
+			return T();
+		}
+	}
 };
 
 // ボーンアニメーションリスト
@@ -1591,6 +2774,20 @@ public:
 		for (auto& track : m_tracks) track.Sort();
 		// 位置誤差0.01、回転誤差0.5度以内のキーを最適化で間引く
 		Optimize(0.01f, Util::deg2rad(0.5f));
+	}
+	// VMDファイルからボーンモーションデータのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		std::ifstream file(filePath, std::ios::binary);
+		if (!file) return;
+
+		file.seekg(50, std::ios::beg);
+		uint32_t motionCount{};
+		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
+		if (motionCount > 0) {
+			std::vector<VmdMotionRecord> motion(motionCount);
+			file.read(reinterpret_cast<char*>(motion.data()), static_cast<std::streamsize>(motion.size() * sizeof(VmdMotionRecord)));
+			Parse(motion);
+		}
 	}
 };
 
@@ -1610,7 +2807,83 @@ public:
 			catch (...) {}
 		}
 	}
+	// VMDファイルからモーフ（表情）データのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		std::ifstream file(filePath, std::ios::binary);
+		if (!file) return;
+
+		file.seekg(50, std::ios::beg); // signature(30) + modelname(20)
+		uint32_t motionCount{};
+		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
+		if (motionCount > 0) {
+			file.seekg(static_cast<std::streamoff>(motionCount * sizeof(VmdMotionRecord)), std::ios::cur);//モーション部分をスキップ
+		}
+		uint32_t morphCount{};
+		file.read(reinterpret_cast<char*>(&morphCount), sizeof(morphCount));
+		if (morphCount > 0) {
+			std::vector<VmdMorphRecord> morph(morphCount);
+			file.read(reinterpret_cast<char*>(morph.data()), static_cast<std::streamsize>(morph.size() * sizeof(VmdMorphRecord)));
+			Parse(morph);
+		}
+	}
 };
+
+class Chara;
+class CharaMotion {
+public:
+	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
+	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
+	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
+public:
+	void LoadDat(const std::string& Path, const Chara*);
+	void Save(const std::string& Path) {
+		m_animList.Save((Path + "/anim.dat").c_str());
+		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());
+		m_motionList.Save((Path + "/motion.dat").c_str());
+	}
+	void SaveRange(const std::string& Path, uint32_t startFrame, uint32_t endFrame) {
+		{
+			MorphList tmp;
+			MorphList::ExtractRange(m_animList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/anim.dat").c_str());
+		}
+		{
+			MotionList tmp;
+			MotionList::ExtractRange(m_gunMotionList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/gunmotion.dat").c_str());
+		}
+		{
+			MotionList tmp;
+			MotionList::ExtractRange(m_motionList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/motion.dat").c_str());
+		}
+	}
+public:
+	const auto GetAnimTotalTime() const noexcept { return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime()); }
+};
+ 
+ 
+================================================== 
+FILE: Obj\Obj.h 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#include <string>
+#include <vector>
+#include <array>
+#include <cmath>
+#include <algorithm>
+#include <fstream>
+#include <format>
+#include <sstream>
+#include <cstring>
+
+#include "DxLib.h"
+#include "../Util/MV1.hpp"
+
+#include "CharaMotion.h"
+
+//#include "Game/Event.hpp"
 
 // ==========================================
 // モデル・ボーン定義
@@ -1621,60 +2894,16 @@ struct BoneInfo {
 	Util::Matrix4x4 worldMat{}; // 初期ワールド行列
 };
 
-// キャラクターおよびリグモデルのボーン識別子
-enum class CharaBone {
-	Center,
-	SlingPos, SlingZVec, SlingYVec, // スリング（銃を吊るす位置・向き）用ダミーボーン
-	RightArm, RightArm2, RightWrist,
-	LeftArm, LeftArm2, LeftWrist,
-	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
-	RightEye,
-	UpperBody, UpperBody2, Neck, Head, Eyes,
-	LeftShoulderP, LeftHandTwist,
-	RightShoulderP, RightHandTwist,
-	LeftThumb0, LeftThumb1, LeftThumb2,
-	LeftIndex0, LeftIndex1, LeftIndex2, LeftIndex3,
-	LeftMiddle0, LeftMiddle1, LeftMiddle2, LeftMiddle3,
-	LeftRing0, LeftRing1, LeftRing2, LeftRing3,
-	LeftLittle0, LeftLittle1, LeftLittle2, LeftLittle3,
-	RightThumb0, RightThumb1, RightThumb2,
-	RightIndex1, RightIndex2, RightIndex3,
-	RightMiddle0, RightMiddle1, RightMiddle2, RightMiddle3,
-	RightRing0, RightRing1, RightRing2, RightRing3,
-	RightLittle0, RightLittle1, RightLittle2, RightLittle3,
-	Dummy, // 腕IKダミー（リグ側での銃の基準位置）
-	Max,
-};
-// CharaBoneに対応するPMXモデル上の日本語ボーン名
-static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] = {
-	"センター",
-	"SlingPos", "SlingZVec", "SlingYVec",
-	"右腕", "右ひじ", "右手首",
-	"左腕", "左ひじ", "左手首",
-	"左手外部親", "右手外部親",
-	"右目",
-	"上半身", "上半身2", "首", "頭", "両目",
-	"左肩P", "左手捩",
-	"右肩P", "右手捩",
-	"左親指０", "左親指１", "左親指２",
-	"左人指０", "左人指１", "左人指２", "左人指３",
-	"左中指０", "左中指１", "左中指２", "左中指３",
-	"左薬指０", "左薬指１", "左薬指２", "左薬指３",
-	"左小指０", "左小指１", "左小指２", "左小指３",
-	"右親指０", "右親指１", "右親指２",
-	"右人指１", "右人指２", "右人指３",
-	"右中指０", "右中指１", "右中指２", "右中指３",
-	"右薬指０", "右薬指１", "右薬指２", "右薬指３",
-	"右小指０", "右小指１", "右小指２", "右小指３",
-	"腕IKダミー",
-};
-
 // 銃モデルのボーン・アタッチメント識別子
 enum class GunBone {
 	Center,
 	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
 	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	ADSPos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
+	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
+
+	Pomp,
+	Roading,
+
 	Max,
 };
 // GunBoneに対応するPMXモデル上のボーン名
@@ -1682,7 +2911,10 @@ static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
 	"センター",
 	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
 	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
-	"ADSPos", "muzzle", "case", "casevec", "magwel", "magin",
+	"EyePos", "muzzle", "case", "casevec", "magwel", "magin",
+
+	"ポンプアクショ",
+	"ローディングカ",
 };
 
 // 弾モデルのボーン・アタッチメント識別子
@@ -1709,8 +2941,8 @@ public:
 	int FindBoneIndexByName(const std::string& name) const noexcept {
 		int frameId = model.FindFrameByName(name);
 		if (frameId == -1) return -1;
-		for (size_t i = 0; i < m_BoneInfo.size(); ++i) {
-			if (m_BoneInfo[i].boneId == frameId) return static_cast<int>(i);
+		for (size_t loop = 0; loop < m_BoneInfo.size(); ++loop) {
+			if (m_BoneInfo[loop].boneId == frameId) return static_cast<int>(loop);
 		}
 		return -1;
 	}
@@ -1729,19 +2961,19 @@ public:
 		size_t num = GetBoneNum();
 		if (num > 0 && GetBoneNameStr(0)) {
 			m_BoneInfo.resize(num);
-			for (size_t i = 0; i < num; ++i) {
-				BoneT bone = static_cast<BoneT>(i);
-				m_BoneInfo[i].boneId = model.FindFrameByName(GetBoneNameStr(i));
-				if (m_BoneInfo[i].boneId != -1) {
-					m_BoneInfo[i].localMat = GetBoneLocalMat(bone);
-					m_BoneInfo[i].worldMat = GetBoneWorldMat(bone);
+			for (size_t loop = 0; loop < num; ++loop) {
+				BoneT bone = static_cast<BoneT>(loop);
+				m_BoneInfo[loop].boneId = model.FindFrameByName(GetBoneNameStr(loop));
+				if (m_BoneInfo[loop].boneId != -1) {
+					m_BoneInfo[loop].localMat = GetBoneLocalMat(bone);
+					m_BoneInfo[loop].worldMat = GetBoneWorldMat(bone);
 				}
 			}
 		}
 	}
 };
 
-// 弾薬・空薬莢モデルクラス（ボーン定義なし）
+// 弾薬・空薬莢モデルクラス
 class Ammo : public ModelBase<AmmoBone> {
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
@@ -1750,26 +2982,9 @@ private:
 
 // 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
 class Gun : public ModelBase<GunBone> {
-public:
-	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
-public:
-	// VMDファイルからボーンモーションデータのみを抽出してパース
-	void LoadByVMD(const std::string& filePath) {
-		std::ifstream file(filePath, std::ios::binary);
-		if (!file) return;
-
-		file.seekg(50, std::ios::beg);
-		uint32_t motionCount{};
-		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
-		if (motionCount > 0) {
-			std::vector<VmdMotionRecord> motion(motionCount);
-			file.read(reinterpret_cast<char*>(motion.data()), static_cast<std::streamsize>(motion.size() * sizeof(VmdMotionRecord)));
-			m_motionList.Parse(motion);
-		}
-	}
 public:
 	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
 	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
@@ -1790,6 +3005,32 @@ public:
 			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
 	}
 };
+ 
+ 
+================================================== 
+FILE: Obj\ReferenceChara.h 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#include <string>
+#include <vector>
+#include <array>
+#include <cmath>
+#include <algorithm>
+#include <fstream>
+#include <format>
+#include <sstream>
+#include <cstring>
+
+#include "DxLib.h"
+
+#include "../Util/MV1.hpp"
+#include "../Util/Key.hpp"
+
+#include "Obj.h"
+#include "CharaMotion.h"
+
+#include "Chara.h"
 
 // 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）
 class ReferenceChara : public ModelBase<CharaBone> {
@@ -1803,26 +3044,6 @@ public:
 		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90)) * GetBoneWorldMat(CharaBone::Dummy);
 	}
 
-	// VMDファイルからモーフ（表情）データのみを抽出してパース
-	void LoadByVMD(const std::string& filePath) {
-		std::ifstream file(filePath, std::ios::binary);
-		if (!file) return;
-
-		file.seekg(50, std::ios::beg); // signature(30) + modelname(20)
-		uint32_t motionCount{};
-		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
-		if (motionCount > 0) {
-			file.seekg(static_cast<std::streamoff>(motionCount * sizeof(VmdMotionRecord)), std::ios::cur);
-		}
-		uint32_t morphCount{};
-		file.read(reinterpret_cast<char*>(&morphCount), sizeof(morphCount));
-		if (morphCount > 0) {
-			std::vector<VmdMorphRecord> morph(morphCount);
-			file.read(reinterpret_cast<char*>(morph.data()), static_cast<std::streamsize>(morph.size() * sizeof(VmdMorphRecord)));
-			m_morphList.Parse(morph);
-		}
-	}
-
 	void Setup() {
 		Load("data/Rig/model_rig.pmx");
 		m_morphList.Load("data/Rig/morph.dat");
@@ -1833,9 +3054,9 @@ public:
 	void UpdatePose(float frame) {
 		model.SetAnim(0).SetTime(frame);
 		model.SetAnim(0).SetPer(1.f);
-		model.SetAnim(1).SetPer(m_morphList.GetOrCreate("右手グー")->Evaluate(frame).GetWeight());
-		model.SetAnim(2).SetPer(m_morphList.GetOrCreate("左手グー")->Evaluate(frame).GetWeight());
-		model.SetAnim(3).SetPer(m_morphList.GetOrCreate("右手パー")->Evaluate(frame).GetWeight());
+		model.SetAnim(1).SetPer(m_morphList.GetNow("右手グー", frame).GetWeight());
+		model.SetAnim(2).SetPer(m_morphList.GetNow("左手グー", frame).GetWeight());
+		model.SetAnim(3).SetPer(m_morphList.GetNow("右手パー", frame).GetWeight());
 		model.FlipAnimAll();
 		model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 2.f, -3.0f)));
 	}
@@ -1843,273 +3064,109 @@ public:
 	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
 };
 
-// 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
-class Chara : public ModelBase<CharaBone> {
-public:
-	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
-	Gun gun;
-	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
-	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
-private:
-	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
-	const auto GetSlingMat() const noexcept {
-		Util::VECTOR3D pos = GetBoneWorldMat(CharaBone::SlingPos).pos();
-		Util::VECTOR3D yVec = GetBoneWorldMat(CharaBone::SlingYVec).pos() - pos;
-		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
-		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
-	}
-public:
-	void Load(const std::string& Path) {
-		m_animList.Load((Path + "/anim.dat").c_str());
-		gun.m_motionList.Load((Path + "/gunmotion.dat").c_str());
-		m_motionList.Load((Path + "/motion.dat").c_str());
-	}
-	void Save(const std::string& Path) {
-		m_animList.Save((Path + "/anim.dat").c_str());
-		gun.m_motionList.Save((Path + "/gunmotion.dat").c_str());
-		m_motionList.Save((Path + "/motion.dat").c_str());
-	}
-	void SaveRange(const std::string& Path, uint32_t startFrame, uint32_t endFrame) {
-		{
-			MorphList tmp;
-			MorphList::ExtractRange(m_animList, &tmp, startFrame, endFrame);
-			tmp.Save((Path + "/anim.dat").c_str());
-		}
-		{
-			MotionList tmp;
-			MotionList::ExtractRange(gun.m_motionList, &tmp, startFrame, endFrame);
-			tmp.Save((Path + "/gunmotion.dat").c_str());
-		}
-		{
-			MotionList tmp;
-			MotionList::ExtractRange(m_motionList, &tmp, startFrame, endFrame);
-			tmp.Save((Path + "/motion.dat").c_str());
-		}
-	}
-public:
-	// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
-	void BakeFingerAnim(ReferenceChara* pReferenceChara);
-	void BakeUpperBodyMotion(ReferenceChara* pReferenceChara);
-	void BakeArmIk(ReferenceChara* pReferenceChara);
-
-	const auto GetAnimTotalTime() const noexcept { return std::max(m_motionList.GetTotalTime(), m_animList.GetTotalTime()); }
-
-	// VMDファイルからボーンモーションデータのみを抽出してパース
-	void LoadByVMD(const std::string& filePath) {
-		std::ifstream file(filePath, std::ios::binary);
-		if (!file) return;
-
-		file.seekg(50, std::ios::beg);
-		uint32_t motionCount{};
-		file.read(reinterpret_cast<char*>(&motionCount), sizeof(motionCount));
-		if (motionCount > 0) {
-			std::vector<VmdMotionRecord> motion(motionCount);
-			file.read(reinterpret_cast<char*>(motion.data()), static_cast<std::streamsize>(motion.size() * sizeof(VmdMotionRecord)));
-			m_motionList.Parse(motion);
-		}
-	}
-
-	// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
-	void ApplyFrame(float frame) {
-		// キャラクター更新
-		{
-			for (const auto& track : m_motionList.GetList()) {
-				if (track.GetTargetId() == -1) continue;
-				CharaBone bone = static_cast<CharaBone>(track.GetTargetId());
-				ResetBoneLocalMatrix(bone);
-				SetBoneLocalMatrix(bone, track.Evaluate(frame).GetLocalMatrix() * GetBoneLocalMat(bone));
-			}
-			for (const auto& track : m_animList.GetList()) {
-				if (track.GetTargetId() == -1) continue;
-				model.SetAnim(track.GetTargetId()).SetPer(track.Evaluate(frame).GetWeight());
-			}
-			model.SetAnim(0).SetPer(1.f);
-			model.SetAnim(Chara::kBaseAnimIndex).SetPer(1.f);
-			model.FlipAnimAll();
-		}
-		auto gunBaseMat = m_motionList.GetOrCreate("GunBaseMat")->Evaluate(frame).GetLocalMatrix()* GetBoneWorldMat(CharaBone::UpperBody);
-		// 銃・弾薬の更新
-		{
-			gun.model.SetAnim(0).SetTime(frame);
-			gun.model.SetAnim(0).SetPer(1.f);
-			gun.model.FlipAnimAll();
-			gun.model.SetMatrix(Util::Lerp(
-				gunBaseMat,
-				GetSlingMat(),
-				m_animList.GetOrCreate("Sling")->Evaluate(frame).GetWeight()
-			));
-		}
-		//腕IK反映
-		Draw::IK_RightArm(&model,
-			GetBoneInfo(CharaBone::RightArm).boneId, GetBoneInfo(CharaBone::RightArm).localMat,
-			GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
-			GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
-			Util::Lerp(
-				m_motionList.GetOrCreate("RIGHTARM")->Evaluate(frame).GetLocalMatrix() * gunBaseMat,
-				gun.CalcRightHandGripMat(),
-				m_animList.GetOrCreate("RightGun")->Evaluate(frame).GetWeight()
-			)
-		);
-		Draw::IK_LeftArm(&model,
-			GetBoneInfo(CharaBone::LeftArm).boneId, GetBoneInfo(CharaBone::LeftArm).localMat,
-			GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
-			GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
-			Util::Lerp(
-				m_motionList.GetOrCreate("LEFTARM")->Evaluate(frame).GetLocalMatrix() * gunBaseMat,
-				gun.CalcLeftHandGripMat(),
-				m_animList.GetOrCreate("LeftGun")->Evaluate(frame).GetWeight()
-			)
-		);
-	}
-};
-
-// 指アニメーションベイク用の定義情報（対象関節範囲、アニメ番号、曲げ回転軸）
-struct FingerAnimInfo {
-	CharaBone startBone;
-	CharaBone endBone;
-	int animIndex;
-	VECTOR bendAxis;
-};
-
-// 左右10本分の指定義テーブル（アニメ番号14〜23にマッピング）
-inline const std::array<FingerAnimInfo, 10> kFingerList = {{
-	{ CharaBone::RightThumb1,  CharaBone::RightThumb2,  14, VNorm(VGet(0.f,  0.5f,  1.f)) },
-	{ CharaBone::RightIndex1,  CharaBone::RightIndex3,  15, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::RightMiddle1, CharaBone::RightMiddle3, 16, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::RightRing1,   CharaBone::RightRing3,   17, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::RightLittle1, CharaBone::RightLittle3, 18, VGet(0.f,  0.f,   1.f) },
-	{ CharaBone::LeftThumb1,   CharaBone::LeftThumb2,   19, VNorm(VGet(0.f, -0.5f, -1.f)) },
-	{ CharaBone::LeftIndex1,   CharaBone::LeftIndex3,   20, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftMiddle1,  CharaBone::LeftMiddle3,  21, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftRing1,    CharaBone::LeftRing3,    22, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftLittle1,  CharaBone::LeftLittle3,  23, VGet(0.f,  0.f,  -1.f) },
-}};
+// リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群
+static void BakeFingerAnim(CharaMotion* pCharaMotion, const Chara&, ReferenceChara* pReferenceChara);
+static void BakeUpperBodyMotion(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara);
+static void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pReferenceChara);
  
  
 ================================================== 
-FILE: UI.h 
+FILE: Obj\Event.hpp 
 ================================================== 
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <cstdint>
+
 #include "Chara.h"
 
-// 繧ｭ繝ｼ蜈･蜉帷憾諷狗ｮ｡逅・畑繝倥Ν繝代・・・繝輔Ξ繝ｼ繝縺ｫ縺､縺・蝗・Update() 繧貞他繧薙〒菴ｿ逕ｨ・・
-class KeyInput {
-	static constexpr int kRepeatStartFrame = 30; // 繝ｪ繝斐・繝磯幕蟋九∪縺ｧ縺ｮ蠕・ｩ溘ヵ繝ｬ繝ｼ繝謨ｰ
-	static constexpr int kRepeatInterval = 3;    // 繝ｪ繝斐・繝育匱逕滄俣髫費ｼ医ヵ繝ｬ繝ｼ繝・・
+class Chara;
 
-	int m_keyCode;
-	int m_holdFrames = 0; // 謚ｼ縺礼ｶ壹￠繧峨ｌ縺ｦ縺・ｋ繝輔Ξ繝ｼ繝謨ｰ・・: 譛ｪ謚ｼ荳・ 1: 謚ｼ縺励◆迸ｬ髢・ 2莉･荳・ 謚ｼ縺礼ｶ壹￠・・
-
+class IEventBase {
 public:
-	explicit KeyInput(int keyCode) noexcept;
-
-	void Update() noexcept;
-	bool Press() const noexcept;
-	bool Down() const noexcept;
-	bool Repeat() const noexcept;
+	CharaMotion m_Motion;
+public:
+	const auto& GetCharaMotion() const noexcept { return m_Motion; }
+public:
+	IEventBase(const Chara*) {}
+	virtual ~IEventBase() = default;
+public:
+	virtual void OnStartAnimation(Chara*) {}
+	virtual void OnEndAnimation(Chara*) {}
+	virtual void OnPressADSButton(Chara*) {}
+	virtual void OnReleaseADSButton(Chara*) {}
+	virtual void OnTriggerShotButton(Chara*) {}
+	virtual void OnReleaseShotButton(Chara*) {}
+	virtual void OnWatchButton(Chara*) {}
+	virtual void OnTriggerReloadButton(Chara*) {}
+public:
+	virtual CharaAnim GetAnimType() const = 0;
 };
 
-// 繝｢繝ｼ繝慕ｷｨ髮・畑繧｢繝ｳ繝峨ぇ螻･豁ｴ邂｡逅・ｼ・trl+Z蟆ら畑・・
-class MorphUndoHistory {
-	static constexpr size_t kMaxHistory = 50;
-	std::vector<std::vector<AnimTrack<MorphKey>>> m_snapshots;
-
+template<CharaAnim T>
+class EventBase : public IEventBase {
 public:
-	void PushSnapshot(const MorphList& animList);
-	bool Undo(MorphList& animList);
-	size_t GetCount() const noexcept { return m_snapshots.size(); }
+	static constexpr CharaAnim AnimType = T;
+	CharaAnim GetAnimType() const override { return T; }
+public:
+	EventBase(const Chara* pChara);
+	virtual ~EventBase() = default;
 };
 
-// 繝｢繝ｼ繝募､隱ｿ謨ｴ逕ｨ繧ｹ繝ｩ繧､繝繝ｼUI
-class MorphSlider {
-	std::string m_label;     // 陦ｨ遉ｺ蜷・
-	std::string m_trackName; // m_animList 蜀・・繝医Λ繝・け蜷搾ｼ域欠縺ｮ蝣ｴ蜷医・ "14"?"23"・・
-	int m_x, m_y, m_w, m_h;
-	float m_minVal, m_maxVal;
-	bool m_isDragging = false;
-	bool m_isHovered = false;
-
+class EventManager {
+	std::vector<std::unique_ptr<IEventBase>> m_CharaMotionList;
+	IEventBase* m_pNowEvent{ nullptr };
+	float m_CurrentFrame = 0.f;
 public:
-	MorphSlider(std::string label, std::string trackName, int x, int y, int w = 175, int h = 18, float minVal = 0.0f, float maxVal = 1.0f);
-
-	bool IsHovered(int mouseX, int mouseY) const noexcept;
-	const std::string& GetLabel() const noexcept { return m_label; }
-	const std::string& GetTrackName() const noexcept { return m_trackName; }
-	float GetMinVal() const noexcept { return m_minVal; }
-	float GetMaxVal() const noexcept { return m_maxVal; }
-
-	bool Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-		MorphList& animList, uint32_t frameNo, std::string& selectedTrackName, MorphUndoHistory& undoHistory);
-	void Draw(int fontHandle, const MorphList& animList, float currentFrame, bool isSelected) const;
-};
-
-// 繝｢繝ｼ繝慕ｷｨ髮・I荳蠑擾ｼ医せ繝ｩ繧､繝繝ｼ繝ｻ豕｢蠖｢繧ｰ繝ｩ繝輔・繧｢繝ｳ繝峨ぇ繝ｻ繧ｷ繝ｧ繝ｼ繝医き繝・ヨ繝ｻ繧ｹ繝・・繧ｿ繧ｹ陦ｨ遉ｺ・峨ｒ邨ｱ蜷育ｮ｡逅・☆繧九け繝ｩ繧ｹ
-class MorphEditorUI {
-	static constexpr int kGraphX = 16;
-	static constexpr int kGraphY = kWindowHeight - 172;
-	static constexpr int kGraphW = 360;
-	static constexpr int kGraphH = 140;
-	static constexpr float kGraphHalfRangeF = 60.0f; // 蜑榊ｾ・0F
-
-	struct WaveformGraphState {
-		enum class DragMode { None, Seek, DragKey };
-		DragMode mode = DragMode::None;
-		float dragStartFrame = 0.0f;
-		uint32_t draggingKeyFrame = 0;
-
-		// 繝繝悶Ν繧ｯ繝ｪ繝・け讀懷・逕ｨ
-		int framesSinceLastClick = 999;
-		int lastClickX = 0;
-		int lastClickY = 0;
-	};
-
-	int m_fontHandle = -1;
-	std::vector<MorphSlider> m_sliders;
-	std::string m_selectedTrackName;
-	WaveformGraphState m_graphState;
-	MorphUndoHistory m_undoHistory;
-
-	KeyInput m_keyDelete{ KEY_INPUT_DELETE };
-	KeyInput m_keyZ{ KEY_INPUT_Z };
-	KeyInput m_keyS{ KEY_INPUT_S };
-	KeyInput m_keyH{ KEY_INPUT_H };
-
-	int m_saveNoticeTimer = 0; // 菫晏ｭ伜ｮ御ｺ・Γ繝・そ繝ｼ繧ｸ縺ｮ陦ｨ遉ｺ谿九ｊ繝輔Ξ繝ｼ繝謨ｰ
-	bool m_showHelp = true;    // 謫堺ｽ懆ｪｬ譏弱・陦ｨ遉ｺ繝輔Λ繧ｰ
-	int m_mouseX = 0;
-	int m_mouseY = 0;
-
-	static bool IsMouseOverGraph(int mouseX, int mouseY) noexcept;
-	bool UpdateWaveformGraph(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress,
-		MorphList& animList, const MorphSlider& selectedSlider, float& currentFrame, float maxFrame);
-	void DrawWaveformGraph(const MorphList& animList, const MorphSlider& selectedSlider, float currentFrame) const;
-	void DrawStatusAndHelp(float currentFrame, int totalFrames) const;
-
+	EventManager(const Chara* pChara);
+	virtual ~EventManager() = default;
 public:
-	struct UpdateResult {
-		bool rightClickedOnUi = false; // UI荳翫〒蜿ｳ繧ｯ繝ｪ繝・け縺梧ｶ郁ｲｻ縺輔ｌ縺溘°・医き繝｡繝ｩ蝗櫁ｻ｢縺ｮ謚第ｭ｢蛻､螳夂畑・・
-		bool stopPlayback = false;     // UI謫堺ｽ懊ｄUndo縺ｫ繧医ｊ蜀咲函繧剃ｸ譎ょ●豁｢縺吶∋縺阪°
-	};
+	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
+	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
+public:
+	void ChangeMotion(CharaAnim charaAnim, Chara* pChara) {
+		m_CurrentFrame = 0.f;
+		m_pNowEvent = nullptr;
+		for (auto& motion : m_CharaMotionList) {
+			if (motion && motion->GetAnimType() == charaAnim) {
+				m_pNowEvent = motion.get();
+				m_pNowEvent->OnStartAnimation(pChara);
+				return;
+			}
+		}
+	}
+public:
+	void Update(Chara* pChara) {
+		if (!m_pNowEvent) return;
+		//割り込み
+		if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnPressADSButton(pChara);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyRelease(Util::EnumBattle::Aim)) {
+			m_pNowEvent->OnReleaseADSButton(pChara);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Attack)) {
+			m_pNowEvent->OnTriggerShotButton(pChara);
+		}
+		if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Attack)) {
+			m_pNowEvent->OnReleaseShotButton(pChara);
+		}
 
-	MorphEditorUI() = default;
-	~MorphEditorUI();
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Watch)) {
+			m_pNowEvent->OnWatchButton(pChara);
+		}
 
-	MorphEditorUI(const MorphEditorUI&) = delete;
-	MorphEditorUI& operator=(const MorphEditorUI&) = delete;
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Reload)) {
+			m_pNowEvent->OnTriggerReloadButton(pChara);
+		}
+		// フレーム進行
+		m_CurrentFrame += 30.f / 60.f;
+		const float totalTime = static_cast<float>(m_pNowEvent->GetCharaMotion().GetAnimTotalTime());
 
-	void Init();
-	UpdateResult Update(int mouseX, int mouseY, bool isLeftDown, bool isLeftPress, bool isRightPress,
-		Chara& chara, float& currentFrame);
-	void Draw(const Chara& chara, float currentFrame) const;
-};
- 
+		// 終了判定
+		if (m_CurrentFrame >= totalTime) {
+			m_CurrentFrame = totalTime;
+			m_pNowEvent->OnEndAnimation(pChara);
+		}
+	}
+}; 
  
 ================================================== 
 FILE: Util\Algorithm.cpp 
@@ -2122,6 +3179,102 @@ namespace Util {
 	float GetEasingRatio(float ratio) noexcept {
 		float DeltaTime = 1.f / 60.f;
 		return (1.f - std::powf(ratio, 60.f * DeltaTime));
+	}
+} 
+ 
+================================================== 
+FILE: Util\Camera.cpp 
+================================================== 
+﻿#include "Camera.hpp"
+ 
+ 
+================================================== 
+FILE: Util\Key.cpp 
+================================================== 
+﻿#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:5039)
+#pragma warning(disable:5259)
+#include "Key.hpp"
+
+const Util::KeyParam* Util::SingletonBase<Util::KeyParam>::s_Singleton = nullptr;
+
+namespace Util {
+	void KeyParam::Assign(InputType type) noexcept {
+		if (this->m_InputType != type) {
+			this->m_InputType = type;
+			this->m_DeviceChangeSwitch = true;
+		}
+	}
+	void KeyParam::Update(void) noexcept {
+		this->m_DeviceChangeSwitch = false;
+		//最後に入力したデバイスに更新
+		if ((DxLib::CheckHitKeyAll(DX_CHECKINPUT_MOUSE) != 0) || (DxLib::CheckHitKeyAll(DX_CHECKINPUT_KEY) != 0)) {
+			Assign(InputType::KeyBoard);
+		}
+		else if (DxLib::CheckHitKeyAll(DX_CHECKINPUT_PAD) != 0) {
+			switch (DxLib::GetJoypadType(DX_INPUT_PAD1)) {
+			case DX_PADTYPE_XBOX_360:			// Xbox360コントローラー
+			case DX_PADTYPE_XBOX_ONE:			// XboxOneコントローラー
+				Assign(InputType::XInput);
+				break;
+			case DX_PADTYPE_DUAL_SHOCK_4:		// PS4コントローラー
+			case DX_PADTYPE_DUAL_SENSE:			// PS5コントローラー
+			case DX_PADTYPE_SWITCH_JOY_CON_L:	// Switch Joycon(左)
+			case DX_PADTYPE_SWITCH_JOY_CON_R:	// Switch Joycon(右)
+			case DX_PADTYPE_SWITCH_PRO_CTRL:	// Switch Proコントローラー
+			case DX_PADTYPE_OTHER:				// その他のコントローラー
+				Assign(InputType::DInput);
+				break;
+			default:
+				break;
+			}
+		}
+		//XInput
+		if (GetLastInputDevice() == InputType::XInput) {
+			GetJoypadXInputState(DX_INPUT_PAD1, &this->m_inputXInput);
+		}
+		//DInput
+		if (GetLastInputDevice() == InputType::DInput) {
+			GetJoypadDirectInputState(DX_INPUT_PAD1, &this->m_inputDInput);
+		}
+		//
+		for (size_t loop = static_cast<size_t>(EnumInput::Begin); loop < static_cast<size_t>(EnumInput::Max); ++loop) {
+			this->m_Input.at(static_cast<size_t>(loop)).Update(GetKeyPress(static_cast<EnumInput>(loop), false));
+		}
+
+		int MX = 0;
+		int MY = 0;
+		DxLib::GetMousePoint(&MX, &MY);
+		bool IsHit = false;
+		//
+		if (GetLastInputDevice() == InputType::XInput) {
+			int RS_X = this->m_inputXInput.ThumbRX;
+			int RS_Y = -this->m_inputXInput.ThumbRY;
+			//XInputが-1000~1000になるように変換
+			RS_X = 1000 * RS_X / 32768;
+			RS_Y = 1000 * RS_Y / 32768;
+			if (!(RS_X == 0 && RS_Y == 0)) {
+				//
+				IsHit = true;
+				MX += (RS_X * kWindowWidth / 20) / 1000;
+				MY += (RS_Y * kWindowHeight / 20) / 1000;
+			}
+		}
+		//
+		if (GetLastInputDevice() == InputType::DInput) {
+			int RS_X = this->m_inputDInput.Z;
+			int RS_Y = this->m_inputDInput.Rz;
+			if (!(RS_X == 0 && RS_Y == 0)) {
+				//
+				IsHit = true;
+				MX += (RS_X * kWindowWidth / 20) / 1000;
+				MY += (RS_Y * kWindowHeight / 20) / 1000;
+			}
+		}
+		if (IsHit) {
+			DxLib::SetMousePoint(MX, MY);
+		}
 	}
 } 
  
@@ -2962,6 +4115,125 @@ namespace Util {
 } 
  
 ================================================== 
+FILE: Util\Camera.hpp 
+================================================== 
+﻿#pragma once
+#pragma warning(disable:4464)
+#include "Util.hpp"
+
+namespace Camera {
+	class Camera3DInfo {
+		Util::VECTOR3D	m_pos{};
+		Util::VECTOR3D	m_vec{};
+		Util::VECTOR3D	m_up{ Util::VECTOR3D::up() };	// カメラ
+		float		m_fov{ DX_PI_F / 2 };		// カメラ
+		float		m_near{ 0.1f };
+		float		m_far{ 10.f };	// ニアファー
+	public:
+		const auto& GetCamPos(void)const noexcept { return this->m_pos; }
+		const auto& GetCamVec(void)const noexcept { return this->m_vec; }
+		const auto& GetCamUp(void)const noexcept { return this->m_up; }
+		const auto& GetCamFov(void)const noexcept { return this->m_fov; }
+		const auto& GetCamNear(void)const noexcept { return this->m_near; }
+		const auto& GetCamFar(void)const noexcept { return this->m_far; }
+	public:
+		void			SetCamPos(const Util::VECTOR3D& cam_pos, const Util::VECTOR3D& cam_vec, const Util::VECTOR3D& cam_up) noexcept {
+			this->m_pos = cam_pos;
+			this->m_vec = cam_vec;
+			this->m_up = cam_up;
+		}
+		void			SetNowCamPos(void) noexcept {
+			SetCamPos(DxLib::GetCameraPosition(), DxLib::GetCameraTarget(), DxLib::GetCameraUpVector());
+		}
+		void			SetCamInfo(float cam_fov_, float cam_near_, float cam_far_) noexcept {
+			this->m_fov = cam_fov_;
+			this->m_near = cam_near_;
+			this->m_far = cam_far_;
+		}
+		void FlipCamInfo(void) const noexcept {
+			SetUpCamInfo(this->m_pos, this->m_vec, this->m_up, this->m_fov, this->m_near, this->m_far);
+		}
+
+		const Util::Matrix4x4 GetViewMatrix(void) const noexcept {
+			DxLib::MATRIX mat_view;					// ビュー行列
+			DxLib::VECTOR vec_from = this->m_pos.get();		// カメラの位置
+			DxLib::VECTOR vec_lookat = this->m_vec.get();  // カメラの注視点
+			DxLib::VECTOR vec_up = this->m_up.get();    // カメラの上方向
+			CreateLookAtMatrix(&mat_view, &vec_from, &vec_lookat, &vec_up);
+			return mat_view;
+		}
+
+		const Util::Matrix4x4 GetProjectionMatrix(void) const noexcept {
+			DxLib::MATRIX mat_view;					// プロジェクション行列
+			CreatePerspectiveFovMatrix(&mat_view, this->m_fov, this->m_near, this->m_far);
+			return mat_view;
+		}
+
+		static void SetUpCamInfo(const Util::VECTOR3D& campos, const Util::VECTOR3D& camvec, const Util::VECTOR3D& camup, float fov, float near_, float far_) noexcept {
+			DxLib::SetCameraNearFar(near_, far_);
+			DxLib::SetupCamera_Perspective(fov);
+			DxLib::SetCameraPositionAndTargetAndUpVec(campos.get(), camvec.get(), camup.get());
+		}
+	};
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	// カメラシェイク込み
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	class Camera3D {
+	private:
+		float						m_SendShakeTime{ 1.f };
+		float						m_SendShakePower{ 1.f };
+		float						m_Timer{ 0.f };
+		char		padding[4]{};
+		Util::VECTOR3D				m_Shake1{};
+		Util::VECTOR3D				m_Shake2{};
+		Camera3DInfo				m_Camera{};
+		Camera3DInfo				m_CameraForDraw{};
+	public:
+		const auto& GetCamera(void) const noexcept { return this->m_Camera; }
+		const auto& GetCameraForDraw(void) const noexcept { return this->m_CameraForDraw; }
+	public:
+		void			SetCamPos(const Util::VECTOR3D& cam_pos, const Util::VECTOR3D& cam_vec, const Util::VECTOR3D& cam_up) noexcept {
+			auto Shake = Util::Matrix3x3::Vtrans(this->m_Shake2, Util::Matrix3x3::Axis1(cam_up.normalized(), (cam_vec - cam_pos).normalized()));
+			this->m_Camera.SetCamPos(cam_pos, cam_vec, cam_up);
+			this->m_CameraForDraw.SetCamPos(cam_pos + Shake, cam_vec + Shake, cam_up);
+		}
+		void			SetCamInfo(float cam_fov_, float cam_near_, float cam_far_) noexcept {
+			this->m_Camera.SetCamInfo(cam_fov_, cam_near_, cam_far_);
+			this->m_CameraForDraw.SetCamInfo(cam_fov_, cam_near_, cam_far_);
+		}
+		void			SetCamShake(float time, float power) noexcept {
+			this->m_SendShakeTime = time;
+			this->m_SendShakePower = power;
+			this->m_Timer = this->m_SendShakeTime;
+		}
+		void			StopCamShake(void) noexcept {
+			this->m_SendShakeTime = 1.f;
+			this->m_SendShakePower = 1.f;
+			this->m_Timer = 0.f;
+			this->m_Shake1 = Util::VECTOR3D::zero();
+			this->m_Shake2 = Util::VECTOR3D::zero();
+		}
+	public:
+		Camera3D(void) noexcept {}
+		Camera3D(const Camera3D&) = delete;
+		Camera3D(Camera3D&&) = delete;
+		Camera3D& operator=(const Camera3D&) = delete;
+		Camera3D& operator=(Camera3D&&) = delete;
+
+		virtual ~Camera3D(void) noexcept {}
+	public:
+		void Update(void) noexcept {
+			if (this->m_SendShakeTime == 0.f) { return; }
+			auto RandRange = this->m_Timer / this->m_SendShakeTime * this->m_SendShakePower;
+			Easing(&this->m_Shake1, Util::VECTOR3D::vget(Util::GetRandf(RandRange), Util::GetRandf(RandRange),0.f), 0.9f);
+			Easing(&this->m_Shake2, this->m_Shake1, 0.9f);
+			this->m_Timer = std::max(this->m_Timer - 1.f / 60.f, 0.f);
+		}
+	};
+}
+ 
+ 
+================================================== 
 FILE: Util\Enum.hpp 
 ================================================== 
 ﻿#pragma once
@@ -3027,6 +4299,1506 @@ namespace ColorPalette {
 	static constexpr unsigned int Gray90{ GetColorFix(255 * 10 / 100, 255 * 10 / 100, 255 * 10 / 100) };
 	static constexpr unsigned int Gray95{ GetColorFix(255 * 5 / 100, 255 * 5 / 100, 255 * 5 / 100) };
 	static constexpr unsigned int Black{ GetColorFix(0, 0, 0) };
+}
+ 
+ 
+================================================== 
+FILE: Util\FileStream.hpp 
+================================================== 
+﻿#pragma once
+#pragma warning(disable:4514)
+#pragma warning(disable:4505)
+#pragma warning(disable:4710)
+#pragma warning(disable:4711)
+#pragma warning( push, 3 )
+#include <fstream>
+#include <string>
+#include <filesystem>
+#pragma warning( pop )
+
+namespace File {
+#define USE_DXLIB (false)
+
+#if USE_DXLIB
+#define NOMINMAX
+#pragma warning( push, 3 )
+#include "DxLib.h"
+#pragma warning( pop )
+#endif
+
+	//ファイル読み込み
+	class InputFileStream {
+#if USE_DXLIB
+		int mdata{ InvalidID };
+#else
+		std::ifstream stream{};
+#endif
+	public:
+		//コンストラクタ
+		InputFileStream(void) noexcept {}
+		//宣言時にファイルオープン版
+		InputFileStream(std::string_view FilePath) noexcept { Open(FilePath); }
+
+		InputFileStream(const InputFileStream&) = delete;
+		InputFileStream(InputFileStream&&) = delete;
+		InputFileStream& operator=(const InputFileStream&) = delete;
+		InputFileStream& operator=(InputFileStream&&) = delete;
+
+		//デストラクタ
+		~InputFileStream(void) noexcept { Close(); }
+	public:
+		//ファイルを開き、探索ポイントを始点に移動
+		void Open(std::string_view FilePath) noexcept {
+#if USE_DXLIB
+			mdata = DxLib::FileRead_open(FilePath, FALSE);
+#else
+			stream.open(FilePath);
+#endif
+		}
+		// 1行そのまま取得し、次の行に探索ポイントを移る
+		std::string SeekLineAndGetStr(void) noexcept {
+#if USE_DXLIB
+			const int charLength = 512;
+			char mstr[charLength] = "";
+			DxLib::FileRead_gets(mstr, charLength, mdata);
+			return std::string(mstr);
+#else
+			std::string Buffer;
+			std::getline(stream, Buffer);
+			return Buffer;
+#endif
+		}
+		// 探索ポイントが終端(EOF)で終わる
+		bool ComeEof(void) const noexcept {
+#if USE_DXLIB
+			return DxLib::FileRead_eof(mdata) != 0;
+#else
+			return stream.eof();
+#endif
+		}
+		//　閉じる
+		void Close(void) noexcept {
+#if USE_DXLIB
+			if (mdata != InvalidID) {
+				DxLib::FileRead_close(mdata);
+				mdata = InvalidID;
+			}
+#else
+			stream.close();
+#endif
+		}
+	public:
+		// 文字列から=より右の値取得
+		static std::string getleft(const std::string& tempname, std::string_view DivWord) noexcept { return tempname.substr(0, tempname.find(DivWord)); }
+		// 文字列から=より右の値取得
+		static std::string getright(const std::string& tempname, std::string_view DivWord) noexcept { return tempname.substr(tempname.find(DivWord) + 1); }
+	};
+
+	//ファイル出力
+	class OutputFileStream {
+		std::ofstream stream{};
+	public:
+		//コンストラクタ
+		OutputFileStream(void) noexcept {}
+		//宣言時にファイルオープン版
+		OutputFileStream(std::string_view FilePath) noexcept { Open(FilePath); }
+
+		OutputFileStream(const OutputFileStream&) = delete;
+		OutputFileStream(OutputFileStream&&) = delete;
+		OutputFileStream& operator=(const OutputFileStream&) = delete;
+		OutputFileStream& operator=(OutputFileStream&&) = delete;
+
+		//デストラクタ
+		~OutputFileStream(void) noexcept { Close(); }
+	public:
+		//ファイルを開き、探索ポイントを始点に移動
+		void Open(std::string_view FilePath) noexcept {
+			stream.open(FilePath);
+		}
+		// 1行書き込む
+		void AddLine(const std::string& Str) noexcept {
+			stream << Str + "\n";
+		}
+		//　閉じる
+		void Close(void) noexcept {
+			stream.close();
+		}
+	};
+
+	// ファイルが存在するかチェック
+	static bool IsFileExist(std::string_view Path) noexcept {
+		return std::filesystem::is_regular_file(Path);
+		//DXLIB_Initを通ってからでないと動作しない
+		/*
+		FILEINFO FileInfo;
+		return (FileRead_findFirst(Path, &FileInfo) != (DWORD_PTR)-1);
+		//*/
+	}
+
+}
+ 
+ 
+================================================== 
+FILE: Util\Key.hpp 
+================================================== 
+﻿#pragma once
+
+#pragma warning(disable:4464)
+#pragma warning(disable:4505)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:4710)
+#pragma warning(disable:4711)
+#pragma warning(disable:5039)
+#pragma warning(disable:5045)
+#include "Util.hpp"
+#include "FileStream.hpp"
+
+namespace Util {
+	enum class InputType :size_t {
+		KeyBoard,
+		XInput,
+		DInput,
+		Max,
+	};
+
+	enum class EnumInput :size_t {
+		Begin,
+		Mouse_Begin = Begin,
+		Mouse_Left = Mouse_Begin,
+		Mouse_Right,
+		Mouse_Middle,
+		Mouse_4,
+		Mouse_5,
+		Mouse_6,
+		Mouse_7,
+		Mouse_8,
+		Mouse_Max,
+
+		Key_Begin = Mouse_Max,
+		Key_BACK = Key_Begin,
+		Key_TAB,
+		Key_RETURN,
+		Key_LSHIFT,
+		Key_RSHIFT,
+		Key_LCONTROL,
+		Key_RCONTROL,
+		Key_ESCAPE,
+		Key_SPACE,
+		Key_PGUP,
+		Key_PGDN,
+		Key_END,
+		Key_HOME,
+		Key_LEFT,
+		Key_UP,
+		Key_RIGHT,
+		Key_DOWN,
+		Key_INSERT,
+		Key_DELETE,
+		Key_MINUS,
+		Key_YEN,
+		Key_PREVTRACK,
+		Key_PERIOD,
+		Key_SLASH,
+		Key_LALT,
+		Key_RALT,
+		Key_SCROLL,
+		Key_SEMICOLON,
+		Key_COLON,
+		Key_LBRACKET,
+		Key_RBRACKET,
+		Key_AT,
+		Key_BACKSLASH,
+		Key_COMMA,
+		Key_KANJI,
+		Key_CONVERT,
+		Key_NOCONVERT,
+		Key_KANA,
+		Key_APPS,
+		Key_CAPSLOCK,
+		Key_SYSRQ,
+		Key_PAUSE,
+		Key_LWIN,
+		Key_RWIN,
+		Key_NUMLOCK,
+		Key_NUMPAD0,
+		Key_NUMPAD1,
+		Key_NUMPAD2,
+		Key_NUMPAD3,
+		Key_NUMPAD4,
+		Key_NUMPAD5,
+		Key_NUMPAD6,
+		Key_NUMPAD7,
+		Key_NUMPAD8,
+		Key_NUMPAD9,
+		Key_MULTIPLY,
+		Key_ADD,
+		Key_SUBTRACT,
+		Key_DECIMAL,
+		Key_DIVIDE,
+		Key_NUMPADENTER,
+		Key_F1,
+		Key_F2,
+		Key_F3,
+		Key_F4,
+		Key_F5,
+		Key_F6,
+		Key_F7,
+		Key_F8,
+		Key_F9,
+		Key_F10,
+		Key_F11,
+		Key_F12,
+		Key_A,
+		Key_B,
+		Key_C,
+		Key_D,
+		Key_E,
+		Key_F,
+		Key_G,
+		Key_H,
+		Key_I,
+		Key_J,
+		Key_K,
+		Key_L,
+		Key_M,
+		Key_N,
+		Key_O,
+		Key_P,
+		Key_Q,
+		Key_R,
+		Key_S,
+		Key_T,
+		Key_U,
+		Key_V,
+		Key_W,
+		Key_X,
+		Key_Y,
+		Key_Z,
+		Key_0,
+		Key_1,
+		Key_2,
+		Key_3,
+		Key_4,
+		Key_5,
+		Key_6,
+		Key_7,
+		Key_8,
+		Key_9,
+		Key_Max,
+
+		XInput_Begin = Key_Max,
+		XInput_SQUARE = XInput_Begin,
+		XInput_NG,
+		XInput_OK,
+		XInput_TRIANGLE,
+		XInput_L1,
+		XInput_R1,
+		XInput_L2,
+		XInput_R2,
+		XInput_OPTION,
+		XInput_L3,
+		XInput_R3,
+		XInput_LEFT,
+		XInput_UP,
+		XInput_RIGHT,
+		XInput_DOWN,
+		XInput_ESCAPE,
+
+		XInput_LSTICKLEFT,
+		XInput_LSTICKUP,
+		XInput_LSTICKRIGHT,
+		XInput_LSTICKDOWN,
+		XInput_RSTICKLEFT,
+		XInput_RSTICKUP,
+		XInput_RSTICKRIGHT,
+		XInput_RSTICKDOWN,
+		XInput_Max,
+
+		DInput_Begin = XInput_Max,
+		DInput_SQUARE = DInput_Begin,
+		DInput_NG,
+		DInput_OK,
+		DInput_TRIANGLE,
+		DInput_L1,
+		DInput_R1,
+		DInput_L2,
+		DInput_R2,
+		DInput_OPTION,
+		DInput_L3,
+		DInput_R3,
+		DInput_LEFT,
+		DInput_UP,
+		DInput_RIGHT,
+		DInput_DOWN,
+		DInput_ESCAPE,
+
+		DInput_LSTICKLEFT,
+		DInput_LSTICKUP,
+		DInput_LSTICKRIGHT,
+		DInput_LSTICKDOWN,
+		DInput_RSTICKLEFT,
+		DInput_RSTICKUP,
+		DInput_RSTICKRIGHT,
+		DInput_RSTICKDOWN,
+		DInput_Max,
+
+		Max = DInput_Max,
+	};
+
+	static int MouseInput[static_cast<size_t>(EnumInput::Mouse_Max) - static_cast<size_t>(EnumInput::Mouse_Begin)] = {
+		MOUSE_INPUT_1,
+		MOUSE_INPUT_2,
+		MOUSE_INPUT_3,
+		MOUSE_INPUT_4,
+		MOUSE_INPUT_5,
+		MOUSE_INPUT_6,
+		MOUSE_INPUT_7,
+		MOUSE_INPUT_8,
+	};
+
+	static int KeyInput[static_cast<size_t>(EnumInput::Key_Max) - static_cast<size_t>(EnumInput::Key_Begin)] = {
+		KEY_INPUT_BACK,
+		KEY_INPUT_TAB,
+		KEY_INPUT_RETURN,
+
+		KEY_INPUT_LSHIFT,
+		KEY_INPUT_RSHIFT,
+		KEY_INPUT_LCONTROL,
+		KEY_INPUT_RCONTROL,
+		KEY_INPUT_ESCAPE,
+		KEY_INPUT_SPACE,
+		KEY_INPUT_PGUP,
+		KEY_INPUT_PGDN,
+		KEY_INPUT_END,
+		KEY_INPUT_HOME,
+		KEY_INPUT_LEFT,
+		KEY_INPUT_UP,
+		KEY_INPUT_RIGHT,
+		KEY_INPUT_DOWN,
+		KEY_INPUT_INSERT,
+		KEY_INPUT_DELETE,
+
+		KEY_INPUT_MINUS,
+		KEY_INPUT_YEN,
+		KEY_INPUT_PREVTRACK,
+		KEY_INPUT_PERIOD,
+		KEY_INPUT_SLASH,
+		KEY_INPUT_LALT,
+		KEY_INPUT_RALT,
+		KEY_INPUT_SCROLL,
+		KEY_INPUT_SEMICOLON,
+		KEY_INPUT_COLON,
+		KEY_INPUT_LBRACKET,
+		KEY_INPUT_RBRACKET,
+		KEY_INPUT_AT,
+		KEY_INPUT_BACKSLASH,
+		KEY_INPUT_COMMA,
+		KEY_INPUT_KANJI,
+		KEY_INPUT_CONVERT,
+		KEY_INPUT_NOCONVERT,
+		KEY_INPUT_KANA,
+		KEY_INPUT_APPS,
+		KEY_INPUT_CAPSLOCK,
+		KEY_INPUT_SYSRQ,
+		KEY_INPUT_PAUSE,
+		KEY_INPUT_LWIN,
+		KEY_INPUT_RWIN,
+
+		KEY_INPUT_NUMLOCK,
+		KEY_INPUT_NUMPAD0,
+		KEY_INPUT_NUMPAD1,
+		KEY_INPUT_NUMPAD2,
+		KEY_INPUT_NUMPAD3,
+		KEY_INPUT_NUMPAD4,
+		KEY_INPUT_NUMPAD5,
+		KEY_INPUT_NUMPAD6,
+		KEY_INPUT_NUMPAD7,
+		KEY_INPUT_NUMPAD8,
+		KEY_INPUT_NUMPAD9,
+		KEY_INPUT_MULTIPLY,
+		KEY_INPUT_ADD,
+		KEY_INPUT_SUBTRACT,
+		KEY_INPUT_DECIMAL,
+		KEY_INPUT_DIVIDE,
+		KEY_INPUT_NUMPADENTER,
+
+		KEY_INPUT_F1,
+		KEY_INPUT_F2,
+		KEY_INPUT_F3,
+		KEY_INPUT_F4,
+		KEY_INPUT_F5,
+		KEY_INPUT_F6,
+		KEY_INPUT_F7,
+		KEY_INPUT_F8,
+		KEY_INPUT_F9,
+		KEY_INPUT_F10,
+		KEY_INPUT_F11,
+		KEY_INPUT_F12,
+
+		KEY_INPUT_A,
+		KEY_INPUT_B,
+		KEY_INPUT_C,
+		KEY_INPUT_D,
+		KEY_INPUT_E,
+		KEY_INPUT_F,
+		KEY_INPUT_G,
+		KEY_INPUT_H,
+		KEY_INPUT_I,
+		KEY_INPUT_J,
+		KEY_INPUT_K,
+		KEY_INPUT_L,
+		KEY_INPUT_M,
+		KEY_INPUT_N,
+		KEY_INPUT_O,
+		KEY_INPUT_P,
+		KEY_INPUT_Q,
+		KEY_INPUT_R,
+		KEY_INPUT_S,
+		KEY_INPUT_T,
+		KEY_INPUT_U,
+		KEY_INPUT_V,
+		KEY_INPUT_W,
+		KEY_INPUT_X,
+		KEY_INPUT_Y,
+		KEY_INPUT_Z,
+
+		KEY_INPUT_0 ,
+		KEY_INPUT_1,
+		KEY_INPUT_2,
+		KEY_INPUT_3,
+		KEY_INPUT_4,
+		KEY_INPUT_5,
+		KEY_INPUT_6,
+		KEY_INPUT_7,
+		KEY_INPUT_8,
+		KEY_INPUT_9,
+
+	};
+
+	static int XInputInput[static_cast<size_t>(EnumInput::XInput_Max) - static_cast<size_t>(EnumInput::XInput_Begin)] = {
+		XINPUT_BUTTON_X,			//□
+		XINPUT_BUTTON_A,		 	//×
+		XINPUT_BUTTON_B,		 	//〇
+		XINPUT_BUTTON_Y,     		//△
+		XINPUT_BUTTON_LEFT_SHOULDER,
+		XINPUT_BUTTON_RIGHT_SHOULDER,
+		0xF100, 	//L2
+		0xF200, 	//R2
+		XINPUT_BUTTON_START,
+		XINPUT_BUTTON_LEFT_THUMB,
+		XINPUT_BUTTON_RIGHT_THUMB,
+		XINPUT_BUTTON_DPAD_LEFT,
+		XINPUT_BUTTON_DPAD_UP,
+		XINPUT_BUTTON_DPAD_RIGHT,
+		XINPUT_BUTTON_DPAD_DOWN,
+		XINPUT_BUTTON_BACK,
+		0xF001, 	//LSTICK
+		0xF002, 	//LSTICK
+		0xF004, 	//LSTICK
+		0xF008, 	//LSTICK
+		0xF011, 	//RSTICK
+		0xF012, 	//RSTICK
+		0xF014, 	//RSTICK
+		0xF018, 	//RSTICK
+	};
+
+	static int DInputInput[static_cast<size_t>(EnumInput::DInput_Max) - static_cast<size_t>(EnumInput::DInput_Begin)] = {
+		0,
+		1,
+		2,
+		3,
+		4,
+		5,
+		6,
+		7,
+		9,
+		10,
+		11,
+		0xF001,
+		0xF002,
+		0xF004,
+		0xF008,
+		8,
+		0xF011,
+		0xF012,
+		0xF014,
+		0xF018,
+		0xF021,
+		0xF022,
+		0xF024,
+		0xF028,
+	};
+
+	static const char* MouseInputStr[static_cast<size_t>(EnumInput::Mouse_Max) - static_cast<size_t>(EnumInput::Mouse_Begin)] = {
+		"LMOUSE",
+		"RMOUSE",
+		"MMOUSE",
+		"4",
+		"5",
+		"6",
+		"7",
+		"8",
+	};
+
+	static const char* KeyInputStr[static_cast<size_t>(EnumInput::Key_Max) - static_cast<size_t>(EnumInput::Key_Begin)] = {
+		"BACK",
+		"TAB",
+		"RETURN",
+
+		"LSHIFT",
+		"RSHIFT",
+		"LCTRL",
+		"RCTRL",
+		"ESCAPE",
+		"SPACE",
+		"PGUP",
+		"PGDN",
+		"END",
+		"HOME",
+		"LEFT",
+		"UP",
+		"RIGHT",
+		"DOWN",
+		"INSERT",
+		"DELETE",
+
+		"-",
+		"\\",
+		"^",
+		".",
+		"/",
+		"LALT",
+		"RALT",
+		"SCROLL",
+		";",
+		":",
+		"[",
+		"]",
+		"@",
+		"\\",
+		",",
+		"KANJI",
+		"CONV",
+		"NOCONV",
+		"KANA",
+		"APPS",
+		"CAPS",
+		"SYSRQ",
+		"PAUSE",
+		"L WIN",
+		"R WIN",
+
+		"NMLOCK",
+		"NUM0",
+		"NUM1",
+		"NUM2",
+		"NUM3",
+		"NUM4",
+		"NUM5",
+		"NUM6",
+		"NUM7",
+		"NUM8",
+		"NUM9",
+		"NUM*",
+		"NUM+",
+		"NUM-",
+		"NUM.",
+		"NUM/",
+		"ENTER",
+
+		"F1",
+		"F2",
+		"F3",
+		"F4",
+		"F5",
+		"F6",
+		"F7",
+		"F8",
+		"F9",
+		"F10",
+		"F11",
+		"F12",
+
+		"A",
+		"B",
+		"C",
+		"D",
+		"E",
+		"F",
+		"G",
+		"H",
+		"I",
+		"J",
+		"K",
+		"L",
+		"M",
+		"N",
+		"O",
+		"P",
+		"Q",
+		"R",
+		"S",
+		"T",
+		"U",
+		"V",
+		"W",
+		"X",
+		"Y",
+		"Z",
+
+		"0",
+		"1",
+		"2",
+		"3",
+		"4",
+		"5",
+		"6",
+		"7",
+		"8",
+		"9",
+
+	};
+
+	static const char* XInputInputStr[static_cast<size_t>(EnumInput::XInput_Max) - static_cast<size_t>(EnumInput::XInput_Begin)] = {
+		"XX",
+		"XA",
+		"XB",
+		"XY",
+		"XL1",
+		"XR1",
+		"XL2",
+		"XR2",
+		"XSTART",
+		"XL3",
+		"XR3",
+		"XLEFT",
+		"XUP",
+		"XRIGHT",
+		"XDOWN",
+		"XBACK",
+		"XLSLEFT",
+		"XLSUP",
+		"XLSRIGHT",
+		"XLSDOWN",
+		"XRSLEFT",
+		"XRSUP",
+		"XRSRIGHT",
+		"XRSDOWN",
+	};
+
+	static const char* DInputInputStr[static_cast<size_t>(EnumInput::DInput_Max) - static_cast<size_t>(EnumInput::DInput_Begin)] = {
+		"D□",
+		"D×",
+		"D〇",
+		"D△",
+		"DL1",
+		"DR1",
+		"DL2",
+		"DR2",
+		"DSTART",
+		"DL3",
+		"DR3",
+		"DLEFT",
+		"DUP",
+		"DRIGHT",
+		"DDOWN",
+		"DBACK",
+		"DLSLEFT",
+		"DLSUP",
+		"DLSRIGHT",
+		"DLSDOWN",
+		"DRSLEFT",
+		"DRSUP",
+		"DRSRIGHT",
+		"DRSDOWN",
+	};
+
+	enum class EnumMenu :size_t {
+		Esc,
+		Diside,
+		Cancel,
+		LEFT,
+		UP,
+		RIGHT,
+		DOWN,
+		Tab,
+
+		LCtrl,
+		Reset,
+		Space,
+		Delete,
+		Z,
+		E,
+		H,
+		LBracket,
+		RBracket,
+
+		Max,
+	};
+
+	enum class EnumBattle :size_t {
+		W,
+		S,
+		A,
+		D,
+		Q,
+		E,
+		Run,
+		Walk,
+		Squat,
+		Prone,
+		Jump,
+		Attack,
+		Aim,
+		ChangeWeapon,
+		Reload,
+		Watch,
+		Max,
+	};
+	static const char* BattleStr[static_cast<size_t>(EnumBattle::Max)] = {
+		"W",
+		"S",
+		"A",
+		"D",
+		"Q",
+		"E",
+		"Run",
+		"Walk",
+		"Squat",
+		"Prone",
+		"Jump",
+		"Attack",
+		"Aim",
+		"ChangeWeapon",
+		"Reload",
+		"Watch",
+	};
+
+	class KeyParam : public SingletonBase<KeyParam> {
+	private:
+		friend class SingletonBase<KeyParam>;
+	private:
+		class Key {
+			int			m_PressTimer{ 0 };
+			bool		m_Press{ false };
+			bool		m_PrevPress{ false };
+			bool		m_IsRepeat{ false };
+			char		padding[1]{};
+		public:
+			void Update(bool PressButton) noexcept {
+				this->m_PrevPress = this->m_Press;
+				this->m_Press = PressButton;
+				if (Press()) {
+					++this->m_PressTimer;
+					this->m_IsRepeat = Trigger();
+					if (this->m_PressTimer > 3) {
+						this->m_PressTimer -= 3;
+						this->m_IsRepeat = true;
+					}
+				}
+				else {
+					this->m_PressTimer = -30;
+					this->m_IsRepeat = false;
+				}
+			}
+		public:
+			bool Press(void) const noexcept { return this->m_Press; }
+			bool Trigger(void) const noexcept { return this->m_Press && !this->m_PrevPress; }
+			bool Repeat(void) const noexcept { return this->m_IsRepeat; }
+			bool Release(void) const noexcept { return !this->m_Press; }
+			bool ReleaseTrigger(void) const noexcept { return !this->m_Press && this->m_PrevPress; }
+		};
+		struct KeyPair {
+			EnumInput	m_ID{ EnumInput::Max };
+			EnumInput	m_DefaultID{ EnumInput::Max };
+			Key*		m_Ptr{ nullptr };
+		};
+	private:
+		std::vector<Key>																		m_Input{};
+		std::array<std::array<std::vector<KeyPair>, 2>, static_cast<size_t>(InputType::Max)>	m_MenuKey{};
+		std::array<std::array<std::vector<KeyPair>, 2>, static_cast<size_t>(InputType::Max)>	m_BattleKey{};
+		InputType																				m_InputType{ InputType::XInput };
+		DxLib::DINPUT_JOYSTATE																	m_inputDInput{};
+		DxLib::XINPUT_STATE																		m_inputXInput{};
+		bool																					m_DeviceChangeSwitch{ true };
+		char		padding[5]{};
+	private:
+		//コンストラクタ
+		KeyParam(void) noexcept {
+			this->m_Input.resize(static_cast<size_t>(EnumInput::Max));
+			for (auto& mk : this->m_MenuKey) {
+				for (auto& k : mk) {
+					k.resize(static_cast<size_t>(EnumMenu::Max));
+					for (auto& kp : k) {
+						kp.m_ID = EnumInput::Max;
+						kp.m_DefaultID = EnumInput::Max;
+						kp.m_Ptr = nullptr;
+					}
+				}
+			}
+			for (auto& bk : this->m_BattleKey) {
+				for (auto& k : bk) {
+					k.resize(static_cast<size_t>(EnumBattle::Max));
+					for (auto& kp : k) {
+						kp.m_ID = EnumInput::Max;
+						kp.m_DefaultID = EnumInput::Max;
+						kp.m_Ptr = nullptr;
+					}
+				}
+			}
+			for (int loop = 0; loop < static_cast<int>(InputType::Max); ++loop) {
+				this->m_InputType = static_cast<InputType>(loop);
+				Load(static_cast<InputType>(loop));
+
+				switch (static_cast<InputType>(loop)) {
+				case InputType::KeyBoard:
+					AssignID(EnumMenu::Esc, 0, EnumInput::Key_ESCAPE);
+					AssignID(EnumMenu::Tab, 0, EnumInput::Key_TAB);
+					//
+					AssignID(EnumMenu::Diside, 0, EnumInput::Mouse_Left);
+					AssignID(EnumMenu::Diside, 1, EnumInput::Key_F);
+					AssignID(EnumMenu::Cancel, 0, EnumInput::Mouse_Right);
+					//AssignID(EnumMenu::Cancel, 1, EnumInput::Key_R);
+					AssignID(EnumMenu::LEFT, 0, EnumInput::Key_A);
+					AssignID(EnumMenu::UP, 0, EnumInput::Key_W);
+					AssignID(EnumMenu::RIGHT, 0, EnumInput::Key_D);
+					AssignID(EnumMenu::DOWN, 0, EnumInput::Key_S);
+					//追加分
+					AssignID(EnumMenu::LCtrl, 0, EnumInput::Key_LCONTROL);
+					AssignID(EnumMenu::Reset, 0, EnumInput::Key_R);
+					AssignID(EnumMenu::Space, 0, EnumInput::Key_SPACE);
+					AssignID(EnumMenu::Delete, 0, EnumInput::Key_DELETE);
+					AssignID(EnumMenu::Z, 0, EnumInput::Key_Z);
+					AssignID(EnumMenu::E, 0, EnumInput::Key_E);
+					AssignID(EnumMenu::H, 0, EnumInput::Key_H);
+					AssignID(EnumMenu::LBracket, 0, EnumInput::Key_LBRACKET);
+					AssignID(EnumMenu::RBracket, 0, EnumInput::Key_RBRACKET);
+					break;
+				case InputType::XInput://todo
+					AssignID(EnumMenu::Esc, 0, EnumInput::XInput_ESCAPE);
+					AssignID(EnumMenu::Esc, 0, EnumInput::Key_ESCAPE);
+					AssignID(EnumMenu::Tab, 0, EnumInput::XInput_OPTION);
+					//
+					AssignID(EnumMenu::Diside, 0, EnumInput::XInput_NG);
+					AssignID(EnumMenu::Cancel, 0, EnumInput::XInput_OK);
+					AssignID(EnumMenu::LEFT, 0, EnumInput::XInput_LEFT);
+					AssignID(EnumMenu::LEFT, 1, EnumInput::XInput_LSTICKLEFT);
+					AssignID(EnumMenu::UP, 0, EnumInput::XInput_UP);
+					AssignID(EnumMenu::UP, 1, EnumInput::XInput_LSTICKUP);
+					AssignID(EnumMenu::RIGHT, 0, EnumInput::XInput_RIGHT);
+					AssignID(EnumMenu::RIGHT, 1, EnumInput::XInput_LSTICKRIGHT);
+					AssignID(EnumMenu::DOWN, 0, EnumInput::XInput_DOWN);
+					AssignID(EnumMenu::DOWN, 1, EnumInput::XInput_LSTICKDOWN);
+					break;
+				case InputType::DInput://todo
+					AssignID(EnumMenu::Esc, 0, EnumInput::DInput_ESCAPE);
+					AssignID(EnumMenu::Esc, 0, EnumInput::Key_ESCAPE);
+					AssignID(EnumMenu::Tab, 0, EnumInput::DInput_OPTION);
+					//
+					AssignID(EnumMenu::Diside, 0, EnumInput::DInput_NG);
+					AssignID(EnumMenu::Cancel, 0, EnumInput::DInput_OK);
+					AssignID(EnumMenu::LEFT, 0, EnumInput::DInput_LEFT);
+					AssignID(EnumMenu::LEFT, 1, EnumInput::DInput_LSTICKLEFT);
+					AssignID(EnumMenu::UP, 0, EnumInput::DInput_UP);
+					AssignID(EnumMenu::UP, 1, EnumInput::DInput_LSTICKUP);
+					AssignID(EnumMenu::RIGHT, 0, EnumInput::DInput_RIGHT);
+					AssignID(EnumMenu::RIGHT, 1, EnumInput::DInput_LSTICKRIGHT);
+					AssignID(EnumMenu::DOWN, 0, EnumInput::DInput_DOWN);
+					AssignID(EnumMenu::DOWN, 1, EnumInput::DInput_LSTICKDOWN);
+					break;
+				case InputType::Max:
+				default:
+					break;
+				}
+			}
+
+			this->m_InputType = InputType::KeyBoard;
+		}
+		KeyParam(const KeyParam&) = delete;
+		KeyParam(KeyParam&&) = delete;
+		KeyParam& operator=(const KeyParam&) = delete;
+		KeyParam& operator=(KeyParam&&) = delete;
+		//デストラクタ
+		~KeyParam(void) noexcept {
+			for (int loop = 0; loop < static_cast<int>(InputType::Max); ++loop) {
+				Save(static_cast<InputType>(loop));
+			}
+			this->m_Input.clear();
+			for (auto& mk : this->m_MenuKey) {
+				for (auto& k : mk) {
+					k.clear();
+				}
+			}
+			for (auto& bk : this->m_BattleKey) {
+				for (auto& k : bk) {
+					k.clear();
+				}
+			}
+		}
+	public:
+		void Load(InputType type) noexcept {
+			std::string Path;
+			std::string DefaultPath;
+			//
+			switch (type) {
+			case InputType::KeyBoard:
+				Path = "Save/Input_Keyboard.dat";
+				break;
+			case InputType::XInput:
+				Path = "Save/Input_XInput.dat";
+				break;
+			case InputType::DInput:
+				Path = "Save/Input_DInput.dat";
+				break;
+			case InputType::Max:
+			default:
+				break;
+			}
+			//デフォルトデータ
+			switch (type) {
+			case InputType::KeyBoard:
+				DefaultPath = "data/ProjectSetting/Input_Keyboard.dat";
+				break;
+			case InputType::XInput:
+				DefaultPath = "data/ProjectSetting/Input_XInput.dat";
+				break;
+			case InputType::DInput:
+				DefaultPath = "data/ProjectSetting/Input_DInput.dat";
+				break;
+			case InputType::Max:
+			default:
+				break;
+			}
+			if (!File::IsFileExist(Path.c_str())) {
+				Path = DefaultPath;
+			}
+			//
+			{
+				File::InputFileStream Istream(DefaultPath.c_str());
+				while (!Istream.ComeEof()) {
+					std::string Line = File::InputFileStream::getleft(Istream.SeekLineAndGetStr(), "//");
+					std::string Left = File::InputFileStream::getleft(Line, "=");
+					std::string Left0 = File::InputFileStream::getleft(Left, ",");
+					std::string Left1 = File::InputFileStream::getright(Left, ",");
+					std::string Right = File::InputFileStream::getright(Line, "=");
+					for (int loop = 0; loop < static_cast<int>(EnumBattle::Max); ++loop) {
+						if (Left0 == BattleStr[static_cast<size_t>(loop)]) {
+							int ID = std::stoi(Left1);
+							EnumInput Enum = EnumInput::Max;
+							int Min = static_cast<int>(EnumInput::Begin);
+							int Max = static_cast<int>(EnumInput::Max);
+							switch (type) {
+							case InputType::KeyBoard:
+								Min = static_cast<int>(EnumInput::Mouse_Begin);
+								Max = static_cast<int>(EnumInput::Key_Max);
+								break;
+							case InputType::XInput:
+								Min = static_cast<int>(EnumInput::XInput_Begin);
+								Max = static_cast<int>(EnumInput::XInput_Max);
+								break;
+							case InputType::DInput:
+								Min = static_cast<int>(EnumInput::DInput_Begin);
+								Max = static_cast<int>(EnumInput::DInput_Max);
+								break;
+							case InputType::Max:
+							default:
+								break;
+							}
+							for (int loop2 = Min; loop2 < Max; ++loop2) {
+								if (Right == GetKeyStr(static_cast<EnumInput>(loop2))) {
+									Enum = static_cast<EnumInput>(loop2);
+									break;
+								}
+							}
+							//
+
+							DefaultAssignID(static_cast<EnumBattle>(loop), ID, Enum);
+							break;
+						}
+					}
+				}
+			}
+			{
+				File::InputFileStream Istream(Path.c_str());
+				while (!Istream.ComeEof()) {
+					std::string Line = File::InputFileStream::getleft(Istream.SeekLineAndGetStr(), "//");
+					std::string Left = File::InputFileStream::getleft(Line, "=");
+					std::string Left0 = File::InputFileStream::getleft(Left, ",");
+					std::string Left1 = File::InputFileStream::getright(Left, ",");
+					std::string Right = File::InputFileStream::getright(Line, "=");
+					for (int loop = 0; loop < static_cast<int>(EnumBattle::Max); ++loop) {
+						if (Left0 == BattleStr[static_cast<size_t>(loop)]) {
+							int ID = std::stoi(Left1);
+							EnumInput Enum = EnumInput::Max;
+							int Min = static_cast<int>(EnumInput::Begin);
+							int Max = static_cast<int>(EnumInput::Max);
+							switch (type) {
+							case InputType::KeyBoard:
+								Min = static_cast<int>(EnumInput::Mouse_Begin);
+								Max = static_cast<int>(EnumInput::Key_Max);
+								break;
+							case InputType::XInput:
+								Min = static_cast<int>(EnumInput::XInput_Begin);
+								Max = static_cast<int>(EnumInput::XInput_Max);
+								break;
+							case InputType::DInput:
+								Min = static_cast<int>(EnumInput::DInput_Begin);
+								Max = static_cast<int>(EnumInput::DInput_Max);
+								break;
+							case InputType::Max:
+							default:
+								break;
+							}
+							for (int loop2 = Min; loop2 < Max; ++loop2) {
+								if (Right == GetKeyStr(static_cast<EnumInput>(loop2))) {
+									Enum = static_cast<EnumInput>(loop2);
+									break;
+								}
+							}
+							//
+
+							AssignID(static_cast<EnumBattle>(loop), ID, Enum);
+							break;
+						}
+					}
+				}
+			}
+		}
+		void Save(InputType type) const noexcept {
+			std::string Path;
+			switch (type) {
+			case InputType::KeyBoard:
+				Path = "Save/Input_Keyboard.dat";
+				break;
+			case InputType::XInput:
+				Path = "Save/Input_XInput.dat";
+				break;
+			case InputType::DInput:
+				Path = "Save/Input_DInput.dat";
+				break;
+			case InputType::Max:
+			default:
+				break;
+			}
+
+			File::OutputFileStream Ostream(Path.c_str());
+			for (int loop = 0; loop < static_cast<int>(EnumBattle::Max); ++loop) {
+				std::string Left;
+				std::string Left0 = BattleStr[static_cast<size_t>(loop)];
+				Ostream.AddLine(Left0 + "," + std::to_string(0) + "=" + GetKeyStr(GetKeyAssign(type, static_cast<EnumBattle>(loop), 0)));
+				Ostream.AddLine(Left0 + "," + std::to_string(1) + "=" + GetKeyStr(GetKeyAssign(type, static_cast<EnumBattle>(loop), 1)));
+			}
+		}
+	private:
+		void Assign(InputType type) noexcept;
+	public:
+		void DefaultAssignID(EnumMenu Select, int ID, EnumInput Input) noexcept {
+			auto& menu = this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice())).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select));
+			menu.m_DefaultID = Input;
+		}
+		void DefaultAssignID(EnumBattle Select, int ID, EnumInput Input) noexcept {
+			auto& battle = this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice())).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select));
+			battle.m_DefaultID = Input;
+		}
+		void AssignID(EnumMenu Select, int ID, EnumInput Input) noexcept {
+			auto& menu = this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice())).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select));
+			menu.m_ID = Input;
+			if (Input == EnumInput::Max) {
+				menu.m_Ptr = nullptr;
+			}
+			else {
+				menu.m_Ptr = &this->m_Input.at(static_cast<size_t>(menu.m_ID));
+			}
+		}
+		void AssignID(EnumBattle Select, int ID, EnumInput Input) noexcept {
+			auto& battle = this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice())).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select));
+			battle.m_ID = Input;
+			if (Input == EnumInput::Max) {
+				battle.m_Ptr = nullptr;
+			}
+			else {
+				battle.m_Ptr = &this->m_Input.at(static_cast<size_t>(battle.m_ID));
+			}
+
+		}
+	public:
+		void AssignBattleID(EnumBattle Battle, int ID, EnumInput Input) noexcept {
+			//それ以外のアサインで被っている奴を外す
+			for (int loop3 = 0; loop3 < static_cast<int>(EnumBattle::Max); ++loop3) {
+				EnumBattle OtherBattle = static_cast<EnumBattle>(loop3);
+				if (Battle == OtherBattle) { continue; }
+				if (Input == GetKeyAssign(OtherBattle, ID)) {
+					AssignID(OtherBattle, ID, EnumInput::Max);
+					break;
+				}
+			}
+			AssignID(Battle, ID, Input);
+		}
+	public:
+		static const char* GetKeyStr(EnumInput ID) noexcept {
+			if (static_cast<size_t>(EnumInput::Mouse_Max) > static_cast<size_t>(ID)) {
+				return MouseInputStr[static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::Mouse_Begin)];
+			}
+			else if (static_cast<size_t>(EnumInput::Key_Max) > static_cast<size_t>(ID)) {
+				return KeyInputStr[static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::Key_Begin)];
+			}
+			else if (static_cast<size_t>(EnumInput::XInput_Max) > static_cast<size_t>(ID)) {
+				return XInputInputStr[static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::XInput_Begin)];
+			}
+			else if (static_cast<size_t>(EnumInput::DInput_Max) > static_cast<size_t>(ID)) {
+				return DInputInputStr[static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::DInput_Begin)];
+			}
+			return "NONE";
+		}
+		bool GetKeyPress(EnumInput ID, bool checkDevice) const noexcept {
+			if (!DxLib::GetWindowActiveFlag()) {
+				return false;
+			}
+			if (static_cast<size_t>(EnumInput::Mouse_Max) > static_cast<size_t>(ID)) {
+				if (checkDevice) {
+					if (GetLastInputDevice() != InputType::KeyBoard) {
+						return false;
+					}
+				}
+				size_t index = static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::Mouse_Begin);
+				return (DxLib::GetMouseInput() & MouseInput[index]) != 0;
+			}
+			else if (static_cast<size_t>(EnumInput::Key_Max) > static_cast<size_t>(ID)) {
+				if (checkDevice) {
+					if (GetLastInputDevice() != InputType::KeyBoard) {
+						return false;
+					}
+				}
+				size_t index = static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::Key_Begin);
+				return (DxLib::CheckHitKey(KeyInput[index]) != 0);
+			}
+			else if (static_cast<size_t>(EnumInput::XInput_Max) > static_cast<size_t>(ID)) {
+				if (checkDevice) {
+					if (GetLastInputDevice() != InputType::XInput) {
+						return false;
+					}
+				}
+				size_t index = static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::XInput_Begin);
+				auto XID = XInputInput[index];
+				bool IsPress = false;
+				if (XID >= 0xF000) {
+					bool LS_Active = false;
+					bool RS_Active = false;
+					float LS_Degree = 0.f;
+					float RS_Degree = 0.f;
+					{
+						int LS_X = this->m_inputXInput.ThumbLX;
+						int LS_Y = -this->m_inputXInput.ThumbLY;
+						//XInputが-1000~1000になるように変換
+						LS_X = 1000 * LS_X / 32768;
+						LS_Y = 1000 * LS_Y / 32768;
+						//変換により誤差が発生しうるのでデッドゾーンを指定
+						if (abs(LS_X) < 10) { LS_X = 0; }
+						if (abs(LS_Y) < 10) { LS_Y = 0; }
+						if (!(LS_X == 0 && LS_Y == 0)) {
+							LS_Active = true;
+							LS_Degree = rad2deg(std::atan2f(static_cast<float>(LS_X), static_cast<float>(-LS_Y)));
+						}
+					}
+					if (false) {
+						int RS_X = this->m_inputXInput.ThumbRX;
+						int RS_Y = -this->m_inputXInput.ThumbRY;
+						//XInputが-1000~1000になるように変換
+						RS_X = 1000 * RS_X / 32768;
+						RS_Y = 1000 * RS_Y / 32768;
+						//変換により誤差が発生しうるのでデッドゾーンを指定
+						if (abs(RS_X) < 10) { RS_X = 0; }
+						if (abs(RS_Y) < 10) { RS_Y = 0; }
+						if (!(RS_X == 0 && RS_Y == 0)) {
+							RS_Active = true;
+							RS_Degree = rad2deg(std::atan2f(static_cast<float>(RS_X), static_cast<float>(-RS_Y)));
+						}
+					}
+					switch (XID) {
+					case 0xF100:
+						IsPress = this->m_inputXInput.LeftTrigger > 0;
+						break;
+					case 0xF200:
+						IsPress = this->m_inputXInput.RightTrigger > 0;
+						break;
+					case 0xF001:
+						if (LS_Active) {
+							IsPress = (-140.f <= LS_Degree && LS_Degree <= -40.f);//LEFT
+						}
+						break;
+					case 0xF002:
+						if (LS_Active) {
+							IsPress = (-50.f <= LS_Degree && LS_Degree <= 50.f);//UP
+						}
+						break;
+					case 0xF004:
+						if (LS_Active) {
+							IsPress = (40.f <= LS_Degree && LS_Degree <= 140.f);//RIGHT
+						}
+						break;
+					case 0xF008:
+						if (LS_Active) {
+							IsPress = (130.f <= LS_Degree || LS_Degree <= -130.f);//DOWN
+						}
+						break;
+					case 0xF011:
+						if (RS_Active) {
+							IsPress = (-140.f <= RS_Degree && RS_Degree <= -40.f);//LEFT
+						}
+						break;
+					case 0xF012:
+						if (RS_Active) {
+							IsPress = (-50.f <= RS_Degree && RS_Degree <= 50.f);//UP
+						}
+						break;
+					case 0xF014:
+						if (RS_Active) {
+							IsPress = (40.f <= RS_Degree && RS_Degree <= 140.f);//RIGHT
+						}
+						break;
+					case 0xF018:
+						if (RS_Active) {
+							IsPress = (130.f <= RS_Degree || RS_Degree <= -130.f);//DOWN
+						}
+						break;
+					default:
+						break;
+					}
+				}
+				else if (0 <= XID && XID < 16) {
+					IsPress = (this->m_inputXInput.Buttons[XID] != 0);
+				}
+				return IsPress;
+			}
+			else if (static_cast<size_t>(EnumInput::DInput_Max) > static_cast<size_t>(ID)) {
+				if (checkDevice) {
+					if (GetLastInputDevice() != InputType::DInput) {
+						return false;
+					}
+				}
+				size_t index = static_cast<size_t>(ID) - static_cast<size_t>(EnumInput::DInput_Begin);
+				auto DID = DInputInput[index];
+				bool IsPress = false;
+				if (DID >= 0xF000) {
+					bool LPOV_Active = false;
+					bool LS_Active = false;
+					bool RS_Active = false;
+					float LPOV_Degree = 0.f;
+					float LS_Degree = 0.f;
+					float RS_Degree = 0.f;
+					{
+						int LS_X = this->m_inputDInput.X;
+						int LS_Y = this->m_inputDInput.Y;
+						//XInputが-1000~1000になるように変換
+						LS_X = 1000 * LS_X / 32768;
+						LS_Y = 1000 * LS_Y / 32768;
+						//変換により誤差が発生しうるのでデッドゾーンを指定
+						if (abs(LS_X) < 10) { LS_X = 0; }
+						if (abs(LS_Y) < 10) { LS_Y = 0; }
+						if (!(LS_X == 0 && LS_Y == 0)) {
+							LS_Active = true;
+							LS_Degree = rad2deg(std::atan2f(static_cast<float>(LS_X), static_cast<float>(-LS_Y)));
+						}
+					}
+					if (false) {
+						int RS_X = this->m_inputDInput.Z;
+						int RS_Y = this->m_inputDInput.Rz;
+						//XInputが-1000~1000になるように変換
+						RS_X = 1000 * RS_X / 32768;
+						RS_Y = 1000 * RS_Y / 32768;
+						//変換により誤差が発生しうるのでデッドゾーンを指定
+						if (abs(RS_X) < 10) { RS_X = 0; }
+						if (abs(RS_Y) < 10) { RS_Y = 0; }
+						if (!(RS_X == 0 && RS_Y == 0)) {
+							RS_Active = true;
+							RS_Degree = rad2deg(std::atan2f(static_cast<float>(RS_X), static_cast<float>(-RS_Y)));
+						}
+					}
+					{
+						if (this->m_inputDInput.POV[0] != 0xffffffff) {
+							LPOV_Active = true;
+							LPOV_Degree = static_cast<float>(this->m_inputDInput.POV[0]) / 100.f;
+						}
+					}
+					switch (DID) {
+					case 0xF001:
+						if (LPOV_Active) {
+							IsPress = (220.f <= LPOV_Degree && LPOV_Degree <= 320.f);
+						}
+						break;
+					case 0xF002:
+						if (LPOV_Active) {
+							IsPress = (310.f <= LPOV_Degree || LPOV_Degree <= 50.f);
+						}
+						break;
+					case 0xF004:
+						if (LPOV_Active) {
+							IsPress = (40.f <= LPOV_Degree && LPOV_Degree <= 140.f);
+						}
+						break;
+					case 0xF008:
+						if (LPOV_Active) {
+							IsPress = (130.f <= LPOV_Degree && LPOV_Degree <= 230.f);
+						}
+						break;
+					case 0xF011:
+						if (LS_Active) {
+							IsPress = (-140.f <= LS_Degree && LS_Degree <= -40.f);//LEFT
+						}
+						break;
+					case 0xF012:
+						if (LS_Active) {
+							IsPress = (-50.f <= LS_Degree && LS_Degree <= 50.f);//UP
+						}
+						break;
+					case 0xF014:
+						if (LS_Active) {
+							IsPress = (40.f <= LS_Degree && LS_Degree <= 140.f);//RIGHT
+						}
+						break;
+					case 0xF018:
+						if (LS_Active) {
+							IsPress = (130.f <= LS_Degree || LS_Degree <= -130.f);//DOWN
+						}
+						break;
+					case 0xF021:
+						if (RS_Active) {
+							IsPress = (-140.f <= RS_Degree && RS_Degree <= -40.f);//LEFT
+						}
+						break;
+					case 0xF022:
+						if (RS_Active) {
+							IsPress = (-50.f <= RS_Degree && RS_Degree <= 50.f);//UP
+						}
+						break;
+					case 0xF024:
+						if (RS_Active) {
+							IsPress = (40.f <= RS_Degree && RS_Degree <= 140.f);//RIGHT
+						}
+						break;
+					case 0xF028:
+						if (RS_Active) {
+							IsPress = (130.f <= RS_Degree || RS_Degree <= -130.f);//DOWN
+						}
+						break;
+					default:
+						break;
+					}
+				}
+				else if (0 <= DID && DID < 16) {
+					IsPress = (this->m_inputDInput.Buttons[DID] != 0);
+				}
+				return IsPress;
+			}
+			return false;
+		}
+		const EnumInput& GetKeyAssign(InputType type, EnumMenu Select, int ID) const noexcept { return this->m_MenuKey.at(static_cast<size_t>(type)).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select)).m_ID; }
+		const EnumInput& GetKeyAssign(InputType type, EnumBattle Select, int ID) const noexcept { return this->m_BattleKey.at(static_cast<size_t>(type)).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select)).m_ID; }
+
+		const EnumInput& GetKeyAssign(EnumMenu Select, int ID) const noexcept { return GetKeyAssign(GetLastInputDevice(), Select, ID); }
+		const EnumInput& GetKeyAssign(EnumBattle Select, int ID) const noexcept { return GetKeyAssign(GetLastInputDevice(), Select, ID); }
+		const EnumInput& GetDefaultKeyAssign(EnumMenu Select, int ID) const noexcept { return this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice())).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select)).m_DefaultID; }
+		const EnumInput& GetDefaultKeyAssign(EnumBattle Select, int ID) const noexcept { return this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice())).at(static_cast<size_t>(ID)).at(static_cast<size_t>(Select)).m_DefaultID; }
+	public:
+		//入力取得
+		bool GetMenuKeyTrigger(EnumMenu Select) const noexcept {
+			for (const auto& mk : this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = mk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Trigger()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetMenuKeyPress(EnumMenu Select) const noexcept {
+			for (const auto& mk : this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = mk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Press()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetMenuKeyRepeat(EnumMenu Select) const noexcept {
+			for (const auto& mk : this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = mk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Repeat()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetMenuKeyRelease(EnumMenu Select) const noexcept {
+			for (const auto& mk : this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = mk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Release()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetMenuKeyReleaseTrigger(EnumMenu Select) const noexcept {
+			for (const auto& mk : this->m_MenuKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = mk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->ReleaseTrigger()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetBattleKeyTrigger(EnumBattle Select) const noexcept {
+			for (const auto& bk : this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = bk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Trigger()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetBattleKeyPress(EnumBattle Select) const noexcept {
+			for (const auto& bk : this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = bk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Press()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetBattleKeyRepeat(EnumBattle Select) const noexcept {
+			for (const auto& bk : this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = bk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Repeat()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetBattleKeyRelease(EnumBattle Select) const noexcept {
+			for (const auto& bk : this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = bk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->Release()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		bool GetBattleKeyReleaseTrigger(EnumBattle Select) const noexcept {
+			for (const auto& bk : this->m_BattleKey.at(static_cast<size_t>(GetLastInputDevice()))) {
+				const auto& m = bk.at(static_cast<size_t>(Select));
+				if (m.m_Ptr && m.m_Ptr->ReleaseTrigger()) {
+					return  true;
+				}
+			}
+			return false;
+		}
+		//最後に入力したデバイス
+		InputType GetLastInputDevice(void) const noexcept { return this->m_InputType; }
+		bool IsDeviceChange(void) const noexcept { return this->m_DeviceChangeSwitch; }
+	public:
+		//毎フレーム更新する内容
+		void Update(void) noexcept;
+	};
 }
  
  
@@ -3469,6 +6241,33 @@ namespace Draw {
  
  
 ================================================== 
+FILE: Util\SceneBase.hpp 
+================================================== 
+﻿#pragma once
+
+#include "Util.hpp"
+#include "Camera.hpp"
+
+class SceneBase {
+protected:
+	Camera::Camera3D m_Camera3D;
+public:
+	const auto& GetCamera3D() const noexcept { return m_Camera3D; }
+protected:
+	virtual void UpdateSub() = 0;
+public:
+	virtual void Load() = 0;
+	virtual void StartUpdate() = 0;
+	void Update() {
+		UpdateSub();
+		m_Camera3D.Update();
+	}
+	virtual void Draw() = 0;
+	virtual void Dispose() = 0;
+};
+ 
+ 
+================================================== 
 FILE: Util\Util.hpp 
 ================================================== 
 ﻿#pragma once
@@ -3493,9 +6292,9 @@ FILE: Util\Util.hpp
 #include "Algorithm.hpp"
 //#include "../File/FileStream.hpp"
 
-static float GetRandf(float arg) noexcept { return -arg + static_cast<float>(GetRand(static_cast<int>(arg * 2.f * 10000.f))) / 10000.f; }
-
 namespace Util {
+
+	static float GetRandf(float arg) noexcept { return -arg + static_cast<float>(GetRand(static_cast<int>(arg * 2.f * 10000.f))) / 10000.f; }
 	// --------------------------------------------------------------------------------------------------
 	// シングルトン
 	// --------------------------------------------------------------------------------------------------
@@ -3960,12 +6759,9 @@ public:
 		}
 	}
 
-	void SetScreen(const Util::VECTOR3D& camPos, const Util::VECTOR3D& camTarget) {
+	void SetScreen() {
 		DxLib::SetDrawScreen(BufferScreen);
 		DxLib::ClearDrawScreen();
-		DxLib::SetupCamera_Perspective(Util::deg2rad(45));						// カメラのタイプを正射影タイプにセット、描画範囲も指定
-		DxLib::SetCameraNearFar(12.5f * 0.01f, 12.5f * 10.f);		// 描画する奥行き範囲をセット
-		DxLib::SetCameraPositionAndTarget_UpVecY(camPos.get(), camTarget.get());
 	}
 	void Flip() {
 		DxLib::SetDrawScreen(DX_SCREEN_BACK);
@@ -3979,5 +6775,6 @@ public:
 		DxLib::ScreenFlip();
 	}
 };
+
  
  
