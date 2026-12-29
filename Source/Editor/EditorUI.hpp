@@ -29,7 +29,7 @@ public:
 
 // モーフ値調整用スライダーUI
 class MorphSlider {
-	std::string m_label;     // 表示名
+	std::string m_label;	 // 表示名
 	std::string m_trackName; // m_animList 内のトラック名（指の場合は "14"~"23"）
 	int m_x, m_y, m_w, m_h;
 	float m_minVal, m_maxVal;
@@ -155,7 +155,7 @@ class MorphEditorUI {
 public:
 	struct UpdateResult {
 		bool rightClickedOnUi = false; // UI上で右クリックが消費されたか（カメラ回転の抑止判定用）
-		bool stopPlayback = false;     // UI操作やUndoにより再生を一時停止すべきか
+		bool stopPlayback = false;	 // UI操作やUndoにより再生を一時停止すべきか
 	};
 
 	MorphEditorUI() = default;

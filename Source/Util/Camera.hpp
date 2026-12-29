@@ -39,7 +39,7 @@ namespace Camera {
 			DxLib::MATRIX mat_view;					// ビュー行列
 			DxLib::VECTOR vec_from = this->m_pos.get();		// カメラの位置
 			DxLib::VECTOR vec_lookat = this->m_vec.get();  // カメラの注視点
-			DxLib::VECTOR vec_up = this->m_up.get();    // カメラの上方向
+			DxLib::VECTOR vec_up = this->m_up.get();	// カメラの上方向
 			CreateLookAtMatrix(&mat_view, &vec_from, &vec_lookat, &vec_up);
 			return mat_view;
 		}

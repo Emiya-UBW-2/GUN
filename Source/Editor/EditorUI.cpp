@@ -205,7 +205,7 @@ void MorphEditorUI::Init() {
 	constexpr int kSliderCol1X = kSliderCol2X - kSliderW - 10;
 
 	m_sliders = {
-		MorphSlider("Sling",    "Sling",    kSliderCol1X, 20,  kSliderW),
+		MorphSlider("Sling",	"Sling",	kSliderCol1X, 20,  kSliderW),
 		MorphSlider("RightGun", "RightGun", kSliderCol1X, 42,  kSliderW),
 		MorphSlider("LeftGun",  "LeftGun",  kSliderCol1X, 64,  kSliderW),
 

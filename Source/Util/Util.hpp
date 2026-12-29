@@ -427,8 +427,8 @@ namespace Util {
 	}
 }
 
-constexpr int kWindowWidth = 1280;
-constexpr int kWindowHeight = 720;
+constexpr int kWindowWidth = 1920;
+constexpr int kWindowHeight = 1080;
 
 class Manager {
 public:
@@ -447,7 +447,11 @@ public:
 		DxLib::SetUseDirectInputFlag(TRUE);
 		DxLib::SetDirectInputMouseMode(TRUE);
 		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);
-		DxLib::SetWaitVSyncFlag(TRUE);
+		DxLib::SetWaitVSyncFlag(false);
+
+		DxLib::SetUseDirect3DVersion(DX_DIRECT3D_11);
+		DxLib::SetUsePixelLighting(TRUE);
+		DxLib::Set3DSoundOneMetre(1.0f);									// 
 
 		DxLib::SetMainWindowText("test");
 

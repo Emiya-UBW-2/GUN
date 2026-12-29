@@ -17,6 +17,7 @@ public:
 		UpdateSub();
 		m_Camera3D.Update();
 	}
+	virtual void DrawBG() = 0;
 	virtual void Draw() = 0;
 	virtual void Dispose() = 0;
 };

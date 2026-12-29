@@ -142,10 +142,10 @@ public:
 	}
 public:
 	void LoadChara() noexcept {
-		Load("data/Model/Main/model.pmx");
-		gun.Load("data/Model/Mod870/model.pmx");
+		Load("data/Model/Main/model.mv1");
+		gun.Load("data/Model/Mod870/model.mv1");
 		for (auto& a : ammo) {
-			a.Load("data/Model/Ammo/model.pmx");
+			a.Load("data/Model/Ammo/model.mv1");
 		}
 	}
 	void Init() noexcept;
@@ -159,10 +159,10 @@ public:
 		GetGun().model.DrawModel();
 		model.DrawModel();
 
-		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * 12.5f).get(), GetColor(255, 0, 0));
+		//DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * Scale3DRate).get(), GetColor(255, 0, 0));
 
 
-		Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
-		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * 12.5f).get(), GetColor(0, 0, 255));
+		//Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		//DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * Scale3DRate).get(), GetColor(0, 0, 255));
 	}
 };

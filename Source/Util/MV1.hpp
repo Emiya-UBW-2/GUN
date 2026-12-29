@@ -3,7 +3,7 @@
 #include "Enum.hpp"
 #include "Util.hpp"
 
-namespace Draw {
+namespace Util {
 	class MV1 : public Util::DXHandle {
 	public:
 		class AnimControler {
@@ -299,7 +299,7 @@ namespace Draw {
 	static void			IK_move_Arm(
 		const Util::VECTOR3D& Localyvec,
 		const Util::VECTOR3D& Localzvec,
-		Draw::MV1* pObj,
+		Util::MV1* pObj,
 		float XPer,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
@@ -358,7 +358,7 @@ namespace Draw {
 		}
 	}
 
-	static void			IK_RightArm(Draw::MV1* pObj,
+	static void			IK_RightArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -375,7 +375,7 @@ namespace Draw {
 			FrameBaseLocalMatWrist,
 			DirMat.pos(), DirMat.yvec(), DirMat.zvec() * -1.f);
 	}
-	static void			IK_LeftArm(Draw::MV1* pObj,
+	static void			IK_LeftArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -394,7 +394,7 @@ namespace Draw {
 			DirMat.pos(), DirMat.yvec(), DirMat.zvec()*-1.f);
 	}
 	/*
-	static void			IK_RightArm(Draw::MV1* pObj,
+	static void			IK_RightArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -411,7 +411,7 @@ namespace Draw {
 			FrameBaseLocalMatWrist,
 			DirMat.pos(), DirMat.yvec() * -1.f, DirMat.xvec());
 	}
-	static void			IK_LeftArm(Draw::MV1* pObj,
+	static void			IK_LeftArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,

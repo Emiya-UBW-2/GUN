@@ -10,32 +10,107 @@
 #include "Editor/Editor.hpp"
 #include "Game/Game.hpp"
 
+#include "Util/PostPass.hpp"
+#include "Util/ImageDraw.hpp"
+
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Util::KeyParam::Create();
+	Util::GraphPool::Create();
+	Util::PostPassEffect::Create();
+
+	auto* PostPassParts = Util::PostPassEffect::Instance();
 
 	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
 
 	scene->Load();
 	scene->StartUpdate();
 
-
+	PostPassParts->Reset();
 
 	manager.Start();
 	while (DxLib::ProcessMessage() == 0) {
+		//更新
 		manager.UpdateStart();
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
 			Util::KeyParam::Instance()->Update();
 			scene->Update();
 		}
-		manager.SetScreen();
-		scene->GetCamera3D().GetCameraForDraw().FlipCamInfo();
+		//描画
 		{
-			scene->Draw();
+			// 影をセット
+			PostPassParts->UpdateShadowActive();
+			if (kShadowLevel > 0) {
+				if (PostPassParts->PopShadowFarChange()) {
+					Util::VECTOR3D Pos = scene->GetCamera3D().GetCameraForDraw().GetCamPos();
+					//Pos.x = 0.f;
+					//Pos.z = 0.f;
+					PostPassParts->Update_Shadow(
+						[&]() {
+							scene->Draw();
+						},
+						Pos, true);
+				}
+				PostPassParts->Update_Shadow(
+					[&]() {
+						scene->Draw();
+					},
+					scene->GetCamera3D().GetCameraForDraw().GetCamPos(), false);
+				PostPassParts->SetDrawShadow(
+					[&]() {
+						//scene->Draw();
+					},
+					[&]() {
+						scene->Draw();
+					},
+					scene->GetCamera3D().GetCameraForDraw());
+			}
+			//Depth描画
+			{
+				PostPassParts->SetDepthDraw([]() {
+					//Depth
+					}, scene->GetCamera3D().GetCameraForDraw());
+			}
+			// 全ての画面を初期化
+			PostPassParts->StartDraw(scene->GetCamera3D().GetCameraForDraw());
+			// 空
+			PostPassParts->DrawGBuffer(1000.0f, 50000.0f,
+				[&]() {
+					scene->DrawBG();
+				},
+				scene->GetCamera3D().GetCameraForDraw());
+			// 3距離
+			{
+				float Far = 1000000.f;
+				float Near = scene->GetCamera3D().GetCameraForDraw().GetCamFar();
+				for (int loop = 0; loop < 3; ++loop) {
+					PostPassParts->DrawGBuffer(Near, Far, [&]() {
+						scene->Draw();
+						}, scene->GetCamera3D().GetCameraForDraw());
+					Far = Near;
+					if (loop == 0) {
+						Near = scene->GetCamera3D().GetCameraForDraw().GetCamNear();
+					}
+					else if (loop == 1) {
+						Near = 0.001f*Scale3DRate;
+					}
+				}
+			}
+			// ポストプロセス
+			PostPassParts->EndDraw(scene->GetCamera3D().GetCameraForDraw());
+		}
+		manager.SetScreen();
+		{
+			PostPassParts->GetBufferScreen().DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, false);
+			//UI描画
 		}
 		manager.Flip();
 	}
 	scene->Dispose();
+
+
 	Util::KeyParam::Release();
+	Util::GraphPool::Release();
+	Util::PostPassEffect::Release();
 	return 0;
 }

@@ -13,33 +13,108 @@ FILE: main.cpp
 #include "Editor/Editor.hpp"
 #include "Game/Game.hpp"
 
+#include "Util/PostPass.hpp"
+#include "Util/ImageDraw.hpp"
+
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Util::KeyParam::Create();
+	Util::GraphPool::Create();
+	Util::PostPassEffect::Create();
 
-	std::unique_ptr<SceneBase> scene = std::make_unique<Editor>();
+	auto* PostPassParts = Util::PostPassEffect::Instance();
+
+	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
 
 	scene->Load();
 	scene->StartUpdate();
 
-
+	PostPassParts->Reset();
 
 	manager.Start();
 	while (DxLib::ProcessMessage() == 0) {
+		//更新
 		manager.UpdateStart();
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
 			Util::KeyParam::Instance()->Update();
 			scene->Update();
 		}
-		manager.SetScreen();
-		scene->GetCamera3D().GetCameraForDraw().FlipCamInfo();
+		//描画
 		{
-			scene->Draw();
+			// 影をセット
+			PostPassParts->UpdateShadowActive();
+			if (kShadowLevel > 0) {
+				if (PostPassParts->PopShadowFarChange()) {
+					Util::VECTOR3D Pos = scene->GetCamera3D().GetCameraForDraw().GetCamPos();
+					//Pos.x = 0.f;
+					//Pos.z = 0.f;
+					PostPassParts->Update_Shadow(
+						[&]() {
+							scene->Draw();
+						},
+						Pos, true);
+				}
+				PostPassParts->Update_Shadow(
+					[&]() {
+						scene->Draw();
+					},
+					scene->GetCamera3D().GetCameraForDraw().GetCamPos(), false);
+				PostPassParts->SetDrawShadow(
+					[&]() {
+						//scene->Draw();
+					},
+					[&]() {
+						scene->Draw();
+					},
+					scene->GetCamera3D().GetCameraForDraw());
+			}
+			//Depth描画
+			{
+				PostPassParts->SetDepthDraw([]() {
+					//Depth
+					}, scene->GetCamera3D().GetCameraForDraw());
+			}
+			// 全ての画面を初期化
+			PostPassParts->StartDraw(scene->GetCamera3D().GetCameraForDraw());
+			// 空
+			PostPassParts->DrawGBuffer(1000.0f, 50000.0f,
+				[&]() {
+					scene->DrawBG();
+				},
+				scene->GetCamera3D().GetCameraForDraw());
+			// 3距離
+			{
+				float Far = 1000000.f;
+				float Near = scene->GetCamera3D().GetCameraForDraw().GetCamFar();
+				for (int loop = 0; loop < 3; ++loop) {
+					PostPassParts->DrawGBuffer(Near, Far, [&]() {
+						scene->Draw();
+						}, scene->GetCamera3D().GetCameraForDraw());
+					Far = Near;
+					if (loop == 0) {
+						Near = scene->GetCamera3D().GetCameraForDraw().GetCamNear();
+					}
+					else if (loop == 1) {
+						Near = 0.001f*Scale3DRate;
+					}
+				}
+			}
+			// ポストプロセス
+			PostPassParts->EndDraw(scene->GetCamera3D().GetCameraForDraw());
+		}
+		manager.SetScreen();
+		{
+			PostPassParts->GetBufferScreen().DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, false);
+			//UI描画
 		}
 		manager.Flip();
 	}
 	scene->Dispose();
+
+
 	Util::KeyParam::Release();
+	Util::GraphPool::Release();
+	Util::PostPassEffect::Release();
 	return 0;
 }
  
@@ -333,10 +408,10 @@ bool MorphEditorUI::SelectFolderDialog(std::string& outPath, const std::string& 
 	}
 	return ok;
 }
-Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept {
+Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
 	const int targetId = track.GetTargetId();
-	if (targetId >= 0 && targetId < static_cast<int>(CharaBone::Max)) {
-		const auto bone = static_cast<CharaBone>(targetId);
+	if (targetId >= 0 && targetId < int(CharaBone::Max)) {
+		const auto bone = CharaBone(targetId);
 		const int boneId = chara.GetBoneInfo(bone).boneId;
 		if (boneId != -1) {
 			const int parentFrame = chara.model.GetFrameParent(boneId);
@@ -347,23 +422,28 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const Chara& chara, 
 		return chara.model.GetMatrix();
 	}
 
-	// ボーン以外の特殊トラック（RIGHTARM / LEFTARM / GunBaseMat / AmmoMat*）の基準行列
+	// GunBaseMat は UpperBody 基準
 	if (track.name == "GunBaseMat") {
 		return chara.GetBoneWorldMat(CharaBone::UpperBody);
 	}
-	if (track.name == "RIGHTARM" || track.name == "LEFTARM" || track.name.rfind("AmmoMat", 0) == 0) {
+	// RIGHTARM / LEFTARM は GunBaseMat の子
+	if (track.name == "RIGHTARM" || track.name == "LEFTARM") {
+		const Util::Matrix4x4 gunBaseMat = charaMotion.m_motionList.GetNow("GunBaseMat", currentFrame).GetLocalMatrix() * chara.GetBoneWorldMat(CharaBone::UpperBody);
+		return gunBaseMat;
+	}
+	// AmmoMat* は銃本体基準
+	if (track.name.rfind("AmmoMat", 0) == 0) {
 		return chara.GetGun().model.GetMatrix();
 	}
 	return chara.model.GetMatrix();
 }
 
-Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
+Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept {
 	const int targetId = track.GetTargetId();
-	if (targetId >= 0 && targetId < static_cast<int>(CharaBone::Max)) {
-		// 通常ボーンは回転差分トラックのため、現在のボーンワールド位置を表示・ドラッグ基準にする
-		return chara.GetBoneWorldMat(static_cast<CharaBone>(targetId)).pos();
+	if (targetId >= 0 && targetId < int(CharaBone::Max)) {
+		return chara.GetBoneWorldMat(CharaBone(targetId)).pos();
 	}
-	const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, track);
+	const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, track, currentFrame);
 	const Util::Matrix4x4 pointWorldMat = track.Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat;
 	return pointWorldMat.pos();
 }
@@ -371,6 +451,9 @@ Util::VECTOR3D MorphEditorUI::CalcMotionPointWorldPos(const Chara& chara, const 
 bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara,
 	float& currentFrame, float maxFrame, bool& rightClickedOnUi) {
 	++m_motionPointState.framesSinceLastClick;
+	if (m_motionPointState.wheelUndoTimer > 0) {
+		--m_motionPointState.wheelUndoTimer;
+	}
 	m_motionPointState.hoveredTrackName.clear();
 
 	const float mouseX = static_cast<float>(Util::KeyParam::Instance()->GetMouseX());
@@ -423,22 +506,82 @@ bool MorphEditorUI::UpdateMotionPoint(CharaMotion& charaMotion, const Chara& cha
 		m_motionPointState.isDragging = false;
 	}
 
-	// 4.5. 選択中トラックをマウスホイールで視線軸まわりに5度単位で回転
+	// 4. ドラッグ中は GetMouseMoveX / GetMouseMoveY でスクリーン平面に平行移動
+	if (m_motionPointState.isDragging && !m_motionPointState.selectedTrackName.empty()) {
+		const float moveX = float(Util::KeyParam::Instance()->GetMouseMoveX());
+		const float moveY = float(Util::KeyParam::Instance()->GetMouseMoveY());
+
+		if (moveX != 0.0f || moveY != 0.0f) {
+			auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
+			if (track) {
+				const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, *track, currentFrame);
+				const Util::VECTOR3D worldDelta =
+					m_motionPointState.worldPerPixelX * moveX +
+					m_motionPointState.worldPerPixelY * moveY;
+
+				const Util::Matrix4x4 parentRotInv = parentWorldMat.rotation().inverse();
+				const Util::VECTOR3D localDelta = Util::Matrix4x4::Vtrans(worldDelta, parentRotInv);
+
+				Util::Matrix4x4 updatedLocalMat = track->Evaluate(currentFrame).GetLocalMatrix();
+				const Util::VECTOR3D newLocalPos = updatedLocalMat.pos() + localDelta;
+				updatedLocalMat = updatedLocalMat.rotation() * Util::Matrix4x4::Mtrans(newLocalPos);
+
+				const uint32_t frameNo = uint32_t(currentFrame);
+				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MotionKey& k) {
+					return k.GetFrameNo() == frameNo;
+					});
+				if (it != track->keys.end()) {
+					it->localMatrix = updatedLocalMat;
+				}
+				else {
+					MotionKey newKey{};
+					newKey.frameNo = frameNo;
+					newKey.localMatrix = updatedLocalMat;
+					newKey.interpolation = kDefaultVmdInterpolation;
+					track->keys.push_back(newKey);
+					track->Sort();
+				}
+			}
+		}
+		return true;
+	}
+
+	// 5. 選択中トラックをマウスホイールで5度単位回転（X/Y/Zキー押下時は各ローカル軸、未押下時は視線軸）
 	if (!m_motionPointState.selectedTrackName.empty()) {
 		const int wheelRot = DxLib::GetMouseWheelRotVol();
 		if (wheelRot != 0) {
 			auto* track = charaMotion.m_motionList.GetOrCreate(m_motionPointState.selectedTrackName);
 			if (track) {
-				m_motionUndoHistory.PushSnapshot(charaMotion.m_motionList);
+				const uint32_t frameNo = uint32_t(currentFrame);
+				const bool isSameWheelSession = (m_motionPointState.wheelUndoTimer > 0 &&
+					m_motionPointState.wheelUndoTrackName == track->name &&
+					m_motionPointState.wheelUndoFrameNo == frameNo);
+
+				if (!isSameWheelSession) {
+					m_motionUndoHistory.PushSnapshot(charaMotion.m_motionList);
+				}
+				m_motionPointState.wheelUndoTimer = 60;
+				m_motionPointState.wheelUndoTrackName = track->name;
+				m_motionPointState.wheelUndoFrameNo = frameNo;
+
+				Util::VECTOR3D rotAxis = m_motionPointState.cachedLocalViewAxis;
+				if (Util::KeyParam::Instance()->GetKeyPress(Util::EnumInput::Key_X, true)) {
+					rotAxis = Util::VECTOR3D::right();
+				}
+				else if (Util::KeyParam::Instance()->GetKeyPress(Util::EnumInput::Key_Y, true)) {
+					rotAxis = Util::VECTOR3D::up();
+				}
+				else if (Util::KeyParam::Instance()->GetKeyPress(Util::EnumInput::Key_Z, true)) {
+					rotAxis = Util::VECTOR3D::forward();
+				}
 
 				const float rotRad = Util::deg2rad(5.0f * float(wheelRot));
-				const Util::Matrix4x4 deltaRot = Util::Matrix4x4::RotAxis(m_motionPointState.cachedLocalViewAxis, rotRad);
+				const Util::Matrix4x4 deltaRot = Util::Matrix4x4::RotAxis(rotAxis, rotRad);
 
 				Util::Matrix4x4 updatedLocalMat = track->Evaluate(currentFrame).GetLocalMatrix();
 				const Util::VECTOR3D localPos = updatedLocalMat.pos();
 				updatedLocalMat = (updatedLocalMat.rotation() * deltaRot) * Util::Matrix4x4::Mtrans(localPos);
 
-				const uint32_t frameNo = uint32_t(currentFrame);
 				auto it = std::find_if(track->keys.begin(), track->keys.end(), [frameNo](const MotionKey& k) {
 					return k.GetFrameNo() == frameNo;
 					});
@@ -469,7 +612,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 	for (const auto& track : charaMotion.m_motionList.GetList()) {
 		if (track.keys.empty()) continue;
 
-		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(chara, track, currentFrame);
+		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(charaMotion, chara, track, currentFrame);
 		const DxLib::VECTOR screenPos = DxLib::ConvWorldPosToScreenPos(worldPos.get());
 
 		if (screenPos.z <= 0.0f || screenPos.z >= 1.0f) continue;
@@ -519,6 +662,28 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 	if (m_motionPointState.selectedTrackName.empty()) return;
 	const auto* selectedTrack = charaMotion.m_motionList.Get(m_motionPointState.selectedTrackName);
 	if (!selectedTrack) return;
+	// 選択点の3D空間上にローカルX(赤)/Y(緑)/Z(青)軸を描画
+	{
+		const Util::VECTOR3D worldPos = CalcMotionPointWorldPos(charaMotion, chara, *selectedTrack, currentFrame);
+		Util::Matrix4x4 worldRot = Util::Matrix4x4::identity();
+		const int targetId = selectedTrack->GetTargetId();
+		if (targetId >= 0 && targetId < int(CharaBone::Max)) {
+			worldRot = chara.GetBoneWorldMat(CharaBone(targetId)).rotation();
+		}
+		else {
+			const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, *selectedTrack, currentFrame);
+			worldRot = (selectedTrack->Evaluate(currentFrame).GetLocalMatrix() * parentWorldMat).rotation();
+		}
+
+		constexpr float kAxisLen = 3.0f;
+		const Util::VECTOR3D axisX = worldPos + worldRot.xvec() * kAxisLen;
+		const Util::VECTOR3D axisY = worldPos + worldRot.yvec() * kAxisLen;
+		const Util::VECTOR3D axisZ = worldPos + worldRot.zvec() * kAxisLen;
+
+		DxLib::DrawLine3D(worldPos.get(), axisX.get(), DxLib::GetColor(255, 40, 40)); // X軸: 赤
+		DxLib::DrawLine3D(worldPos.get(), axisY.get(), DxLib::GetColor(40, 255, 40)); // Y軸: 緑
+		DxLib::DrawLine3D(worldPos.get(), axisZ.get(), DxLib::GetColor(40, 140, 255)); // Z軸: 青
+	}
 
 	const float startF = currentFrame - kGraphHalfRangeF;
 	const float endF = currentFrame + kGraphHalfRangeF;
@@ -574,13 +739,19 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 			DxLib::DrawFormatStringToHandle(kx - 10, kGraphY + 4, keyColor, m_fontHandle, "%uF", key.GetFrameNo());
 		}
 	}
-	const Util::VECTOR3D curLocalPos = selectedTrack->Evaluate(currentFrame).GetLocalMatrix().pos();
+	const Util::Matrix4x4 curLocalMat = selectedTrack->Evaluate(currentFrame).GetLocalMatrix();
+	const Util::VECTOR3D curLocalPos = curLocalMat.pos();
+	float radX = 0.0f, radY = 0.0f, radZ = 0.0f;
+	curLocalMat.rotation().GetRadian(&radX, &radY, &radZ);
+
 	DxLib::DrawBox(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH, DxLib::GetColor(0, 255, 0), FALSE);
 	DxLib::DrawFormatStringToHandle(kGraphX, kGraphY - 18, DxLib::GetColor(0, 255, 0), m_fontHandle,
-		"[Motion:%s] Keys:%zu Pos(%.2f, %.2f, %.2f)",
-		selectedTrack->name.c_str(), selectedTrack->keys.size(), curLocalPos.x, curLocalPos.y, curLocalPos.z);
+		"[Motion:%s] Keys:%zu Pos(%.2f, %.2f, %.2f) Rot(%.1f, %.1f, %.1f)",
+		selectedTrack->name.c_str(), selectedTrack->keys.size(),
+		curLocalPos.x, curLocalPos.y, curLocalPos.z,
+		Util::rad2deg(radX), Util::rad2deg(radY), Util::rad2deg(radZ));
 
-	// 2. 次フレームのドラッグ移動用に、選択中またはホバー中の点の深度での「1pxあたりのワールド移動量」をキャッシュ
+	// 1. 次フレームのドラッグ移動用に、選択中またはホバー中の点の深度での「1pxあたりのワールド移動量」をキャッシュ
 	const std::string& targetCacheTrack = !m_motionPointState.selectedTrackName.empty()
 		? m_motionPointState.selectedTrackName
 		: m_motionPointState.hoveredTrackName;
@@ -593,12 +764,11 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 				m_motionPointState.cachedWorldPerPixelX = wx - w0;
 				m_motionPointState.cachedWorldPerPixelY = wy - w0;
 
-				// カメラ位置から選択点へ向かうワールド視線ベクトルを親ボーン空間の軸に変換
 				const Util::VECTOR3D camPos = DxLib::GetCameraPosition();
 				const Util::VECTOR3D worldViewDir = (sp.worldPos - camPos).normalized();
 				const auto* cacheTrack = charaMotion.m_motionList.Get(targetCacheTrack);
 				if (cacheTrack) {
-					const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(chara, *cacheTrack);
+					const Util::Matrix4x4 parentWorldMat = GetMotionPointParentWorldMat(charaMotion, chara, *cacheTrack, currentFrame);
 					const Util::VECTOR3D localAxis = Util::Matrix4x4::Vtrans(worldViewDir, parentWorldMat.rotation().inverse());
 					if (localAxis.sqrMagnitude() > 1e-6f) {
 						m_motionPointState.cachedLocalViewAxis = localAxis.normalized();
@@ -609,7 +779,7 @@ void MorphEditorUI::DrawMotionPointAndGraph(const CharaMotion& charaMotion, cons
 		}
 	}
 
-	// 3. 右クリック選択中のトラックがあれば左下にキー打点フレームグラフを描画
+	// 2. 右クリック選択中のトラックがあれば左下にキー打点フレームグラフを描画
 	if (m_motionPointState.selectedTrackName.empty()) return; 
 }
 bool MorphEditorUI::UpdateTimeline(
@@ -956,7 +1126,7 @@ void MorphEditorUI::DrawStatusAndHelp(float currentFrame, int totalFrames) const
 			"[Space] 再生 / 一時停止",
 			"[A / D] 1F戻る / 進む (長押し連続)",
 			"[R] 先頭(0F)へリセット",
-			"[右ドラッグ] カメラ回転",
+			"[中ドラッグ] カメラ回転",
 			"[左ドラッグ] スライダー値変更",
 			"[右クリック] グラフ表示切替 (背景で解除)",
 			"[3D編集点] 左ドラッグ:スクリーン平行移動 / 右クリック:打点グラフ",
@@ -1149,7 +1319,7 @@ FILE: Editor\Editor.hpp
 
 #include "../Util/Key.hpp"
 
-static const char* BaseAnimPath = "data/anim/wait";
+static const char* BaseAnimPath = "data/anim/load2end";
 
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;
@@ -1177,6 +1347,7 @@ public:
 		m_CharaMotion.LoadDat(BaseAnimPath, &chara);
 	}
 	void StartUpdate() override {
+		chara.Init();
 		editorUi.Init();
 		Util::KeyParam::Instance()->SetFixedMouse(false);
 	}
@@ -1189,10 +1360,10 @@ public:
 
 		// カメラ更新（UI以外の場所で右ドラッグ開始した時のみ回転）
 		{
-			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Cancel) && !uiResult.rightClickedOnUi) {
+			if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Wheel) && !uiResult.rightClickedOnUi) {
 				m_IsCameraRotating = true;
 			}
-			if (Util::KeyParam::Instance()->GetMenuKeyRelease(Util::EnumMenu::Cancel)) {
+			if (Util::KeyParam::Instance()->GetMenuKeyRelease(Util::EnumMenu::Wheel)) {
 				m_IsCameraRotating = false;
 			}
 
@@ -1204,12 +1375,12 @@ public:
 			Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
 			Util::VECTOR3D target = Util::VECTOR3D::vget(0, 15, 0);
 			m_Camera3D.SetCamPos(target + Util::Matrix4x4::Vtrans(Util::VECTOR3D::vget(0, 0, -25), cameraBaseMat), target, Util::VECTOR3D::up());
-			m_Camera3D.SetCamInfo(Util::deg2rad(45), 12.5f * 0.01f, 12.5f * 70.f);
+			m_Camera3D.SetCamInfo(Util::deg2rad(45), Scale3DRate * 0.01f, Scale3DRate * 70.f);
 			//FPS
 			/*
 			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
-			m_Camera3D.SetCamInfo(Util::deg2rad(90), 12.5f * 0.01f, 12.5f * 70.f);
+			m_Camera3D.SetCamInfo(Util::deg2rad(90), Scale3DRate * 0.01f, Scale3DRate * 70.f);
 			//*/
 		}
 
@@ -1250,6 +1421,8 @@ public:
 				emptyAmmo.model.SetMatrix(chara.GetGun().model.GetMatrix());
 			}
 		}
+	}
+	void DrawBG() override {
 	}
 	void Draw() override {
 		// 3Dモデル描画
@@ -1378,11 +1551,18 @@ class MorphEditorUI {
 		int framesSinceLastClick = 999;
 		int lastClickX = 0;
 		int lastClickY = 0;
+
+		// ホイール連続回転時のアンドゥ履歴まとめ用（60F以内は同一操作とみなす）
+		int wheelUndoTimer = 0;
+		std::string wheelUndoTrackName;
+		uint32_t wheelUndoFrameNo = 0;
+
 		mutable std::vector<ScreenPointCache> screenPoints;
 		mutable Util::VECTOR3D cachedWorldPerPixelX{};
 		mutable Util::VECTOR3D cachedWorldPerPixelY{};
-		mutable Util::VECTOR3D cachedLocalViewAxis{ Util::VECTOR3D::forward() }; // 選択点のローカル空間でのカメラ視線軸
+		mutable Util::VECTOR3D cachedLocalViewAxis{ Util::VECTOR3D::forward() };
 	};
+
 
 	int m_fontHandle = -1;
 	std::vector<MorphSlider> m_sliders;
@@ -1403,8 +1583,8 @@ class MorphEditorUI {
 	static bool IsMouseOverExportBtn() noexcept;
 	static bool SelectFolderDialog(std::string& outPath, const std::string& initialDir);
 
-	static Util::Matrix4x4 GetMotionPointParentWorldMat(const Chara& chara, const AnimTrack<MotionKey>& track) noexcept;
-	static Util::VECTOR3D CalcMotionPointWorldPos(const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
+	static Util::Matrix4x4 GetMotionPointParentWorldMat(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
+	static Util::VECTOR3D CalcMotionPointWorldPos(const CharaMotion& charaMotion, const Chara& chara, const AnimTrack<MotionKey>& track, float currentFrame) noexcept;
 	bool UpdateMotionPoint(CharaMotion& charaMotion, const Chara& chara, float& currentFrame, float maxFrame, bool& rightClickedOnUi);
 	void DrawMotionPointAndGraph(const CharaMotion& charaMotion, const Chara& chara, float currentFrame) const;
 
@@ -1445,9 +1625,12 @@ FILE: Game\Game.hpp
 #include "../Obj/Obj.h"
 #include "../Obj/Chara.h"
 
+#include "../Util/PostPass.hpp"
+
 class Game :public SceneBase {
 	Chara chara;
-	Draw::MV1 m_Map;
+	Util::MV1 m_SkyBox;
+	Util::MV1 m_Map;
 
 
 	// カメラ・マウス・フレーム再生状態
@@ -1461,12 +1644,34 @@ public:
 	void Load() override {
 		chara.LoadChara();
 		//マップロード
-		Draw::MV1::Load("data/Model/Map/model.pmx", &m_Map);
+		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
 		m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
+		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
 	}
 	void StartUpdate() override {
 		chara.Init();
 		Util::KeyParam::Instance()->SetFixedMouse(true);
+		Util::KeyParam::Instance()->SetFixedMouse(false);
+
+		Util::VECTOR3D LightVec = Util::VECTOR3D::vget(-0.3f, -0.5f, -0.3f).normalized();
+
+		auto* PostPassParts = Util::PostPassEffect::Instance();
+		PostPassParts->SetShadowScale(0.1f);
+		PostPassParts->SetAmbientLight(LightVec);
+
+		//DoF
+		PostPassParts->SetDoFNearFar(
+			(Scale3DRate * 0.35f), Scale3DRate * 5.0f,
+			(Scale3DRate * 0.15f), Scale3DRate * 30.0f);
+
+		PostPassParts->SetGodRayPer(0.5f);
+
+
+		SetLightEnable(true);
+		SetLightDirection(LightVec.get());
+
+		SetLightAmbColor(GetColorF(1.f, 1.f, 1.f, 1.0f));
+		SetLightDifColor(GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 	void UpdateSub() override {
 		// キャラクター更新
@@ -1475,21 +1680,38 @@ public:
 		{
 			Util::Matrix4x4 CamMat = chara.GetCamMat();
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - chara.GetGunReverseFov()) * 90.f / 90.f), 12.5f * 0.03f, 12.5f * 50.f);
+			m_Camera3D.SetCamInfo(Util::deg2rad((120.f - chara.GetGunReverseFov()) * 90.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
 			auto CamShake = chara.PopCamShake();
 			if (CamShake.first > 0.f) {
 				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
 			}
 		}
+		// 影をセット
+		auto* PostPassParts = Util::PostPassEffect::Instance();
+		//PostPassParts->SetShadowFarChange();
+		//
+		{
+			PostPassParts->SetScopeParam().m_IsActive = false;
+			PostPassParts->SetScopeParam().m_Radius = false;
+			PostPassParts->SetScopeParam().m_Zoom = 4.f;
+			PostPassParts->SetScopeParam().m_Xpos = 0.f;
+			PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
+		}
+		clsDx();
+		printfDx("fps %5.2f\n", GetFPS());
+	}
+	void DrawBG() override {
+		SetUseLighting(false);
+		m_SkyBox.DrawModel();
+		SetUseLighting(true);
 	}
 	void Draw() override {
 		m_Map.DrawModel();
 		chara.Draw();
-		//
-		clsDx();
-		printfDx("fps %5.2f\n", GetFPS());
 
-		DrawLine(1280 / 2, 720 / 2, 1280 / 2, 720, GetColor(0, 255, 0));
+		//
+
+		//DrawLine(1280 / 2, 720 / 2, 1280 / 2, 720, GetColor(0, 255, 0));
 	}
 	void Dispose() override {
 	}
@@ -1506,11 +1728,14 @@ void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 }
 void Chara::Init() noexcept {
 	eventManager = std::make_unique<EventManager>(this);
-	ChangeCharaMotion(CharaAnim::Ready);
+	ChangeCharaMotion(CharaAnim::Wait);
 
 	DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
 
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+
+	m_walkOfs.Load("data/anim/move.dat");
+	m_walkAnimFrame = 0.f;
 }
 
 void Chara::Update() noexcept {
@@ -1586,6 +1811,14 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 			m_SideInput = std::clamp(m_SideInput, -1.f, 1.f);
 			m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
+
+			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::Run)) {
+				m_RunPer += (1.f / 0.25f) / 60.f;
+			}
+			else {
+				m_RunPer -= (1.f / 0.25f) / 60.f;
+			}
+			m_RunPer = std::clamp(m_RunPer, 0.f, 1.f);
 		}
 
 		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);
@@ -1595,15 +1828,46 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			LocalVec = LocalVec.normalized();
 		}
 		Util::Easing(&m_LocalVec, LocalVec, 0.9f);
-
+		//歩き時の下半身制御
+		{
+			Util::VECTOR3D BottomVec = m_LocalVec * -1.f;
+			BottomVec.x *= 0.5f;
+			if (BottomVec.z < 0.f) {
+				BottomVec.x *= -1.f;
+			}
+			BottomVec.z = std::abs(BottomVec.z);
+			if (BottomVec.magnitude() == 0.f) {
+				BottomVec = Util::VECTOR3D::forward();
+			}
+			float rad = Util::VECTOR3D::Angle(Util::VECTOR3D::forward(), BottomVec);
+			if (rad > Util::deg2rad(60)) {
+				BottomVec = Util::VECTOR3D::forward();
+			}
+			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
+		}
+		m_WalkPer = m_LocalVec.magnitude();
 
 		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
-		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * m_Speed, Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
 		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
 
 		model.SetMatrix(Mat);
-		//歩行アニメ
-		model.SetAnim(0).SetPer(1.f);
+		//待機
+		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer));
+		//歩行
+		model.SetAnim(1).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(2).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(3).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
+		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 1.f);
+		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);
+
+
 		//ボーンアニメ
 		if (m_CharaBoneEasingMat.size() < m_BoneInfo.size()) {
 			m_CharaBoneEasingMat.resize(m_BoneInfo.size());
@@ -1627,6 +1891,13 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_UpperLocalRot *
 			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
 		);
+
+		SetBoneLocalMatrix(CharaBone::BottomBody,
+			GetBoneLocalMat(CharaBone::BottomBody).rotation()*
+			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVec)*
+			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::BottomBody).pos())
+		);
+
 		//指アニメ
 		for (const auto& track : charaMotion.m_animList.GetList()) {
 			if (track.GetTargetId() == -1) continue;
@@ -1642,6 +1913,26 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (m_CanShot) {
 		baseGunLocalMat = AimLocal * Util::Matrix4x4::Mtrans(baseGunLocalMat.pos());
 	}
+
+	m_walkAnimFrame += 30.f / 60.f * (m_WalkPer * m_BaseSpeed * 3.f);
+	if (m_walkAnimFrame > m_walkOfs.Get("WalkHandOffset")->GetTotalTime()) {
+		m_walkAnimFrame -= m_walkOfs.Get("WalkHandOffset")->GetTotalTime();
+	}
+	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 1.f);
+	if (m_runAnimFrame > m_walkOfs.Get("RunHandOffset")->GetTotalTime()) {
+		m_runAnimFrame -= m_walkOfs.Get("RunHandOffset")->GetTotalTime();
+	}
+	
+	baseGunLocalMat = baseGunLocalMat *
+		Util::Lerp(
+			Util::Matrix4x4::identity(),
+			Util::Lerp(
+				m_walkOfs.Get("WalkHandOffset")->Evaluate(m_walkAnimFrame).GetLocalMatrix(),
+				m_walkOfs.Get("RunHandOffset")->Evaluate(m_runAnimFrame).GetLocalMatrix(),
+				m_RunPer
+			),
+			m_WalkPer
+		);
 	Util::Easing(&m_GunEasingMat, baseGunLocalMat, 0.75f);
 
 
@@ -1682,7 +1973,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	}
 	//腕IK反映
 	Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
-	Draw::IK_RightArm(&model,
+	Util::IK_RightArm(&model,
 		GetBoneInfo(CharaBone::RightArm).boneId, GetBoneInfo(CharaBone::RightArm).localMat,
 		GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
 		GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
@@ -1694,7 +1985,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 
 	);
 	Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
-	Draw::IK_LeftArm(&model,
+	Util::IK_LeftArm(&model,
 		GetBoneInfo(CharaBone::LeftArm).boneId, GetBoneInfo(CharaBone::LeftArm).localMat,
 		GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
 		GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
@@ -1730,6 +2021,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
 		Util::Easing(&easing, charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
 		a.model.SetMatrix(easing * GetGun().model.GetMatrix());
+
+		a.isDraw = charaMotion.m_watchList.GetNow(Name, frame).GetisActive();
 	}
 } 
  
@@ -1746,6 +2039,7 @@ void CharaMotion::LoadDat(const std::string& Path, const Chara* pChara) {
 	m_animList.Load((Path + "/anim.dat").c_str());
 	m_gunMotionList.Load((Path + "/gunmotion.dat").c_str());
 	m_motionList.Load((Path + "/motion.dat").c_str());
+	m_watchList.Load((Path + "/drawobj.dat").c_str());
 
 	{
 		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）
@@ -1784,6 +2078,31 @@ EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
 }
 
 //イベント
+class EventWait : public EventBase<CharaAnim::Wait> {
+public:
+	using EventBase<CharaAnim::Wait>::EventBase;
+	virtual ~EventWait() = default;
+public:
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Ready);
+	}
+	void OnWatchButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::WaitGlove);
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
+
+class EventWaitGlove : public EventBase<CharaAnim::WaitGlove> {
+public:
+	using EventBase<CharaAnim::WaitGlove>::EventBase;
+	virtual ~EventWaitGlove() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
 class EventReady : public EventBase<CharaAnim::Ready> {
 public:
 	using EventBase<CharaAnim::Ready>::EventBase;
@@ -1800,7 +2119,7 @@ public:
 	virtual ~EventAway() = default;
 public:
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Ready);
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
 	}
 };
 
@@ -1824,7 +2143,7 @@ public:
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
 			pChara->SetGunReverseFov();
-			pChara->SetCamShake(0.25f, 0.25f * 12.5f);
+			pChara->SetCamShake(0.25f, 0.25f * Scale3DRate);
 			pChara->m_AddRecoilPowerBuffer = 1.f;
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
@@ -1856,7 +2175,7 @@ public:
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
 			pChara->SetGunReverseFov();
-			pChara->SetCamShake(0.25f, 0.25f * 12.5f);
+			pChara->SetCamShake(0.25f, 0.25f * Scale3DRate);
 			pChara->m_AddRecoilPowerBuffer = 1.f;
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
@@ -1869,6 +2188,10 @@ public:
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
 		pChara->StartReload();
+	}
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->m_CanShot = false;
+		pChara->ChangeCharaMotion(CharaAnim::Away);
 	}
 };
 
@@ -1917,6 +2240,7 @@ public:
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->m_AmmoCount++;
+		pChara->m_AmmoCount = std::clamp(pChara->m_AmmoCount, 0, pChara->GetAmmoLimit());
 		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
 			m_IsCancel = false;
 			pChara->ChangeCharaMotion(CharaAnim::Load1End);
@@ -1951,16 +2275,83 @@ public:
 	}
 };
 
-class EventLoad2 : public EventBase<CharaAnim::Load2> {
+class EventLoad2Empty : public EventBase<CharaAnim::Load2Empty> {
 public:
-	using EventBase<CharaAnim::Load2>::EventBase;
-	virtual ~EventLoad2() = default;
+	using EventBase<CharaAnim::Load2Empty>::EventBase;
+	virtual ~EventLoad2Empty() = default;
 public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->m_AmmoCount++;
+		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+			pChara->ChangeCharaMotion(CharaAnim::Load2ing);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load2End);
+		}
+	}
+};
+class EventLoad2Start : public EventBase<CharaAnim::Load2Start> {
+public:
+	using EventBase<CharaAnim::Load2Start>::EventBase;
+	virtual ~EventLoad2Start() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_IsADS = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Load2ing);
+	}
+};
+
+class EventLoad2ing : public EventBase<CharaAnim::Load2ing> {
+	bool m_IsCancel = false;
+public:
+	using EventBase<CharaAnim::Load2ing>::EventBase;
+	virtual ~EventLoad2ing() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		m_IsCancel = false;
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		m_IsCancel = true;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->m_AmmoCount += 2;
+		pChara->m_AmmoCount = std::clamp(pChara->m_AmmoCount, 0, pChara->GetAmmoLimit());
+		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
+			m_IsCancel = false;
+			pChara->ChangeCharaMotion(CharaAnim::Load2End);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Load2ing);
+		}
+	}
+};
+class EventLoad2End : public EventBase<CharaAnim::Load2End> {
+public:
+	using EventBase<CharaAnim::Load2End>::EventBase;
+	virtual ~EventLoad2End() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_CanShot = true;
+	}
+	void OnPressADSButton(Chara* pChara) override {
+		pChara->m_IsADS = true;
+		pChara->ChangeCharaMotion(CharaAnim::ADS);
+	}
 	void OnReleaseADSButton(Chara* pChara) override {
 		pChara->m_IsADS = false;
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->ChangeCharaMotion(CharaAnim::Aim);
+		if (pChara->m_IsADS) {
+			pChara->ChangeCharaMotion(CharaAnim::ADS);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::Aim);
+		}
 	}
 };
 
@@ -2023,8 +2414,13 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1Start>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1ing>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventLoad1End>(pChara));
-	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2Empty>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2Start>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2ing>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventLoad2End>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventReady>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWait>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWaitGlove>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
 }
@@ -2282,13 +2678,23 @@ public:
 
 	float m_AddRecoilPowerBuffer{ 0.f };
 private:
+	MotionList m_walkOfs;
+	float m_walkAnimFrame{};
+	float m_runAnimFrame{};
+
 	float m_XRad = 0.f, m_YRad = 0.f;
 
 	float m_FrontInput = 0.f, m_SideInput = 0.f;
 	Util::VECTOR3D m_LocalVec{};
+	Util::VECTOR3D m_BottomVec{};
 	Util::VECTOR3D m_Pos{};
 
-	const float m_Speed = 1.f;
+	float m_WalkPer{};
+
+	float m_RunPer{};
+
+	const float m_BaseSpeed = 0.35f;
+	const float m_RunSpeed = 0.8f;
 
 	const float m_VisualRecoil{ 10.f };
 	const float m_VerticalRecoil{ 90.f };
@@ -2340,7 +2746,7 @@ private:
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
 public:
-	const auto& GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
+	const auto GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
 	const auto& GetGun() const noexcept { return gun; }
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
@@ -2349,11 +2755,13 @@ public:
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {
 			m_CanShot = false;
+			bool select = (GetAmmoLimit() - m_AmmoCount) % 2 == 0;
+
 			if (m_AmmoCount > 0) {
-				ChangeCharaMotion(CharaAnim::Load1Start);
+				ChangeCharaMotion(select ? CharaAnim::Load2Start : CharaAnim::Load1Start);
 			}
 			else {
-				ChangeCharaMotion(CharaAnim::Load1Empty);
+				ChangeCharaMotion((select && GetRand(100) < 50) ? CharaAnim::Load2Empty : CharaAnim::Load1Empty);
 			}
 			return true;
 		}
@@ -2380,25 +2788,28 @@ public:
 	}
 public:
 	void LoadChara() noexcept {
-		Load("data/Model/Main/model.pmx");
-		gun.Load("data/Model/Mod870/model.pmx");
+		Load("data/Model/Main/model.mv1");
+		gun.Load("data/Model/Mod870/model.mv1");
 		for (auto& a : ammo) {
-			a.Load("data/Model/Ammo/model.pmx");
+			a.Load("data/Model/Ammo/model.mv1");
 		}
 	}
 	void Init() noexcept;
 	void Update() noexcept;
 
 	void Draw() noexcept {
-		for (const auto& a : ammo) { a.model.DrawModel(); }
+		for (const auto& a : ammo) {
+			if (!a.isDraw) { continue; }
+			a.model.DrawModel();
+		}
 		GetGun().model.DrawModel();
 		model.DrawModel();
 
-		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * 12.5f).get(), GetColor(255, 0, 0));
+		//DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * Scale3DRate).get(), GetColor(255, 0, 0));
 
 
-		Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
-		DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * 12.5f).get(), GetColor(0, 0, 255));
+		//Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		//DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * Scale3DRate).get(), GetColor(0, 0, 255));
 	}
 };
  
@@ -2415,11 +2826,16 @@ enum class CharaAnim {
 	Load1Start,
 	Load1ing,
 	Load1End,
-	Load2,
+	Load2Empty,
+	Load2Start,
+	Load2ing,
+	Load2End,
 	Ready,
 	Cock,
 	Watch,
 	ADS,
+	Wait,
+	WaitGlove,
 
 	Max,
 };
@@ -2431,11 +2847,16 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"load1start",
 	"load1ing",
 	"load1end",
-	"load2",
+	"load2empty",
+	"load2start",
+	"load2ing",
+	"load2end",
 	"ready",
 	"cock",
 	"watch",
 	"ADS",
+	"wait",
+	"waitglove",
 };
 
 // キャラクターおよびリグモデルのボーン識別子
@@ -2447,6 +2868,7 @@ enum class CharaBone {
 	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
 	RightEye,
 	UpperBody, UpperBody2, Neck, Head, Eyes,
+	BottomBody,
 	LeftShoulderP, LeftHandTwist,
 	RightShoulderP, RightHandTwist,
 	LeftThumb0, LeftThumb1, LeftThumb2,
@@ -2471,6 +2893,7 @@ static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] 
 	"左手外部親", "右手外部親",
 	"右目",
 	"上半身", "上半身2", "首", "頭", "両目",
+	"下半身",
 	"左肩P", "左手捩",
 	"右肩P", "右手捩",
 	"左親指０", "左親指１", "左親指２",
@@ -2741,6 +3164,11 @@ struct VmdMorphRecord {
 	uint32_t frameNo;
 	float weight;
 };
+struct VmdWatchRecord {
+	char name[15];
+	uint32_t frameNo;
+	bool isActive;
+};
 #pragma pack(pop)
 
 // ==========================================
@@ -2880,6 +3308,36 @@ public:
 		float t = static_cast<float>(p.GetFrameNo() - p1.GetFrameNo()) / static_cast<float>(p2.GetFrameNo() - p1.GetFrameNo());
 		float interp = p1.weight + (p2.weight - p1.weight) * t;
 		return std::abs(p.weight - interp) / epsilon;
+	}
+};
+// モーフ（表情・カスタムウェイトトラック）用キーフレームデータ
+class WatchKey : public KeyframeBase<WatchKey, VmdWatchRecord> {
+	friend class KeyframeBase<WatchKey, VmdWatchRecord>;
+public:
+	bool isActive{ true };
+protected:
+	void LerpSub(const WatchKey* pStart, const WatchKey* pEnd, float ratio) override {
+		isActive = pStart->isActive;
+	}
+	void GetSub(const VmdWatchRecord& data) override { isActive = data.isActive; }
+public:
+	std::string SerializePayload() const override { return isActive ? "true" : "false"; }
+	bool DeserializePayload(const std::vector<std::string>& parts) override {
+		if (parts.size() < 3) return false;
+		try {
+			isActive = parts[2] == "true";
+			return true;
+		}
+		catch (...) {
+			return false;
+		}
+	}
+	bool IsDefault(float epsilon) const override { return false; }
+	const auto& GetisActive() const noexcept { return isActive; }
+
+	// SimplifyByRDP法によるキーフレーム削減用の正規化誤差計算
+	static float CalcNormalizedError(const WatchKey& p, const WatchKey& p1, const WatchKey& p2, float epsilon, float /*unused*/) {
+		return 0.f;
 	}
 };
 
@@ -3174,18 +3632,32 @@ public:
 	}
 };
 
+// モーフ・カスタムウェイトトラックリスト（スリング・手持ち・弾薬補間ウェイト等もここで管理）
+class WatchList : public TrackListBase<WatchKey, VmdWatchRecord> {
+public:
+	void OnAfterSetup() override {
+		for (auto& track : m_tracks) track.Sort();
+		//todo:targetId
+	}
+	// VMDファイルからモーフ（表情）データのみを抽出してパース
+	void LoadByVMD(const std::string& filePath) {
+		//そんなものはない
+	}
+};
 class Chara;
 class CharaMotion {
 public:
 	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
+	WatchList m_watchList;
 public:
 	void LoadDat(const std::string& Path, const Chara*);
 	void Save(const std::string& Path) {
 		m_animList.Save((Path + "/anim.dat").c_str());
 		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());
 		m_motionList.Save((Path + "/motion.dat").c_str());
+		m_watchList.Save((Path + "/drawobj.dat").c_str());
 	}
 	void SaveRange(const std::string& Path, uint32_t startFrame, uint32_t endFrame) {
 		{
@@ -3202,6 +3674,11 @@ public:
 			MotionList tmp;
 			MotionList::ExtractRange(m_motionList, &tmp, startFrame, endFrame);
 			tmp.Save((Path + "/motion.dat").c_str());
+		}
+		{
+			WatchList tmp;
+			WatchList::ExtractRange(m_watchList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/drawobj.dat").c_str());
 		}
 	}
 public:
@@ -3277,7 +3754,7 @@ static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = 
 template<class BoneT>
 class ModelBase {
 public:
-	Draw::MV1 model;
+	Util::MV1 model;
 	std::vector<BoneInfo> m_BoneInfo;
 private:
 	virtual size_t GetBoneNum() const noexcept = 0;
@@ -3301,8 +3778,8 @@ public:
 
 	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
 	void Load(const char* filePath) {
-		Draw::MV1::Load(filePath, &model);
-		Draw::MV1::SetAnime(&model, model);
+		Util::MV1::Load(filePath, &model);
+		Util::MV1::SetAnime(&model, model);
 
 		size_t num = GetBoneNum();
 		if (num > 0 && GetBoneNameStr(0)) {
@@ -3321,6 +3798,8 @@ public:
 
 // 弾薬・空薬莢モデルクラス
 class Ammo : public ModelBase<AmmoBone> {
+public:
+	bool isDraw{ true };
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
@@ -3436,12 +3915,18 @@ public:
 public:
 	virtual void OnStartAnimation(Chara*) {}
 	virtual void OnEndAnimation(Chara*) {}
+
 	virtual void OnPressADSButton(Chara*) {}
 	virtual void OnReleaseADSButton(Chara*) {}
+
 	virtual void OnTriggerShotButton(Chara*) {}
 	virtual void OnReleaseShotButton(Chara*) {}
+
 	virtual void OnWatchButton(Chara*) {}
+
 	virtual void OnTriggerReloadButton(Chara*) {}
+
+	virtual void OnTriggerChangeWeaponButton(Chara*) {}
 public:
 	virtual CharaAnim GetAnimType() const = 0;
 };
@@ -3499,6 +3984,10 @@ public:
 			m_pNowEvent->OnWatchButton(pChara);
 		}
 
+		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::ChangeWeapon)) {
+			m_pNowEvent->OnTriggerChangeWeaponButton(pChara);
+		}
+
 		if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Reload)) {
 			m_pNowEvent->OnTriggerReloadButton(pChara);
 		}
@@ -3533,6 +4022,26 @@ FILE: Util\Camera.cpp
 ================================================== 
 ﻿#include "Camera.hpp"
  
+ 
+================================================== 
+FILE: Util\ImageDraw.cpp 
+================================================== 
+﻿#pragma warning(disable:4505)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:5039)
+#pragma warning(disable:5045)
+#pragma warning(disable:5259)
+#include "ImageDraw.hpp"
+
+const Util::GraphPool* Util::SingletonBase<Util::GraphPool>::s_Singleton = nullptr;
+
+namespace Util {
+	Graphhave::Graphhave(std::string_view FilePath) noexcept {
+		this->m_FilePath = FilePath;
+		this->m_Handle.Load(this->m_FilePath);
+	}
+} 
  
 ================================================== 
 FILE: Util\Key.cpp 
@@ -3643,7 +4152,951 @@ namespace Util {
 FILE: Util\MV1.cpp 
 ================================================== 
 ﻿#include "MV1.hpp"
-namespace Draw {
+ 
+ 
+================================================== 
+FILE: Util\PostPass.cpp 
+================================================== 
+﻿#pragma warning(disable:5259)
+#include "PostPass.hpp"
+#include "Camera.hpp"
+
+const Util::PostPassScreenBufferPool* Util::SingletonBase<Util::PostPassScreenBufferPool>::s_Singleton = nullptr;
+const Util::PostPassEffect* Util::SingletonBase<Util::PostPassEffect>::s_Singleton = nullptr;
+
+namespace Util {
+	// 
+	// --------------------------------------------------------------------------------------------------
+	// ポストプロセスエフェクト
+	// --------------------------------------------------------------------------------------------------
+	// 継承クラス
+	class PostPassBloom : public PostPassEffect::PostPassBase {
+		static const int EXTEND = 4;
+	public:
+		PostPassBloom(void) noexcept {}
+		PostPassBloom(const PostPassBloom&) = delete;
+		PostPassBloom(PostPassBloom&&) = delete;
+		PostPassBloom& operator=(const PostPassBloom&) = delete;
+		PostPassBloom& operator=(PostPassBloom&&) = delete;
+
+		virtual ~PostPassBloom(void) noexcept {}
+	protected:
+		bool		IsActive_Sub(void) noexcept override {
+			return kBloom;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+
+			int xsizeEx = kWindowWidth / EXTEND;
+			int ysizeEx = kWindowHeight / EXTEND;
+
+			const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+			const Util::ScreenHandle* pGaussScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+
+			pScreenBuffer->GraphFilterBlt(*TargetGraph, DX_GRAPH_FILTER_TWO_COLOR, 250, ColorPalette::Black, 255, ColorPalette::Gray50, 255);
+			pGaussScreen->GraphFilterBlt(*pScreenBuffer, DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+			pGaussScreen->GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 1000);
+			TargetGraph->SetDraw_Screen(false);
+			{
+				auto Prev = DxLib::GetDrawMode();
+				DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+				DxLib::SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+				pGaussScreen->DrawExtendGraph(0, 0, xsize, ysize, true);
+				pGaussScreen->DrawExtendGraph(0, 0, xsize, ysize, true);
+				DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
+				DxLib::SetDrawMode(Prev);
+			}
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+		}
+	};
+	class PostPassDoF : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader;			// シェーダー
+	public:
+		PostPassDoF(void) noexcept {}
+		PostPassDoF(const PostPassDoF&) = delete;
+		PostPassDoF(PostPassDoF&&) = delete;
+		PostPassDoF& operator=(const PostPassDoF&) = delete;
+		PostPassDoF& operator=(PostPassDoF&&) = delete;
+
+		virtual ~PostPassDoF(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_DoF.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return kDoF;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+			const Util::ScreenHandle* pNearScreen = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+			const Util::ScreenHandle* pFarScreen = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+
+			pNearScreen->GraphFilterBlt(*TargetGraph, DX_GRAPH_FILTER_GAUSS, 8, 2000);
+			pFarScreen->GraphFilterBlt(*TargetGraph, DX_GRAPH_FILTER_GAUSS, 8, 20);
+			TargetGraph->SetDraw_Screen();
+			{
+				pGbuffer->GetColorBuffer().SetUseTextureToShader(0);
+				pNearScreen->SetUseTextureToShader(1);
+				pFarScreen->SetUseTextureToShader(2);
+				pGbuffer->GetDepthBuffer().SetUseTextureToShader(3);
+				this->m_Shader.SetDispSize(xsize, ysize);
+				this->m_Shader.SetParam(3,
+					PostPassParts->GetDoFParam().m_near, PostPassParts->GetDoFParam().m_far,
+					PostPassParts->GetDoFParam().m_near_Max, PostPassParts->GetDoFParam().m_far_Min);
+				this->m_Shader.Draw();
+				SetUseTextureToShader(0, InvalidID);
+				SetUseTextureToShader(1, InvalidID);
+				SetUseTextureToShader(2, InvalidID);
+				SetUseTextureToShader(3, InvalidID);
+			}
+
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+		}
+	};
+	class PostPassSSR : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader1;		// シェーダー
+		Shader2DController				m_Shader2;		// シェーダー
+		const GraphHandle*				m_SkyBox{ nullptr };
+	public:
+		PostPassSSR(void) noexcept {}
+		PostPassSSR(const PostPassSSR&) = delete;
+		PostPassSSR(PostPassSSR&&) = delete;
+		PostPassSSR& operator=(const PostPassSSR&) = delete;
+		PostPassSSR& operator=(PostPassSSR&&) = delete;
+
+		virtual ~PostPassSSR(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader1.Init("CommonData/shader/PS_CubeMap.pso");
+			this->m_Shader2.Init("CommonData/shader/PS_SSR.pso");
+			this->m_SkyBox = GraphPool::Instance()->Get("data/SkyCube.dds")->Get();
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader1.Dispose();
+			this->m_Shader2.Dispose();
+			this->m_SkyBox = nullptr;
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return kReflectionLevel > 0;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+
+			int ReflectionLevel = kReflectionLevel;
+
+			int EXTEND = 0;
+
+			if (ReflectionLevel == 1) {
+				EXTEND = 4;
+			}
+			else if (ReflectionLevel == 2) {
+				EXTEND = 4;
+			}
+			else if (ReflectionLevel == 3) {
+				EXTEND = 2;
+			}
+			if (EXTEND != 0) {
+				int xsize = kWindowWidth;
+				int ysize = kWindowHeight;
+
+				int xsizeEx = kWindowWidth / EXTEND;
+				int ysizeEx = kWindowHeight / EXTEND;
+				const Util::ScreenHandle* pColorScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+				const Util::ScreenHandle* pNormalScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+				const Util::ScreenHandle* pDepthScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true, true)->PopBlankScreen();
+				const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+				const Util::ScreenHandle* pScreenBuffer2 = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+
+				pColorScreen->GraphFilterBlt(pGbuffer->GetColorBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+				pNormalScreen->GraphFilterBlt(pGbuffer->GetNormalBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+				pDepthScreen->GraphFilterBlt(pGbuffer->GetDepthBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+				pScreenBuffer->SetDraw_Screen();
+				{
+					pColorScreen->SetUseTextureToShader(0);
+					pNormalScreen->SetUseTextureToShader(1);
+					pDepthScreen->SetUseTextureToShader(2);
+					this->m_SkyBox->SetUseTextureToShader(3);
+					if (ReflectionLevel == 1) {
+						this->m_Shader1.SetDispSize(xsizeEx, ysizeEx);
+						this->m_Shader1.SetParam(3, 70.f, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
+						this->m_Shader1.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+						this->m_Shader1.Draw();
+					}
+					else {
+						this->m_Shader2.SetDispSize(xsizeEx, ysizeEx);
+						this->m_Shader2.SetParam(3, 70.f, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
+						this->m_Shader2.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+						this->m_Shader2.Draw();
+					}
+					SetUseTextureToShader(0, InvalidID);
+					SetUseTextureToShader(1, InvalidID);
+					SetUseTextureToShader(2, InvalidID);
+					SetUseTextureToShader(3, InvalidID);
+				}
+				// ぼかしを入れる
+				pScreenBuffer->GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 150);
+				pScreenBuffer2->SetDraw_Screen();
+				{
+					pScreenBuffer->DrawExtendGraph(0, 0, xsize, ysize, true);
+				}
+				pScreenBuffer2->GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 150);
+				TargetGraph->SetDraw_Screen(false);
+				{
+					TargetGraph->DrawGraph(0, 0, true);
+					pScreenBuffer2->DrawGraph(0, 0, true);
+				}
+				ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+				ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+				ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true, true);
+				ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+				ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+			}
+		}
+	};
+	class PostPassSSAO : public PostPassEffect::PostPassBase {
+		static const int EXTEND = 4;
+	private:
+		Shader2DController				m_Shader;		// シェーダー
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_SSAO.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return kSSAO;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+
+			int xsize2 = kWindowWidth / 2;
+			int ysize2 = kWindowHeight / 2;
+
+			int xsizeEx = kWindowWidth / EXTEND;
+			int ysizeEx = kWindowHeight / EXTEND;
+
+			const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(xsize2, ysize2, true, false, 24)->PopBlankScreen();
+			const Util::ScreenHandle* pScreenBuffer2 = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true, false, 24)->PopBlankScreen();
+			const Util::ScreenHandle* pColorScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+			const Util::ScreenHandle* pNormalScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+			const Util::ScreenHandle* pDepthScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true, true)->PopBlankScreen();
+
+			pColorScreen->GraphFilterBlt(pGbuffer->GetColorBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+			pNormalScreen->GraphFilterBlt(pGbuffer->GetNormalBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+			pDepthScreen->GraphFilterBlt(pGbuffer->GetDepthBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+			// シェーダーを適用
+			pScreenBuffer2->SetDraw_Screen(false);
+			{
+				pColorScreen->SetUseTextureToShader(0);
+				pNormalScreen->SetUseTextureToShader(1);
+				pDepthScreen->SetUseTextureToShader(2);
+				this->m_Shader.SetDispSize(xsizeEx, ysizeEx);
+				this->m_Shader.SetParam(3, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f, 0.f);
+				this->m_Shader.Draw();
+				SetUseTextureToShader(0, InvalidID);
+				SetUseTextureToShader(1, InvalidID);
+				SetUseTextureToShader(2, InvalidID);
+			}
+			// ぼかしを入れる
+			pScreenBuffer->SetDraw_Screen();
+			{
+				auto Prev = DxLib::GetDrawMode();
+				DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+				pScreenBuffer2->DrawExtendGraph(0, 0, xsize2, ysize2, true);
+				DxLib::SetDrawMode(Prev);
+			}
+			pScreenBuffer->GraphFilter(DX_GRAPH_FILTER_BILATERAL_BLUR);
+			// 
+			TargetGraph->SetDraw_Screen(false);
+			{
+				TargetGraph->DrawGraph(0, 0, true);
+				SetDrawBlendMode(DX_BLENDMODE_MULA, 255);
+				pScreenBuffer->DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, true);
+				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			}
+			ScreenBufferPool->ResetUseCount(xsize2, ysize2, true, false, 24);
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true, false, 24);
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true, true);
+		}
+	};
+	class PostPassGodRay : public PostPassEffect::PostPassBase {
+		static const int EXTEND = 4;
+	private:
+		Shader2DController				m_Shader;		// シェーダー
+		Util::ScreenHandle				m_Min;			// 描画スクリーン
+		Util::SoftImageHandle			m_SoftImage;
+		int								m_GodRayRed{ InvalidID };
+		float							m_GodRayTime{ 0.f };
+		float							m_range{ 1.f };
+		bool							m_IsUpdateSoftImage{ false };
+		char		padding[3]{};
+	public:
+		PostPassGodRay(void) noexcept {}
+		PostPassGodRay(const PostPassGodRay&) = delete;
+		PostPassGodRay(PostPassGodRay&&) = delete;
+		PostPassGodRay& operator=(const PostPassGodRay&) = delete;
+		PostPassGodRay& operator=(PostPassGodRay&&) = delete;
+
+		virtual ~PostPassGodRay(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_GodRay.pso");
+			this->m_Min.Make(1, 1, true);
+			this->m_SoftImage.Make(1, 1);
+			this->m_IsUpdateSoftImage = false;
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+			this->m_Min.Dispose();
+			this->m_SoftImage.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			return (kShadowLevel > 0) && kGodRay && PostPassParts->GetGodRayParam().IsActive();
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+			int xsizeEx = kWindowWidth / EXTEND;
+			int ysizeEx = kWindowHeight / EXTEND;
+
+			const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+			const Util::ScreenHandle* pScreenBuffer2 = ScreenBufferPool->GetBlankScreen(kWindowWidth, kWindowHeight, true)->PopBlankScreen();
+
+			pScreenBuffer->SetDraw_Screen();
+			{
+				pGbuffer->GetDepthBuffer().SetUseTextureToShader(0);
+				PostPassParts->GetShadowDraw()->GetDepthScreen().SetUseTextureToShader(1);
+				PostPassParts->GetShadowDraw()->GetDepthFarScreen().SetUseTextureToShader(2);
+				{
+					float Power = 1.f;
+					switch (kShadowLevel) {
+					case 1:
+						Power = 15.f;
+						break;
+					case 2:
+						Power = 20.f;
+						break;
+					case 3:
+						Power = 35.f;
+						break;
+					default:
+						break;
+					}
+					this->m_Shader.SetDispSize(xsizeEx, ysizeEx);
+					this->m_Shader.SetParam(3, Power, 0.f, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
+					this->m_Shader.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+					this->m_Shader.SetCameraMatrix(5, PostPassParts->GetShadowDraw()->GetCamViewMatrix(false), PostPassParts->GetShadowDraw()->GetCamProjectionMatrix(false));
+					this->m_Shader.SetCameraMatrix(6, PostPassParts->GetShadowDraw()->GetCamViewMatrix(true), PostPassParts->GetShadowDraw()->GetCamProjectionMatrix(true));
+					this->m_Shader.Draw();
+				}
+				SetUseTextureToShader(0, InvalidID);
+				SetUseTextureToShader(1, InvalidID);
+				SetUseTextureToShader(2, InvalidID);
+			}
+			//*
+			this->m_GodRayTime += 1.f / 60.f;
+			if (this->m_GodRayTime > 0.5f) {
+				this->m_GodRayTime -= 0.5f;
+				if (!this->m_IsUpdateSoftImage) {
+					this->m_Min.SetDraw_Screen();
+					auto Prev = DxLib::GetDrawMode();
+					DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+					pScreenBuffer->DrawExtendGraph(0, 0, 1, 1, true);
+					DxLib::SetDrawMode(Prev);
+				}
+				else {
+					this->m_Min.SetDraw_Screen(false);
+					this->m_SoftImage.GetDrawScreen(0, 0, 1, 1);
+					this->m_SoftImage.GetPixel(0, 0, &this->m_GodRayRed, nullptr, nullptr, nullptr);
+				}
+				this->m_IsUpdateSoftImage ^= 1;
+
+			}
+			PostPassParts->SetGodRayPerByPostPass(1.f - std::clamp(static_cast<float>(this->m_GodRayRed) / 128.f, 0.f, 1.f));
+			//*/
+
+			pScreenBuffer2->SetDraw_Screen();
+			{
+				pScreenBuffer->DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, true);
+			}
+			pScreenBuffer2->GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 300);
+			TargetGraph->SetDraw_Screen();
+			{
+				pGbuffer->GetColorBuffer().DrawGraph(0, 0, true);
+				SetDrawBlendMode(DX_BLENDMODE_ADD, static_cast<int>(255.f * PostPassParts->GetGodRayParam().GetGodRayPerRet()));
+				//SetDrawBlendMode(DX_BLENDMODE_ADD, static_cast<int>(255.f));
+				pScreenBuffer2->DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, true);
+				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
+			}
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+			ScreenBufferPool->ResetUseCount(kWindowWidth, kWindowHeight, true);
+		}
+	};
+	class PostPassDistortion : public PostPassEffect::PostPassBase {
+	public:
+		PostPassDistortion(void) noexcept {}
+		PostPassDistortion(const PostPassDistortion&) = delete;
+		PostPassDistortion(PostPassDistortion&&) = delete;
+		PostPassDistortion& operator=(const PostPassDistortion&) = delete;
+		PostPassDistortion& operator=(PostPassDistortion&&) = delete;
+
+		virtual ~PostPassDistortion(void) noexcept {}
+	private:
+		// 画面を歪ませながら描画する関数
+		void		DrawCircleScreen(
+			int CenterX,			// 円の中心座標X
+			int CenterY,			// 円の中心座標Y
+			float Radius,			// 円のサイズ
+			float Absorption,		// 内側の円に引き込まれるドット数
+			const Util::ScreenHandle& ScreenHandle// 画面グラフィックハンドル
+		) {
+			const int CIRCLE_ANGLE_VERTEX_NUM = 16;			// 円周の頂点数
+			const int CIRCLE_RADIUS_VERTEX_NUM = 8;			// 半径の頂点数
+
+			float CenterDistance;
+			float GraphCenterDistance;
+			float AbsorptionDistance;
+			float AbsorptionMoveX, AbsorptionMoveY;
+			float Angle;
+			float Sin, Cos;
+			COLOR_U8 DiffuseColor;
+			VERTEX2D* Vert;
+			WORD* Ind;
+			std::array<float, CIRCLE_ANGLE_VERTEX_NUM> AngleCosTable{};
+			std::array<float, CIRCLE_ANGLE_VERTEX_NUM> AngleSinTable{};
+			std::array<float, CIRCLE_RADIUS_VERTEX_NUM> InCircleCosTable{};
+
+			// スタックに積むには大きいので static 配列にしました
+			static VERTEX2D Vertex[CIRCLE_RADIUS_VERTEX_NUM * CIRCLE_ANGLE_VERTEX_NUM];
+			static WORD Index[CIRCLE_ANGLE_VERTEX_NUM * 6 * (CIRCLE_RADIUS_VERTEX_NUM - 1)];
+
+			// 最初に普通に描画
+			ScreenHandle.DrawGraph(0, 0, false);
+
+			// 描画カラーを作成しておく
+			DiffuseColor = GetColorU8(255, 255, 255, 255);
+
+			// 外周部分用の Sin, Cos テーブルを作成する
+			Angle = 0.0f;
+			for (size_t loop = 0; loop < CIRCLE_ANGLE_VERTEX_NUM; ++loop, Angle += DX_PI_F * 2.0f / CIRCLE_ANGLE_VERTEX_NUM) {
+				AngleSinTable[loop] = std::sin(Angle);
+				AngleCosTable[loop] = std::cos(Angle);
+			}
+
+			// 内側の盛り上がっているように見せる箇所で使用する Cos テーブルを作成する
+			Angle = 0.0f;
+			for (size_t loop = 0; loop < CIRCLE_RADIUS_VERTEX_NUM; ++loop, Angle += (DX_PI_F / 2.0f) / (CIRCLE_RADIUS_VERTEX_NUM - 1)) {
+				InCircleCosTable[loop] = std::cos(Angle);
+			}
+
+			// ポリゴン頂点インデックスの準備
+			Ind = Index;
+			for (int loop = 0; loop < CIRCLE_ANGLE_VERTEX_NUM; ++loop) {
+				for (WORD loop2 = 0; loop2 < CIRCLE_RADIUS_VERTEX_NUM - 1; ++loop2, Ind += 6) {
+					Ind[0] = static_cast<WORD>(loop * CIRCLE_RADIUS_VERTEX_NUM + loop2);
+					Ind[1] = static_cast<WORD>(Ind[0] + 1);
+					if (loop == CIRCLE_ANGLE_VERTEX_NUM - 1) {
+						Ind[2] = loop2;
+						Ind[3] = static_cast<WORD>(loop2 + 1);
+					}
+					else {
+						Ind[2] = static_cast<WORD>(Ind[0] + CIRCLE_RADIUS_VERTEX_NUM);
+						Ind[3] = static_cast<WORD>(Ind[0] + 1 + CIRCLE_RADIUS_VERTEX_NUM);
+					}
+					Ind[4] = Ind[2];
+					Ind[5] = Ind[1];
+				}
+			}
+
+			// バイリニア補間描画にする
+			DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+
+
+			// 外側のドーナツ部分を描画
+
+			// 中心に向かうにしたがって中心方向にテクスチャ座標をずらす
+			Vert = Vertex;
+			for (size_t loop = 0; loop < CIRCLE_ANGLE_VERTEX_NUM; ++loop) {
+				// 使用する Sin, Cos の値をセット
+				Sin = AngleSinTable[loop];
+				Cos = AngleCosTable[loop];
+
+				for (int loop2 = 0; loop2 < CIRCLE_RADIUS_VERTEX_NUM; ++loop2, ++Vert) {
+					// 円の中心までの距離を算出
+					CenterDistance = Radius;
+
+					// 中心に引き込まれる距離を算出
+					AbsorptionDistance = Absorption * static_cast<float>(loop2) / static_cast<float>(CIRCLE_RADIUS_VERTEX_NUM - 1);
+
+					// 中心に向かって移動する距離を算出
+					AbsorptionMoveX = Cos * AbsorptionDistance;
+					AbsorptionMoveY = Sin * AbsorptionDistance;
+
+					// スクリーン座標の決定
+					Vert->pos.x = Cos * CenterDistance + static_cast<float>(CenterX);
+					Vert->pos.y = Sin * CenterDistance + static_cast<float>(CenterY);
+					Vert->pos.z = 0.0f;
+
+					// テクスチャ座標のセット
+					Vert->u = (Vert->pos.x + AbsorptionMoveX) / static_cast<float>(kWindowWidth);
+					Vert->v = (Vert->pos.y + AbsorptionMoveY) / static_cast<float>(kWindowHeight);
+
+					// その他のパラメータをセット
+					Vert->rhw = 1.0f;
+					Vert->dif = DiffuseColor;
+				}
+			}
+
+			// 歪んだドーナツの描画
+			DrawPrimitiveIndexed2D(Vertex, sizeof(Vertex) / sizeof(VERTEX2D), Index, sizeof(Index) / sizeof(WORD), DX_PRIMTYPE_TRIANGLELIST, ScreenHandle.get(), FALSE);
+
+
+			// 内側の盛り上がっているように見える部分を描画
+
+			// Cosテーブルにしたがってテクスチャ座標をずらす
+			Vert = Vertex;
+			for (size_t loop = 0; loop < CIRCLE_ANGLE_VERTEX_NUM; ++loop) {
+				// 使用する Sin, Cos の値をセット
+				Sin = AngleSinTable[loop];
+				Cos = AngleCosTable[loop];
+
+				for (int loop2 = 0; loop2 < CIRCLE_RADIUS_VERTEX_NUM; ++loop2, ++Vert) {
+					// 円の中心までの距離を算出
+					CenterDistance = InCircleCosTable[static_cast<size_t>(loop2)] * Radius;
+
+					// 画像座標視点での円の中心までの距離を算出
+					GraphCenterDistance = static_cast<float>((CIRCLE_RADIUS_VERTEX_NUM - 1) - loop2) * (Absorption + Radius) / static_cast<float>(CIRCLE_RADIUS_VERTEX_NUM - 1);
+
+					// スクリーン座標の決定
+					Vert->pos.x = Cos * CenterDistance + static_cast<float>(CenterX);
+					Vert->pos.y = Sin * CenterDistance + static_cast<float>(CenterY);
+					Vert->pos.z = 0.0f;
+
+					// テクスチャ座標のセット
+					Vert->u = (Cos * GraphCenterDistance + static_cast<float>(CenterX)) / static_cast<float>(kWindowWidth);
+					Vert->v = (Sin * GraphCenterDistance + static_cast<float>(CenterY)) / static_cast<float>(kWindowHeight);
+
+					// その他のパラメータをセット
+					Vert->rhw = 1.0f;
+					Vert->dif = DiffuseColor;
+				}
+			}
+
+			// 中心の盛り上がって見える部分を描画
+			DrawPrimitiveIndexed2D(Vertex, sizeof(Vertex) / sizeof(VERTEX2D), Index, sizeof(Index) / sizeof(WORD), DX_PRIMTYPE_TRIANGLELIST, ScreenHandle.get(), FALSE);
+		}
+	protected:
+		bool		IsActive_Sub(void) noexcept override {
+			return kDistortion;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+			const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(kWindowWidth, kWindowHeight, true)->PopBlankScreen();
+			pScreenBuffer->SetDraw_Screen();
+			{
+				TargetGraph->DrawGraph(0, 0, true);
+			}
+			// TargetGraph->GraphFilterBlt(*pScreenBuffer, DX_GRAPH_FILTER_DOWN_SCALE, 1);
+			TargetGraph->SetDraw_Screen();
+			{
+				// 画面を歪ませて描画
+				DrawCircleScreen(
+					kWindowWidth / 2, kWindowHeight / 2,
+					static_cast<float>(kWindowWidth * 2 / 3), PostPassParts->GetDistortionPer(), *pScreenBuffer);
+			}
+			ScreenBufferPool->ResetUseCount(kWindowWidth, kWindowHeight, true);
+		}
+	};
+	class PostPassMotionBlur : public PostPassEffect::PostPassBase {
+	private:
+		class BlurScreen {
+			static const size_t MAX = 5;
+		private:
+			std::array<Util::ScreenHandle, MAX>	m_screen;
+			size_t							m_current{ 0 };
+			int								m_alpha{ 0 };
+			int								m_screenWidth{ 0 }, m_screenHeight{ 0 };
+			int								m_offsetX1{ 0 }, m_offsetX2{ 0 }, m_offsetY1{ 0 }, m_offsetY2{ 0 };
+			char		padding[4]{};
+			size_t							m_notBlendDraw{ 0 };
+		public:
+			BlurScreen(void) noexcept {}
+			BlurScreen(const BlurScreen&) = delete;
+			BlurScreen(BlurScreen&&) = delete;
+			BlurScreen& operator=(const BlurScreen&) = delete;
+			BlurScreen& operator=(BlurScreen&&) = delete;
+
+			~BlurScreen(void) noexcept {}
+		public:
+			void		Init(int t_alpha, int t_offsetX1, int t_offsetY1, int t_offsetX2, int t_offsetY2) noexcept {
+				for (size_t loop = 0; loop < MAX; ++loop) {
+					this->m_screen[loop].Make(kWindowWidth, kWindowHeight);
+				}
+				this->m_current = 0;
+				this->m_alpha = t_alpha;
+				this->m_offsetX1 = t_offsetX1;
+				this->m_offsetX2 = t_offsetX2;
+				this->m_offsetY1 = t_offsetY1;
+				this->m_offsetY2 = t_offsetY2;
+
+				this->m_notBlendDraw = 0;
+			}
+			void		Release(void) noexcept {
+				for (size_t loop = 0; loop < MAX; ++loop) {
+					this->m_screen[loop].Dispose();
+				}
+			}
+		public:
+			auto* PostRenderBlurScreen(std::function<void()> doing) noexcept {
+				size_t next = ((this->m_current != 0) ? this->m_current : MAX) - 1;
+				this->m_screen[this->m_current].SetDraw_Screen();
+				{
+					doing();
+					if (++this->m_notBlendDraw > MAX) {
+						int Prev = DxLib::GetDrawMode();
+						DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+						DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, this->m_alpha);
+						this->m_screen[next].DrawExtendGraph(this->m_offsetX1, this->m_offsetY1, kWindowWidth + this->m_offsetX2, kWindowHeight + this->m_offsetY2, false);
+						DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
+						DxLib::SetDrawMode(Prev);
+					}
+				}
+				auto Cur = this->m_current;
+				this->m_current = next;
+				return &this->m_screen[Cur];
+			}
+		};
+	private:
+		BlurScreen				m_BlurScreen;
+	public:
+		PostPassMotionBlur(void) noexcept {}
+		PostPassMotionBlur(const PostPassMotionBlur&) = delete;
+		PostPassMotionBlur(PostPassMotionBlur&&) = delete;
+		PostPassMotionBlur& operator=(const PostPassMotionBlur&) = delete;
+		PostPassMotionBlur& operator=(PostPassMotionBlur&&) = delete;
+
+		virtual ~PostPassMotionBlur(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_BlurScreen.Init(96, -6, -6, 6, 6);
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_BlurScreen.Release();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return false;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			Util::ScreenHandle* buf = this->m_BlurScreen.PostRenderBlurScreen([&]() {
+				TargetGraph->DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, false);
+				});
+			TargetGraph->SetDraw_Screen(false);
+			{
+				buf->DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, false);
+			}
+		}
+	};
+	class PostPassVignette : public PostPassEffect::PostPassBase {
+	private:
+		Util::ScreenHandle	m_bkScreen;
+	public:
+		PostPassVignette(void) noexcept {}
+		PostPassVignette(const PostPassVignette&) = delete;
+		PostPassVignette(PostPassVignette&&) = delete;
+		PostPassVignette& operator=(const PostPassVignette&) = delete;
+		PostPassVignette& operator=(PostPassVignette&&) = delete;
+
+		virtual ~PostPassVignette(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			{
+				this->m_bkScreen.Make(kWindowWidth, kWindowHeight, false);
+				this->m_bkScreen.SetDraw_Screen(true);
+				this->m_bkScreen.FillGraph(255, 255, 255);
+				{
+					int p = 1;
+					for (int y = 0; y < 255; y += p) {
+						uint8_t c = static_cast<uint8_t>(255 - static_cast<int>(std::powf(static_cast<float>(255 - y) / 255.f, 1.5f) * 64.f));
+						DxLib::DrawLine(0, y / p, kWindowWidth, y / p, DxLib::GetColor(c, c, c));
+					}
+					p = 1;
+					for (int y = 0; y < 255; y += p) {
+						uint8_t c = static_cast<uint8_t>(255 - static_cast<int>(std::powf(static_cast<float>(255 - y) / 255.f, 1.5f) * 128.f));
+						DxLib::DrawLine(0, kWindowHeight - y / p, kWindowWidth, kWindowHeight - y / p, DxLib::GetColor(c, c, c));
+					}
+				}
+			}
+			Util::ScreenHandle::SetDraw_Screen(static_cast<int>(DX_SCREEN_BACK), false);
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_bkScreen.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return kScreenEffect;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+			const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(kWindowWidth, kWindowHeight, true)->PopBlankScreen();
+			pScreenBuffer->GraphBlendBlt(*TargetGraph, this->m_bkScreen, 255, DX_GRAPH_BLEND_RGBA_SELECT_MIX,
+				DX_RGBA_SELECT_SRC_R, DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_SRC_B, DX_RGBA_SELECT_BLEND_R);
+			TargetGraph->SetDraw_Screen(false);
+			{
+				TargetGraph->FillGraph(0, 0, 0);
+				pScreenBuffer->DrawGraph(0, 0, true);
+			}
+			ScreenBufferPool->ResetUseCount(kWindowWidth, kWindowHeight, true);
+		}
+	};
+	class PostPassCornerBlur : public PostPassEffect::PostPassBase {
+	private:
+		static const int EXTEND = 4;
+	private:
+		Util::ScreenHandle		m_bkScreen2;
+	public:
+		PostPassCornerBlur(void) noexcept {}
+		PostPassCornerBlur(const PostPassCornerBlur&) = delete;
+		PostPassCornerBlur(PostPassCornerBlur&&) = delete;
+		PostPassCornerBlur& operator=(const PostPassCornerBlur&) = delete;
+		PostPassCornerBlur& operator=(PostPassCornerBlur&&) = delete;
+
+		virtual ~PostPassCornerBlur(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			{
+				this->m_bkScreen2.Make(kWindowWidth, kWindowHeight, false);
+				this->m_bkScreen2.SetDraw_Screen(false);
+				{
+					this->m_bkScreen2.FillGraph(0, 0, 0);
+					int xr = kWindowWidth * 60 / 100;
+					int yr = kWindowHeight * 70 / 100;
+
+					DrawOval(kWindowWidth / 2, kWindowHeight / 2, xr, yr, ColorPalette::White, TRUE);
+
+					int p = 1;
+					for (int r = 0; r < 255; r += p) {
+						uint8_t c = static_cast<uint8_t>(255 - static_cast<int>(std::powf(static_cast<float>(255 - r) / 255.f, 1.5f) * 255.f));
+
+						DrawOval(kWindowWidth / 2, kWindowHeight / 2, xr - r / p, yr - r / p, DxLib::GetColor(c, c, c), FALSE, 2);
+					}
+				}
+			}
+			Util::ScreenHandle::SetDraw_Screen(static_cast<int>(DX_SCREEN_BACK), false);
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_bkScreen2.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return kScreenEffect;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+
+			int xsizeEx = kWindowWidth / EXTEND;
+			int ysizeEx = kWindowHeight / EXTEND;
+
+			const Util::ScreenHandle* pScreenBuffer = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+			const Util::ScreenHandle* pAberrationScreen = ScreenBufferPool->GetBlankScreen(xsizeEx, ysizeEx, true)->PopBlankScreen();
+
+			pAberrationScreen->GraphFilterBlt(*TargetGraph, DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+			pAberrationScreen->GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 1000);
+			pScreenBuffer->GraphBlendBlt(*TargetGraph, this->m_bkScreen2, 255, DX_GRAPH_BLEND_RGBA_SELECT_MIX,
+				DX_RGBA_SELECT_SRC_R, DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_SRC_B, DX_RGBA_SELECT_BLEND_R);
+			TargetGraph->SetDraw_Screen(false);
+			{
+				pAberrationScreen->DrawExtendGraph(0, 0, xsize, ysize, false);
+				pScreenBuffer->DrawGraph(0, 0, true);
+			}
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+			ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
+		}
+	};
+	class PostPassFXAA : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader;
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_FXAA.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			return kFXAA;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			TargetGraph->SetDraw_Screen();
+			{
+				pGbuffer->GetColorBuffer().SetUseTextureToShader(0);
+				this->m_Shader.SetDispSize(kWindowWidth, kWindowHeight);
+				this->m_Shader.Draw();
+				SetUseTextureToShader(0, InvalidID);
+			}
+		}
+	};
+	class PostPassAberration : public PostPassEffect::PostPassBase {
+	public:
+		PostPassAberration(void) noexcept {}
+		PostPassAberration(const PostPassAberration&) = delete;
+		PostPassAberration(PostPassAberration&&) = delete;
+		PostPassAberration& operator=(const PostPassAberration&) = delete;
+		PostPassAberration& operator=(PostPassAberration&&) = delete;
+
+		virtual ~PostPassAberration(void) noexcept {}
+	protected:
+		bool		IsActive_Sub(void) noexcept override {
+			return kScreenEffect;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+
+			const Util::ScreenHandle* pScreenRed = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+			const Util::ScreenHandle* pScreenGreen = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+			const Util::ScreenHandle* pScreenBlue = ScreenBufferPool->GetBlankScreen(xsize, ysize, true)->PopBlankScreen();
+
+			pScreenRed->SetDraw_Screen(false);
+			pScreenRed->FillGraph(0, 0, 0);
+			pScreenGreen->SetDraw_Screen(false);
+			pScreenGreen->FillGraph(0, 0, 0);
+			pScreenBlue->SetDraw_Screen(false);
+			pScreenBlue->FillGraph(0, 0, 0);
+			pScreenRed->GraphBlend(*TargetGraph, 255, DX_GRAPH_BLEND_RGBA_SELECT_MIX,
+				DX_RGBA_SELECT_BLEND_R, DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_SRC_B, DX_RGBA_SELECT_SRC_A);
+			pScreenGreen->GraphBlend(*TargetGraph, 255, DX_GRAPH_BLEND_RGBA_SELECT_MIX,
+				DX_RGBA_SELECT_SRC_R, DX_RGBA_SELECT_BLEND_G, DX_RGBA_SELECT_SRC_B, DX_RGBA_SELECT_SRC_A);
+			pScreenBlue->GraphBlend(*TargetGraph, 255, DX_GRAPH_BLEND_RGBA_SELECT_MIX,
+				DX_RGBA_SELECT_SRC_R, DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_BLEND_B, DX_RGBA_SELECT_SRC_A);
+			TargetGraph->SetDraw_Screen(false);
+			{
+				TargetGraph->FillGraph(0, 0, 0);
+				SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+				pScreenRed->DrawRotaGraph(kWindowWidth / 2, kWindowHeight / 2, 1.f + 0.010f * PostPassParts->GetAberrationPower(), 0.f, true);
+				pScreenGreen->DrawRotaGraph(kWindowWidth / 2, kWindowHeight / 2, 1.f + 0.005f * PostPassParts->GetAberrationPower(), 0.f, true);
+				pScreenBlue->DrawRotaGraph(kWindowWidth / 2, kWindowHeight / 2, 1.f, 0.f, true);
+				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
+			}
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
+		}
+	};
+	class PostPassScope : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader;			// シェーダー
+	public:
+		PostPassScope(void) noexcept {}
+		PostPassScope(const PostPassScope&) = delete;
+		PostPassScope(PostPassScope&&) = delete;
+		PostPassScope& operator=(const PostPassScope&) = delete;
+		PostPassScope& operator=(PostPassScope&&) = delete;
+
+		virtual ~PostPassScope(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_lens.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			if (!PostPassParts->GetScopeParam().m_IsActive) { return; }
+			// レンズ
+			TargetGraph->SetDraw_Screen(false);
+			{
+				auto Prev = DxLib::GetDrawMode();
+				DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+
+				pGbuffer->GetColorBuffer().SetUseTextureToShader(0);	// 使用するテクスチャをセット
+				this->m_Shader.SetDispSize(kWindowWidth, kWindowHeight);
+				this->m_Shader.SetParam(3,
+					PostPassParts->GetScopeParam().m_Xpos, PostPassParts->GetScopeParam().m_Ypos,
+					PostPassParts->GetScopeParam().m_Radius, PostPassParts->GetScopeParam().m_Zoom);
+				this->m_Shader.Draw();
+				SetUseTextureToShader(0, InvalidID);
+
+				DxLib::SetDrawMode(Prev);
+			}
+		}
+	};
+	class PostPassBlackout : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader;			// シェーダー
+	public:
+		PostPassBlackout(void) noexcept {}
+		PostPassBlackout(const PostPassBlackout&) = delete;
+		PostPassBlackout(PostPassBlackout&&) = delete;
+		PostPassBlackout& operator=(const PostPassBlackout&) = delete;
+		PostPassBlackout& operator=(PostPassBlackout&&) = delete;
+
+		virtual ~PostPassBlackout(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_BlackOut.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			if (PostPassParts->GetBlackOutParamPer() == 0.f) { return; }
+			// レンズ
+			TargetGraph->SetDraw_Screen(false);
+			{
+				pGbuffer->GetColorBuffer().SetUseTextureToShader(0);	// 使用するテクスチャをセット
+				this->m_Shader.SetDispSize(kWindowWidth, kWindowHeight);
+				this->m_Shader.SetParam(3, PostPassParts->GetBlackOutParamPer(), 0.f, 0.f, 0.f);
+				this->m_Shader.Draw();
+				SetUseTextureToShader(0, InvalidID);
+			}
+		}
+	};
+	// --------------------------------------------------------------------------------------------------
+	// 
+	// --------------------------------------------------------------------------------------------------
+	PostPassEffect::PostPassEffect(void) noexcept {
+		//
+		Init();
+		// ポストプロセスの追加
+		size_t now = 0;
+		this->m_PostPass[now] = std::make_unique<PostPassBloom>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassDoF>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassSSAO>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassGodRay>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassDistortion>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassMotionBlur>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassVignette>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassCornerBlur>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassFXAA>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassAberration>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassScope>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassBlackout>(); ++now;
+	}
 };
  
  
@@ -4800,6 +6253,273 @@ namespace File {
  
  
 ================================================== 
+FILE: Util\ImageDraw.hpp 
+================================================== 
+﻿#pragma once
+#define NOMINMAX
+#pragma warning(disable:4464)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:4710)
+#pragma warning(disable:4711)
+#pragma warning(disable:5039)
+
+#pragma warning( push, 3 )
+#include "DxLib.h"
+#include <string>
+#include <vector>
+#include <stdexcept>
+#include <memory>
+#pragma warning( pop )
+
+#include "Enum.hpp"
+#include "Util.hpp"
+#include "Algorithm.hpp"
+
+namespace Util {
+	class GraphHandle : public Util::DXHandle {
+	public:
+		GraphHandle(void) noexcept {}
+		GraphHandle(const GraphHandle&) = delete;
+		GraphHandle(GraphHandle&& o) noexcept {
+			Util::DXHandle::SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+		}
+		GraphHandle& operator=(const GraphHandle&) = delete;
+		GraphHandle& operator=(GraphHandle&& o) noexcept {
+			Util::DXHandle::SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+			return *this;
+		}
+		virtual ~GraphHandle(void) noexcept {}
+	protected:
+		void	Dispose_Sub(void) noexcept override {
+			DxLib::DeleteGraph(Util::DXHandle::get());
+		}
+	public:
+		void Load_Tex(std::basic_string_view<TCHAR> FileName) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::MV1LoadTextureWithStrLen(FileName.data(), FileName.length()));
+		}
+		void Load(std::basic_string_view<TCHAR> FileName, bool NotUse3DFlag = false) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::LoadGraphWithStrLen(FileName.data(), FileName.length(), NotUse3DFlag));
+		}
+		void LoadDiv(std::basic_string_view<TCHAR> FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, bool NotUse3DFlag = false) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::LoadDivGraphWithStrLen(FileName.data(), FileName.length(), AllNum, XNum, YNum, XSize, YSize, HandleArray, NotUse3DFlag));
+		}
+		void DerivationGraph(int x, int y, int xsize, int ysize, const GraphHandle& baseImage) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::DerivationGraph(x, y, xsize, ysize, baseImage.get()));
+		}
+		void CreateGraphFromBmp(const BITMAPINFO* RGBBmpInfo, const void* RGBBmpImage, const BITMAPINFO* AlphaBmpInfo = nullptr, const void* AlphaBmpImage = nullptr, bool TextureFlag = true, bool ReverseFlag = false) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::CreateGraphFromBmp(RGBBmpInfo, RGBBmpImage, AlphaBmpInfo, AlphaBmpImage, TextureFlag ? TRUE : FALSE, ReverseFlag ? TRUE : FALSE));
+		}
+		static void LoadDiv(std::basic_string_view<TCHAR> FileName, int AllNum, int XNum, int YNum, int  XSize, int  YSize, std::vector<GraphHandle>* Handles, bool NotUse3DFlag = false) noexcept {
+			int* HandleArray = new int[static_cast<size_t>(AllNum)];
+			DxLib::LoadDivGraphWithStrLen(FileName.data(), FileName.length(), AllNum, XNum, YNum, XSize, YSize, HandleArray, NotUse3DFlag);
+
+			Handles->clear();
+			for (size_t loop = 0; loop < static_cast<size_t>(AllNum); ++loop) {
+				Handles->emplace_back();
+				Handles->back().SetHandleDirect(HandleArray[loop]);
+			}
+			delete[] HandleArray;
+
+			return;
+		}
+	public:
+		void DrawGraph(int posx, int posy, bool trns) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::DrawGraph(posx, posy, Util::DXHandle::get(), (trns ? TRUE : FALSE));
+		}
+
+		void DrawRotaGraph(int posx, int posy, float Exrate, float rad, bool trns) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::DrawRotaGraph(posx, posy, static_cast<double>(Exrate), static_cast<double>(rad), Util::DXHandle::get(), (trns ? TRUE : FALSE));
+		}
+
+		void DrawRotaGraphF(float posx, float posy, float Exrate, float rad, bool trns) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::DrawRotaGraphF(posx, posy, static_cast<double>(Exrate), static_cast<double>(rad), Util::DXHandle::get(), (trns ? TRUE : FALSE));
+		}
+
+		void DrawRotaGraph3(int posx, int posy,
+			int cx, int cy,
+			float ExtRateX, float ExtRateY, float rad, bool trns) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::DrawRotaGraph3(posx, posy, cx, cy, static_cast<double>(ExtRateX), static_cast<double>(ExtRateY), static_cast<double>(rad), Util::DXHandle::get(), (trns ? TRUE : FALSE));
+		}
+
+		void DrawExtendGraph(int posx1, int posy1, int posx2, int posy2, bool trns) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::DrawExtendGraph(posx1, posy1, posx2, posy2, Util::DXHandle::get(), (trns ? TRUE : FALSE));
+		}
+		void FillGraph(int r, int g, int b) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::FillGraph(Util::DXHandle::get(), r, g, b);
+		}
+
+		template <typename... Args>
+		void GraphFilter(int FilterType /* DX_GRAPH_FILTER_GAUSS 等 */, Args&&... args) const noexcept {
+			DxLib::GraphFilter(Util::DXHandle::get(), FilterType, args...);
+		}
+
+		template <typename... Args>
+		void GraphFilterBlt(const GraphHandle& targetImage, int FilterType /* DX_GRAPH_FILTER_GAUSS 等 */, Args&&... args) const noexcept {
+			DxLib::GraphFilterBlt(targetImage.get(), Util::DXHandle::get(), FilterType, args...);
+		}
+
+		template <typename... Args>
+		void GraphBlend(const GraphHandle& BlendImage, int BlendRatio /* ブレンド効果の影響度( 0:０％  255:１００％ ) */, int BlendType /* DX_GRAPH_BLEND_ADD 等 */, Args&&... args) const noexcept {
+			DxLib::GraphBlend(Util::DXHandle::get(), BlendImage.get(), BlendRatio, BlendType, args...);
+		}
+
+		template <typename... Args>
+		void GraphBlendBlt(const GraphHandle& BaseImage, const GraphHandle& BlendImage, int BlendRatio /* ブレンド効果の影響度( 0:０％  255:１００％ ) */, int BlendType /* DX_GRAPH_BLEND_ADD 等 */, Args&&... args) const noexcept {
+			DxLib::GraphBlendBlt(BaseImage.get(), BlendImage.get(), Util::DXHandle::get(), BlendRatio, BlendType, args...);
+		}
+
+
+		// GetGraphSize
+		void GetSize(int* xsize, int* ysize) const noexcept {
+			if (!Util::DXHandle::IsActive()) { return; }
+			DxLib::GetGraphSize(Util::DXHandle::get(), xsize, ysize);
+		}
+		// 
+		void SetUseTextureToShader(int ID) const noexcept {
+			DxLib::SetUseTextureToShader(ID, Util::DXHandle::get());
+		}
+		void SetRenderTargetToShader(int ID, int SurfaceIndex = 0, int MipLevel = 0) const noexcept {
+			DxLib::SetRenderTargetToShader(ID, Util::DXHandle::get(), SurfaceIndex, MipLevel);
+		}
+	};
+
+	class ScreenHandle :public GraphHandle {
+	public:
+		ScreenHandle(void) noexcept {}
+		ScreenHandle(const ScreenHandle&) = delete;
+		ScreenHandle(ScreenHandle&& o) noexcept {
+			Util::DXHandle::SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+		}
+		ScreenHandle& operator=(const ScreenHandle&) = delete;
+		ScreenHandle& operator=(ScreenHandle&& o) noexcept {
+			Util::DXHandle::SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+			return *this;
+		}
+		virtual ~ScreenHandle(void) noexcept {}
+	public:
+		void Make(int SizeX, int SizeY, bool trns = false) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::MakeScreen(SizeX, SizeY, (trns ? TRUE : FALSE)));
+		}
+		void MakeDepth(int SizeX, int SizeY) noexcept {
+			// 深度を描画するテクスチャの作成( 2チャンネル浮動小数点32ビットテクスチャ )
+			auto prevMip = DxLib::GetCreateDrawValidGraphChannelNum();
+			auto prevFloatType = DxLib::GetDrawValidFloatTypeGraphCreateFlag();
+			auto prevBit = DxLib::GetCreateGraphChannelBitDepth();
+			DxLib::SetCreateDrawValidGraphChannelNum(2);
+			DxLib::SetDrawValidFloatTypeGraphCreateFlag(TRUE);
+			DxLib::SetCreateGraphChannelBitDepth(32);
+			Util::DXHandle::SetHandleDirect(DxLib::MakeScreen(SizeX, SizeY, FALSE));
+			DxLib::SetCreateDrawValidGraphChannelNum(prevMip);
+			DxLib::SetDrawValidFloatTypeGraphCreateFlag(prevFloatType);
+			DxLib::SetCreateGraphChannelBitDepth(prevBit);
+		}
+	public:
+		void SetDraw_Screen(bool Clear = true) const noexcept {
+			DxLib::SetDrawScreen(Util::DXHandle::get());
+			if (Clear) {
+				DxLib::ClearDrawScreen();
+			}
+		}
+		// 
+		static void SetDraw_Screen(int handle, bool Clear = true) noexcept {
+			DxLib::SetDrawScreen(handle);
+			if (Clear) {
+				DxLib::ClearDrawScreen();
+			}
+		}
+	};
+	//
+	class SoftImageHandle : public Util::DXHandle {
+	public:
+		SoftImageHandle(void) noexcept {}
+		SoftImageHandle(const SoftImageHandle&) = delete;
+		SoftImageHandle(SoftImageHandle&& o) noexcept {
+			Util::DXHandle::SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+		}
+		SoftImageHandle& operator=(const SoftImageHandle&) = delete;
+		SoftImageHandle& operator=(SoftImageHandle&& o) noexcept {
+			Util::DXHandle::SetHandleDirect(o.get());
+			o.SetHandleDirect(InvalidID);
+			return *this;
+		}
+		virtual ~SoftImageHandle(void) noexcept {}
+	protected:
+		void	Dispose_Sub(void) noexcept override {
+			DxLib::DeleteSoftImage(Util::DXHandle::get());
+		}
+	public:
+		void	Make(int xsize, int ysize) noexcept {
+			Util::DXHandle::SetHandleDirect(DxLib::MakeRGB8ColorSoftImage(xsize, ysize));
+		}
+		void	GetDrawScreen(int x1, int y1, int x2, int y2) noexcept {
+			DxLib::GetDrawScreenSoftImage(x1, y1, x2, y2, Util::DXHandle::get());
+		}
+		void	GetPixel(int x, int y, int* r, int* g, int* b, int* a) noexcept {
+			DxLib::GetPixelSoftImage(Util::DXHandle::get(), x, y, r, g, b, a);
+		}
+
+	};
+	//
+	class Graphhave {
+		// カスタム項目
+		std::string		m_FilePath;
+		GraphHandle		m_Handle;
+	public:
+		Graphhave(std::string_view FilePath) noexcept;
+		Graphhave(const Graphhave&) = delete;
+		Graphhave(Graphhave&&) = delete;
+		Graphhave& operator=(const Graphhave&) = delete;
+		Graphhave& operator=(Graphhave&&) = delete;
+
+		~Graphhave(void) noexcept {
+			this->m_Handle.Dispose();
+		}
+	public:
+		bool			Equal(std::string_view FilePath) const noexcept {
+			return (this->m_FilePath == FilePath);
+		}
+	public:
+		const GraphHandle* Get(void) const noexcept { return &this->m_Handle; }
+	};
+	// フォントプール
+	class GraphPool : public Util::SingletonBase<GraphPool> {
+	private:
+		friend class Util::SingletonBase<GraphPool>;
+	public:
+	private:
+		std::vector<std::unique_ptr<Graphhave>>	m_Pools;
+	private:
+		GraphPool(void) noexcept {}
+		GraphPool(const GraphPool&) = delete;
+		GraphPool(GraphPool&&) = delete;
+		GraphPool& operator=(const GraphPool&) = delete;
+		GraphPool& operator=(GraphPool&&) = delete;
+	public:
+		std::unique_ptr<Graphhave>& Get(std::string_view FilePath) noexcept {
+			auto Find = std::find_if(this->m_Pools.begin(), this->m_Pools.end(), [&](const std::unique_ptr<Graphhave>& tgt) {return tgt->Equal(FilePath); });
+			if (Find != this->m_Pools.end()) {
+				return *Find;
+			}
+			this->m_Pools.emplace_back(std::make_unique<Graphhave>(FilePath));
+			return this->m_Pools.back();
+		}
+	};
+}
+ 
+ 
+================================================== 
 FILE: Util\Key.hpp 
 ================================================== 
 ﻿#pragma once
@@ -5378,6 +7098,7 @@ namespace Util {
 	enum class EnumMenu :size_t {
 		Esc,
 		Diside,
+		Wheel,
 		Cancel,
 		LEFT,
 		UP,
@@ -5531,6 +7252,7 @@ namespace Util {
 					AssignID(EnumMenu::RIGHT, 0, EnumInput::Key_D);
 					AssignID(EnumMenu::DOWN, 0, EnumInput::Key_S);
 					//追加分
+					AssignID(EnumMenu::Wheel, 0, EnumInput::Mouse_Middle);
 					AssignID(EnumMenu::LCtrl, 0, EnumInput::Key_LCONTROL);
 					AssignID(EnumMenu::Reset, 0, EnumInput::Key_R);
 					AssignID(EnumMenu::Space, 0, EnumInput::Key_SPACE);
@@ -5580,7 +7302,10 @@ namespace Util {
 			}
 
 			this->m_InputType = InputType::KeyBoard;
-			DxLib::GetMousePoint(&m_PrevMouseX, &m_PrevMouseY);
+
+			m_PrevMouseX = kWindowWidth / 2;
+			m_PrevMouseY = kWindowHeight / 2;
+			DxLib::SetMousePoint(m_PrevMouseX, m_PrevMouseY);
 		}
 		KeyParam(const KeyParam&) = delete;
 		KeyParam(KeyParam&&) = delete;
@@ -6184,7 +7909,7 @@ FILE: Util\MV1.hpp
 #include "Enum.hpp"
 #include "Util.hpp"
 
-namespace Draw {
+namespace Util {
 	class MV1 : public Util::DXHandle {
 	public:
 		class AnimControler {
@@ -6480,7 +8205,7 @@ namespace Draw {
 	static void			IK_move_Arm(
 		const Util::VECTOR3D& Localyvec,
 		const Util::VECTOR3D& Localzvec,
-		Draw::MV1* pObj,
+		Util::MV1* pObj,
 		float XPer,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
@@ -6539,7 +8264,7 @@ namespace Draw {
 		}
 	}
 
-	static void			IK_RightArm(Draw::MV1* pObj,
+	static void			IK_RightArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -6556,7 +8281,7 @@ namespace Draw {
 			FrameBaseLocalMatWrist,
 			DirMat.pos(), DirMat.yvec(), DirMat.zvec() * -1.f);
 	}
-	static void			IK_LeftArm(Draw::MV1* pObj,
+	static void			IK_LeftArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -6575,7 +8300,7 @@ namespace Draw {
 			DirMat.pos(), DirMat.yvec(), DirMat.zvec()*-1.f);
 	}
 	/*
-	static void			IK_RightArm(Draw::MV1* pObj,
+	static void			IK_RightArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -6592,7 +8317,7 @@ namespace Draw {
 			FrameBaseLocalMatWrist,
 			DirMat.pos(), DirMat.yvec() * -1.f, DirMat.xvec());
 	}
-	static void			IK_LeftArm(Draw::MV1* pObj,
+	static void			IK_LeftArm(Util::MV1* pObj,
 		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
 		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
 		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
@@ -6611,6 +8336,1142 @@ namespace Draw {
 			DirMat.pos(), DirMat.yvec(), DirMat.xvec()*-1.f);
 	}
 	//*/
+};
+ 
+ 
+================================================== 
+FILE: Util\PostPass.hpp 
+================================================== 
+﻿#pragma once
+
+#pragma warning(disable:4464)
+#pragma warning(disable:4505)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:4710)
+#pragma warning(disable:4711)
+#pragma warning(disable:5039)
+#pragma warning(disable:5045)
+#define NOMINMAX
+#pragma warning( push, 3 )
+#include "DxLib.h"
+#include <array>
+#include <functional>
+#include <memory>
+#pragma warning( pop )
+
+#include "Enum.hpp"
+
+#include "Util.hpp"
+#include "Algorithm.hpp"
+#include "Camera.hpp"
+#include "ImageDraw.hpp"
+
+static const int kShadowLevel = 3;
+static const int kReflectionLevel = 3;
+static const bool kSilhouette = false;
+static const bool kGodRay = true;
+static const bool kFXAA = true;
+static const bool kSSAO = true;
+static const bool kDoF = true;
+static const bool kBloom = true;
+static const bool kDistortion = true;
+static const bool kScreenEffect = true;
+
+
+
+namespace Util {
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	// シェーダーを使用する際の補助クラス
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	class Shader2DController {
+	public:
+		// 2Dにシェーダーを適用する際に使用する画面サイズの頂点情報
+		class ScreenVertex {
+			DxLib::VERTEX2DSHADER Screen_vertex[6] = {};
+		public:
+			// 頂点データの取得
+			const auto* GetScreenVertex(void) const noexcept { return Screen_vertex; }
+			// 頂点データの準備
+			void			SetScreenVertex(int dispx, int dispy) noexcept {
+				int xp1 = 0;
+				int yp1 = dispy;
+				int xp2 = dispx;
+				int yp2 = 0;
+				Screen_vertex[0].pos = DxLib::VGet(static_cast<float>(xp1), static_cast<float>(yp1), 0.0f);
+				Screen_vertex[1].pos = DxLib::VGet(static_cast<float>(xp2), static_cast<float>(yp1), 0.0f);
+				Screen_vertex[2].pos = DxLib::VGet(static_cast<float>(xp1), static_cast<float>(yp2), 0.0f);
+				Screen_vertex[3].pos = DxLib::VGet(static_cast<float>(xp2), static_cast<float>(yp2), 0.0f);
+				Screen_vertex[0].dif = DxLib::GetColorU8(255, 255, 255, 255);
+				Screen_vertex[1].dif = DxLib::GetColorU8(255, 255, 255, 255);
+				Screen_vertex[2].dif = DxLib::GetColorU8(255, 255, 255, 255);
+				Screen_vertex[3].dif = DxLib::GetColorU8(255, 255, 255, 255);
+				Screen_vertex[0].u = 0.0f; Screen_vertex[0].v = 0.0f;
+				Screen_vertex[1].u = 1.0f; Screen_vertex[1].v = 0.0f;
+				Screen_vertex[2].u = 0.0f; Screen_vertex[3].v = 1.0f;
+				Screen_vertex[3].u = 1.0f; Screen_vertex[2].v = 1.0f;
+
+				Screen_vertex[0].rhw = 1.0f;
+				Screen_vertex[1].rhw = 1.0f;
+				Screen_vertex[2].rhw = 1.0f;
+				Screen_vertex[3].rhw = 1.0f;
+
+				Screen_vertex[0].spc = DxLib::GetColorU8(0, 0, 0, 0);
+				Screen_vertex[1].spc = DxLib::GetColorU8(0, 0, 0, 0);
+				Screen_vertex[2].spc = DxLib::GetColorU8(0, 0, 0, 0);
+				Screen_vertex[3].spc = DxLib::GetColorU8(0, 0, 0, 0);
+
+				Screen_vertex[0].u = 0.0f; Screen_vertex[0].v = 0.0f;
+				Screen_vertex[1].u = 1.0f; Screen_vertex[1].v = 0.0f;
+				Screen_vertex[2].u = 0.0f; Screen_vertex[3].v = 1.0f;
+				Screen_vertex[3].u = 1.0f; Screen_vertex[2].v = 1.0f;
+
+				Screen_vertex[0].su = 0.0f; Screen_vertex[0].sv = 0.0f;
+				Screen_vertex[1].su = 1.0f; Screen_vertex[1].sv = 0.0f;
+				Screen_vertex[2].su = 0.0f; Screen_vertex[3].sv = 1.0f;
+				Screen_vertex[3].su = 1.0f; Screen_vertex[2].sv = 1.0f;
+
+				Screen_vertex[4] = Screen_vertex[2];
+				Screen_vertex[5] = Screen_vertex[1];
+			}
+		};
+		// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列
+		struct LIGHTCAMERA_MATRIX {
+			DxLib::MATRIX ViewMatrix;
+			DxLib::MATRIX ProjectionMatrix;
+		};
+	private:
+		// シェーダーハンドル
+		int					m_Shaderhandle{ InvalidID };
+		// シェーダーに渡す追加パラメーターを配するハンドル
+		std::array<int, 3>	m_LightCameraMatrixHandle{};	// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファ
+		int					m_ShaderSendDispSizeHandle{ InvalidID };
+		std::array<int, 3>	m_Shadercbhandle{};
+		ScreenVertex		m_ScreenVertex;					// 頂点データ
+	public:
+		Shader2DController(void) noexcept {
+			// シェーダーハンドル
+			this->m_Shaderhandle = InvalidID;
+			// シェーダーに渡す追加パラメーターを配するハンドル
+			this->m_ShaderSendDispSizeHandle = InvalidID;
+			for (auto& h : this->m_Shadercbhandle) {
+				h = InvalidID;
+			}
+		}
+		~Shader2DController(void) noexcept {
+			Dispose();
+		}
+	public:
+		// 初期化
+		void			Init(const char* Shader) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			// ピクセルシェーダ―周り
+			this->m_ShaderSendDispSizeHandle = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			for (auto& h : this->m_Shadercbhandle) {
+				h = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			}
+			this->m_Shaderhandle = DxLib::LoadPixelShader(Shader);
+			// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファの作成
+			for (auto& h : this->m_LightCameraMatrixHandle) {
+				h = DxLib::CreateShaderConstantBuffer(sizeof(LIGHTCAMERA_MATRIX));
+			}
+		}
+		// 後始末
+		void			Dispose(void) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			// ピクセルシェーダ―周り
+			DxLib::DeleteShaderConstantBuffer(this->m_ShaderSendDispSizeHandle);
+			for (auto& h : this->m_Shadercbhandle) {
+				DxLib::DeleteShaderConstantBuffer(h);
+			}
+			DxLib::DeleteShader(this->m_Shaderhandle);
+		}
+	public:
+		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
+		void			SetCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_LightCameraMatrixHandle[static_cast<size_t>(Slot - 4)];
+			// 設定したカメラのビュー行列と射影行列を取得しておく
+			LIGHTCAMERA_MATRIX* LightCameraMatrixConst = (LIGHTCAMERA_MATRIX*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);
+			LightCameraMatrixConst->ViewMatrix = View.get();
+			LightCameraMatrixConst->ProjectionMatrix = Projection.get();
+
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
+		}
+		// ピクセルシェーダ―の2番目のレジスタに画面サイズの情報をセット
+		void			SetDispSize(int dispx, int dispy) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			if (this->m_ShaderSendDispSizeHandle == -1) { return; }
+			auto& BufferHandle = this->m_ShaderSendDispSizeHandle;
+			DxLib::FLOAT2* dispsize = (DxLib::FLOAT2*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
+			dispsize->u = static_cast<float>(dispx);
+			dispsize->v = static_cast<float>(dispy);
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);									// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, 2);				// ピクセルシェーダー用の定数バッファを定数バッファレジスタ2にセット
+			this->m_ScreenVertex.SetScreenVertex(dispx, dispy);
+		}
+		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=3)
+		void			SetParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_Shadercbhandle[static_cast<size_t>(Slot - 3)];
+			DxLib::FLOAT4* f4 = (DxLib::FLOAT4*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);				// ピクセルシェーダー用の定数バッファのアドレスを取得
+			f4->x = param1;
+			f4->y = param2;
+			f4->z = param3;
+			f4->w = param4;
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);											// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, Slot);					// ピクセルシェーダー用の定数バッファを定数バッファレジスタ3にセット
+		}
+		// 3D空間に適用する場合の関数(引数に3D描画のラムダ式を代入)
+		void			Draw(void) const noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			DxLib::SetUsePixelShader(this->m_Shaderhandle);											// 使用するピクセルシェーダーをセット
+			DxLib::MV1SetUseOrigShader(TRUE);
+			DxLib::DrawPolygon2DToShader(this->m_ScreenVertex.GetScreenVertex(), 2);
+			DxLib::MV1SetUseOrigShader(FALSE);
+			DxLib::SetUsePixelShader(InvalidID);
+		}
+	};
+	class ShaderController {
+	public:
+		// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列
+		struct LIGHTCAMERA_MATRIX {
+			DxLib::MATRIX ViewMatrix;
+			DxLib::MATRIX ProjectionMatrix;
+		};
+		// DXLIBから引っ張ってきたシェーダー用の定義
+		typedef float DX_D3D11_SHADER_FLOAT4[4];
+		//
+		struct DX_D3D11_GS_CONST_BUFFER_BASE {
+			DX_D3D11_SHADER_FLOAT4		ProjectionMatrix[4]{};											// ビュー　→　プロジェクション行列
+			DX_D3D11_SHADER_FLOAT4		ViewMatrix[3]{};												// ワールド　→　ビュー行列
+		};
+	private:
+		// シェーダーハンドル
+		int					m_VertexShaderhandle{ InvalidID };
+		int					m_GeometryShaderhandle{ InvalidID };
+		int					m_PixelShaderhandle{ InvalidID };
+		// シェーダーに渡す追加パラメーターを配するハンドル
+		std::array<int, 3>	m_LightCameraMatrixHandle{};	// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファ
+		std::array<int, 4>	m_VertexShadercbhandle{};
+		int					m_GeometryShaderMatcbhandle{ InvalidID };
+		int					m_PixelShaderSendDispSizeHandle{ InvalidID };
+		std::array<int, 3>	m_PixelShadercbhandle{};
+	public:
+		ShaderController(void) noexcept {
+			// シェーダーハンドル
+			this->m_VertexShaderhandle = InvalidID;
+			this->m_GeometryShaderhandle = InvalidID;
+			this->m_PixelShaderhandle = InvalidID;
+			// シェーダーに渡す追加パラメーターを配するハンドル
+			for (auto& h : this->m_VertexShadercbhandle) {
+				h = InvalidID;
+			}
+			this->m_GeometryShaderMatcbhandle = InvalidID;
+			this->m_PixelShaderSendDispSizeHandle = InvalidID;
+			for (auto& h : this->m_PixelShadercbhandle) {
+				h = InvalidID;
+			}
+		}
+		~ShaderController(void) noexcept {
+			Dispose();
+		}
+	public:
+		// 初期化
+		void			Init(const char* VertexShader, const char* PixelShader) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			// 頂点シェーダー周り
+			for (auto& h : this->m_VertexShadercbhandle) {
+				h = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			}
+			this->m_VertexShaderhandle = DxLib::LoadVertexShader(VertexShader);
+			// ピクセルシェーダ―周り
+			this->m_PixelShaderSendDispSizeHandle = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			for (auto& h : this->m_PixelShadercbhandle) {
+				h = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			}
+			this->m_PixelShaderhandle = DxLib::LoadPixelShader(PixelShader);
+			// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファの作成
+			for (auto& h : this->m_LightCameraMatrixHandle) {
+				h = DxLib::CreateShaderConstantBuffer(sizeof(LIGHTCAMERA_MATRIX));
+			}
+		}
+		void			AddGeometryShader(const char* GeometryShader) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			this->m_GeometryShaderMatcbhandle = DxLib::CreateShaderConstantBuffer(sizeof(DX_D3D11_GS_CONST_BUFFER_BASE));
+			this->m_GeometryShaderhandle = DxLib::LoadGeometryShader(GeometryShader);
+		}
+		// 後始末
+		void			Dispose(void) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			// 頂点シェーダー周り
+			for (auto& h : this->m_LightCameraMatrixHandle) {
+				DxLib::DeleteShaderConstantBuffer(h);
+			}
+			for (auto& h : this->m_VertexShadercbhandle) {
+				DxLib::DeleteShaderConstantBuffer(h);
+			}
+			DxLib::DeleteShader(this->m_VertexShaderhandle);
+			// 
+			DxLib::DeleteShaderConstantBuffer(this->m_GeometryShaderMatcbhandle);
+			DxLib::DeleteShader(this->m_GeometryShaderhandle);
+			// ピクセルシェーダ―周り
+			DxLib::DeleteShaderConstantBuffer(this->m_PixelShaderSendDispSizeHandle);
+			for (auto& h : this->m_PixelShadercbhandle) {
+				DxLib::DeleteShaderConstantBuffer(h);
+			}
+			DxLib::DeleteShader(this->m_PixelShaderhandle);
+		}
+	public:
+		// 頂点シェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
+		void			SetVertexCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_LightCameraMatrixHandle[static_cast<size_t>(Slot - 4)];
+			// 設定したカメラのビュー行列と射影行列を取得しておく
+			LIGHTCAMERA_MATRIX* LightCameraMatrixConst = (LIGHTCAMERA_MATRIX*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);
+			LightCameraMatrixConst->ViewMatrix = View.get();
+			LightCameraMatrixConst->ProjectionMatrix = Projection.get();
+
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_VERTEX, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
+		}
+		// 頂点シェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
+		void			SetVertexParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_VertexShadercbhandle[static_cast<size_t>(Slot - 4)];
+			DxLib::FLOAT4* f4 = (DxLib::FLOAT4*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);		// 頂点シェーダー用の定数バッファのアドレスを取得
+			f4->x = param1;
+			f4->y = param2;
+			f4->z = param3;
+			f4->w = param4;
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);								// 頂点シェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_VERTEX, Slot);		// 頂点シェーダーの定数バッファを定数バッファレジスタ４にセット
+		}
+		// シェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
+		void			SetGeometryCONSTBUFFER(int Slot, const DxLib::MATRIX* ViewMatrix, const DxLib::MATRIX* ProjectionMatrix) const noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			if (this->m_GeometryShaderhandle == InvalidID) { return; }
+			auto& BufferHandle = this->m_GeometryShaderMatcbhandle;
+			DX_D3D11_GS_CONST_BUFFER_BASE* LightCameraMatrixConst = (DX_D3D11_GS_CONST_BUFFER_BASE*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);
+
+			// ビュー変換用行列をセットする
+			LightCameraMatrixConst->ViewMatrix[0][0] = ViewMatrix->m[0][0];
+			LightCameraMatrixConst->ViewMatrix[0][1] = ViewMatrix->m[1][0];
+			LightCameraMatrixConst->ViewMatrix[0][2] = ViewMatrix->m[2][0];
+			LightCameraMatrixConst->ViewMatrix[0][3] = ViewMatrix->m[3][0];
+			LightCameraMatrixConst->ViewMatrix[1][0] = ViewMatrix->m[0][1];
+			LightCameraMatrixConst->ViewMatrix[1][1] = ViewMatrix->m[1][1];
+			LightCameraMatrixConst->ViewMatrix[1][2] = ViewMatrix->m[2][1];
+			LightCameraMatrixConst->ViewMatrix[1][3] = ViewMatrix->m[3][1];
+			LightCameraMatrixConst->ViewMatrix[2][0] = ViewMatrix->m[0][2];
+			LightCameraMatrixConst->ViewMatrix[2][1] = ViewMatrix->m[1][2];
+			LightCameraMatrixConst->ViewMatrix[2][2] = ViewMatrix->m[2][2];
+			LightCameraMatrixConst->ViewMatrix[2][3] = ViewMatrix->m[3][2];
+			// 投影変換用行列をセットする
+			LightCameraMatrixConst->ProjectionMatrix[0][0] = ProjectionMatrix->m[0][0];
+			LightCameraMatrixConst->ProjectionMatrix[0][1] = ProjectionMatrix->m[1][0];
+			LightCameraMatrixConst->ProjectionMatrix[0][2] = ProjectionMatrix->m[2][0];
+			LightCameraMatrixConst->ProjectionMatrix[0][3] = ProjectionMatrix->m[3][0];
+			LightCameraMatrixConst->ProjectionMatrix[1][0] = ProjectionMatrix->m[0][1];
+			LightCameraMatrixConst->ProjectionMatrix[1][1] = ProjectionMatrix->m[1][1];
+			LightCameraMatrixConst->ProjectionMatrix[1][2] = ProjectionMatrix->m[2][1];
+			LightCameraMatrixConst->ProjectionMatrix[1][3] = ProjectionMatrix->m[3][1];
+			LightCameraMatrixConst->ProjectionMatrix[2][0] = ProjectionMatrix->m[0][2];
+			LightCameraMatrixConst->ProjectionMatrix[2][1] = ProjectionMatrix->m[1][2];
+			LightCameraMatrixConst->ProjectionMatrix[2][2] = ProjectionMatrix->m[2][2];
+			LightCameraMatrixConst->ProjectionMatrix[2][3] = ProjectionMatrix->m[3][2];
+			LightCameraMatrixConst->ProjectionMatrix[3][0] = ProjectionMatrix->m[0][3];
+			LightCameraMatrixConst->ProjectionMatrix[3][1] = ProjectionMatrix->m[1][3];
+			LightCameraMatrixConst->ProjectionMatrix[3][2] = ProjectionMatrix->m[2][3];
+			LightCameraMatrixConst->ProjectionMatrix[3][3] = ProjectionMatrix->m[3][3];
+
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_GEOMETRY, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
+		}
+		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
+		void			SetPixelCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_LightCameraMatrixHandle[static_cast<size_t>(Slot - 4)];
+			// 設定したカメラのビュー行列と射影行列を取得しておく
+			LIGHTCAMERA_MATRIX* LightCameraMatrixConst = (LIGHTCAMERA_MATRIX*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);
+			LightCameraMatrixConst->ViewMatrix = View.get();
+			LightCameraMatrixConst->ProjectionMatrix = Projection.get();
+
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
+		}
+		// ピクセルシェーダ―の2番目のレジスタに画面サイズの情報をセット
+		void			SetPixelDispSize(int dispx, int dispy) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_PixelShaderSendDispSizeHandle;
+			DxLib::FLOAT2* dispsize = (DxLib::FLOAT2*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
+			dispsize->u = static_cast<float>(dispx);
+			dispsize->v = static_cast<float>(dispy);
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);									// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, 2);				// ピクセルシェーダー用の定数バッファを定数バッファレジスタ2にセット
+		}
+		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=3)
+		void			SetPixelParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_PixelShadercbhandle[static_cast<size_t>(Slot - 3)];
+			DxLib::FLOAT4* f4 = (DxLib::FLOAT4*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);				// ピクセルシェーダー用の定数バッファのアドレスを取得
+			f4->x = param1;
+			f4->y = param2;
+			f4->z = param3;
+			f4->w = param4;
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);											// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, Slot);					// ピクセルシェーダー用の定数バッファを定数バッファレジスタ3にセット
+		}
+		// 3D空間に適用する場合の関数(引数に3D描画のラムダ式を代入)
+		void			Draw_lamda(std::function<void()> doing) const noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) {
+				doing();
+				return;
+			}
+			DxLib::SetUseVertexShader(this->m_VertexShaderhandle);											// 使用する頂点シェーダーをセット
+			DxLib::SetUsePixelShader(this->m_PixelShaderhandle);											// 使用するピクセルシェーダーをセット
+			DxLib::SetUseGeometryShader(this->m_GeometryShaderhandle);										// 使用するジオメトリシェーダーをセット
+			DxLib::MV1SetUseOrigShader(TRUE);
+			doing();
+			DxLib::MV1SetUseOrigShader(FALSE);
+			DxLib::SetUseVertexShader(InvalidID);
+			DxLib::SetUsePixelShader(InvalidID);
+			DxLib::SetUseGeometryShader(InvalidID);
+		}
+	};
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	//スクリーンバッファのつかいまわし
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	class PostPassScreenBufferPool : public Util::SingletonBase<PostPassScreenBufferPool> {
+	private:
+		friend class Util::SingletonBase<PostPassScreenBufferPool>;
+	private:
+		class PostPassScreenBuffer {
+			static const int			m_Size = 3;
+		private:
+			std::array<Util::ScreenHandle, m_Size>	m_Screen{};
+			int										m_xSize{};
+			int										m_ySize{};
+			int										m_ZBufferBitDepth{};
+			int										m_UsedLocal{};
+			int										m_Used{};
+			int										m_UnUseFrame{};
+			bool									m_isTrans{};
+			bool									m_isDepth{};
+			char		padding[6]{};
+		public:
+			PostPassScreenBuffer(int xsize, int ysize, bool trans, bool isDepth = false, int ZBufferBitDepth = InvalidID) noexcept {
+				this->m_xSize = xsize;
+				this->m_ySize = ysize;
+				this->m_isTrans = trans;
+				this->m_isDepth = isDepth;
+				this->m_ZBufferBitDepth = ZBufferBitDepth;
+				int PrevZBufferBitDepth{};
+				if (this->m_ZBufferBitDepth != InvalidID) {
+					PrevZBufferBitDepth = DxLib::GetCreateDrawValidGraphZBufferBitDepth();
+					DxLib::SetCreateDrawValidGraphZBufferBitDepth(this->m_ZBufferBitDepth);
+				}
+				for (auto& s : this->m_Screen) {
+					if (this->m_isDepth) {
+						s.MakeDepth(this->m_xSize, this->m_ySize);
+					}
+					else {
+						s.Make(this->m_xSize, this->m_ySize, this->m_isTrans);
+					}
+				}
+				if (this->m_ZBufferBitDepth != InvalidID) {
+					DxLib::SetCreateDrawValidGraphZBufferBitDepth(PrevZBufferBitDepth);
+				}
+				this->m_Used = 0;
+				this->m_UnUseFrame = 0;
+				ResetUseCount();
+			}
+			PostPassScreenBuffer(const PostPassScreenBuffer&) = delete;
+			PostPassScreenBuffer(PostPassScreenBuffer&&) = delete;
+			PostPassScreenBuffer& operator=(const PostPassScreenBuffer&) = delete;
+			PostPassScreenBuffer& operator=(PostPassScreenBuffer&&) = delete;
+			~PostPassScreenBuffer(void) noexcept {
+				for (auto& s : this->m_Screen) {
+					s.Dispose();
+				}
+			}
+		public:
+			const Util::ScreenHandle* PopBlankScreen(void) noexcept {
+				if (this->m_UsedLocal >= this->m_Size) {
+					MessageBox(NULL, "None Blank PostPassScreenBuffer", "", MB_OK);
+					exit(InvalidID);
+				}
+				auto* Ret = &this->m_Screen[static_cast<size_t>(this->m_UsedLocal)];
+				++this->m_Used;
+				++this->m_UsedLocal;
+				return Ret;
+			}
+			bool IsActive(void) const noexcept {
+				return this->m_UnUseFrame <= 5;//5フレーム以上使われていない
+			}
+			bool Equal(int xsize, int ysize, bool trans, bool isDepth, int ZBufferBitDepth) const noexcept {
+				return (
+					(this->m_xSize == xsize) &&
+					(this->m_ySize == ysize) &&
+					(this->m_isTrans == trans) &&
+					(this->m_isDepth == isDepth) &&
+					this->m_ZBufferBitDepth == ZBufferBitDepth
+					);
+			}
+			void ResetUseCount(void) noexcept {
+				this->m_UsedLocal = 0;
+			}
+		public:
+			void Update(void) noexcept {
+				if (this->m_Used != 0) {
+					this->m_Used = 0;
+					this->m_UnUseFrame = 0;
+				}
+				else {
+					++this->m_UnUseFrame;
+				}
+				ResetUseCount();
+			}
+		};
+	private:
+		std::vector<std::unique_ptr<PostPassScreenBuffer>>	m_ScreenBuffer;		// 描画スクリーン
+	private:
+		PostPassScreenBufferPool(void) noexcept {}
+		PostPassScreenBufferPool(const PostPassScreenBufferPool&) = delete;
+		PostPassScreenBufferPool(PostPassScreenBufferPool&&) = delete;
+		PostPassScreenBufferPool& operator=(const PostPassScreenBufferPool&) = delete;
+		PostPassScreenBufferPool& operator=(PostPassScreenBufferPool&&) = delete;
+		virtual ~PostPassScreenBufferPool(void) noexcept {}
+	public:
+		const std::unique_ptr<PostPassScreenBuffer>& GetBlankScreen(int xsize, int ysize, bool trans, bool isDepth = false, int ZBufferBitDepth = InvalidID) noexcept {
+			auto Find = std::find_if(this->m_ScreenBuffer.begin(), this->m_ScreenBuffer.end(), [&](const std::unique_ptr<PostPassScreenBuffer>& tgt) {
+				return  tgt->Equal(xsize, ysize, trans, isDepth, ZBufferBitDepth);
+				});
+			if (Find != this->m_ScreenBuffer.end()) {
+				return (*Find);
+			}
+			this->m_ScreenBuffer.emplace_back(std::make_unique<PostPassScreenBuffer>(xsize, ysize, trans, isDepth, ZBufferBitDepth));
+			return this->m_ScreenBuffer.back();
+		}
+		void ResetUseCount(int xsize, int ysize, bool trans, bool isDepth = false, int ZBufferBitDepth = InvalidID) noexcept {
+			for (auto& s : this->m_ScreenBuffer) {
+				if (s->Equal(xsize, ysize, trans, isDepth, ZBufferBitDepth)) {
+					s->ResetUseCount();
+				}
+			}
+		}
+	public:
+		void FirstUpdate(void) noexcept {
+			for (auto& s : this->m_ScreenBuffer) {
+				s->Update();
+			}
+			//使われていないスクリーンバッファは消す
+			for (size_t loop = 0, max = this->m_ScreenBuffer.size(); loop < max; ++loop) {
+				auto& s = this->m_ScreenBuffer[loop];
+				if (!s->IsActive()) {
+					s.reset();
+					std::swap(s, this->m_ScreenBuffer.back());
+					this->m_ScreenBuffer.pop_back();
+					--loop;
+					--max;
+				}
+			}
+		}
+	};
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	//ポストプロセス
+	/*------------------------------------------------------------------------------------------------------------------------------------------*/
+	class PostPassEffect : public Util::SingletonBase<PostPassEffect> {
+	private:
+		friend class Util::SingletonBase<PostPassEffect>;
+	public:
+		class Gbuffer {
+		public:
+			Gbuffer(void) noexcept {}
+			Gbuffer(const Gbuffer&) = delete;
+			Gbuffer(Gbuffer&&) = delete;
+			Gbuffer& operator=(const Gbuffer&) = delete;
+			Gbuffer& operator=(Gbuffer&&) = delete;
+			virtual ~Gbuffer(void) noexcept {}
+		private:
+			Util::ScreenHandle			m_ColorScreen;	// そのまま透過なしにしたスクリーン
+			Util::ScreenHandle			m_NormalScreen;	// 法線のGバッファ
+			Util::ScreenHandle			m_DepthScreen;	// 深度のGバッファ
+		public:
+			const auto& GetColorBuffer(void) const noexcept { return this->m_ColorScreen; }
+			const auto& GetNormalBuffer(void) const noexcept { return this->m_NormalScreen; }
+			const auto& GetDepthBuffer(void) const noexcept { return this->m_DepthScreen; }
+		public:
+			void		Load(int xsize, int ysize) noexcept {
+				auto Prev = DxLib::GetCreateDrawValidGraphZBufferBitDepth();
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(24);
+				this->m_ColorScreen.Make(xsize, ysize, false);
+				this->m_NormalScreen.Make(xsize, ysize, false);
+				this->m_DepthScreen.MakeDepth(xsize, ysize);
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(Prev);
+			}
+			void		Dispose(void) noexcept {
+				this->m_ColorScreen.Dispose();
+				this->m_NormalScreen.Dispose();
+				this->m_DepthScreen.Dispose();
+			}
+			void		Reset(void) noexcept {
+				this->m_ColorScreen.SetDraw_Screen();
+				this->m_NormalScreen.SetDraw_Screen();
+				this->m_NormalScreen.FillGraph(128, 128, 255);
+				this->m_DepthScreen.SetDraw_Screen();
+				this->m_DepthScreen.FillGraph(255, 0, 0);
+			}
+		};
+	public:
+		// ベース
+		class PostPassBase {
+		protected:
+			bool	m_PrevActive{ false };
+			char		padding[7]{};
+		public:
+			PostPassBase(void) noexcept {}
+			virtual ~PostPassBase(void) noexcept {}
+		protected:
+			virtual void Load_Sub(void) noexcept {}
+			virtual void Dispose_Sub(void) noexcept {}
+			virtual bool IsActive_Sub(void) noexcept { return true; }
+			virtual void SetEffect_Sub(Util::ScreenHandle*, Gbuffer*, const Camera::Camera3DInfo&) noexcept {}
+		public:
+			bool IsActive(void) noexcept { return IsActive_Sub(); }
+			void UpdateActive(bool active) noexcept {
+				if (this->m_PrevActive != active) {
+					this->m_PrevActive = active;
+					if (active) {
+						Load_Sub();
+					}
+					else {
+						Dispose_Sub();
+					}
+				}
+			}
+			void SetEffect(Util::ScreenHandle* TargetGraph, Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept {
+				if (IsActive()) {
+					SetEffect_Sub(TargetGraph, pGbuffer, CameraForDraw);
+				}
+			}
+		};
+	private:
+		//
+		class ShadowDraw {
+			static const int EXTEND = 2;
+		private:
+			Util::ScreenHandle			m_BaseShadowHandle;
+			Util::ScreenHandle			m_DepthBaseScreenHandle;
+			Util::ScreenHandle			m_DepthScreenHandle;
+			Util::ScreenHandle			m_DepthFarScreenHandle;
+
+			ShaderController			m_Shader;
+			ShaderController			m_ShaderRigid;
+			Util::VECTOR3D				m_ShadowVec{ Util::VECTOR3D::up() };
+			float						m_Scale{ 1.f };
+
+			bool						m_PrevShadow{ false };
+			char		padding[7]{};
+
+			std::array<Util::Matrix4x4, 2>	m_CamViewMatrix{};
+			std::array<Util::Matrix4x4, 2>	m_CamProjectionMatrix{};
+		public:
+			ShadowDraw(void) noexcept {
+				this->m_PrevShadow = false;
+				UpdateActive();
+			}
+			ShadowDraw(const ShadowDraw&) = delete;
+			ShadowDraw(ShadowDraw&&) = delete;
+			ShadowDraw& operator=(const ShadowDraw&) = delete;
+			ShadowDraw& operator=(ShadowDraw&&) = delete;
+			~ShadowDraw(void) noexcept {
+				if (this->m_PrevShadow) {
+					Dispose();
+				}
+			}
+		private:
+			void SetupCam(Util::VECTOR3D Center, float scale) const noexcept {
+				DxLib::ClearDrawScreen();
+				DxLib::SetupCamera_Ortho(30.f * scale);						// カメラのタイプを正射影タイプにセット、描画範囲も指定
+				DxLib::SetCameraNearFar(0.05f * scale, 60.f * scale);		// 描画する奥行き範囲をセット
+				// カメラの位置と注視点はステージ全体が見渡せる位置
+				auto Vec = this->m_ShadowVec;
+				if (Vec.x == 0.f && Vec.z == 0.f) {
+					Vec.z = (0.1f);
+				}
+				DxLib::SetCameraPositionAndTarget_UpVecY((Center - Vec.normalized() * (30.f * scale)).get(), Center.get());
+			}
+			void			Init(void) noexcept {
+				int xsizeEx = kWindowWidth / EXTEND;
+				int ysizeEx = kWindowHeight / EXTEND;
+
+				auto Prev = DxLib::GetCreateDrawValidGraphZBufferBitDepth();
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(24);
+
+				this->m_BaseShadowHandle.Make(xsizeEx, ysizeEx, TRUE);
+				int size = 2 << 11;
+				this->m_DepthBaseScreenHandle.Make(size, size, FALSE);			// 深度バッファ用の作成
+				this->m_DepthScreenHandle.MakeDepth(size, size);					// 深度バッファの作成
+				this->m_DepthFarScreenHandle.MakeDepth(size, size);				// 深度バッファの作成
+
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(Prev);
+
+				this->m_Shader.Init("CommonData/shader/VS_SoftShadow.vso", "CommonData/shader/PS_SoftShadow.pso");
+				this->m_ShaderRigid.Init("CommonData/shader/VS_SoftShadow_Rigid.vso", "CommonData/shader/PS_SoftShadow.pso");
+			}
+			void			Dispose(void) noexcept {
+				this->m_BaseShadowHandle.Dispose();
+				this->m_DepthBaseScreenHandle.Dispose();
+				this->m_DepthScreenHandle.Dispose();
+				this->m_DepthFarScreenHandle.Dispose();
+				this->m_Shader.Dispose();
+				this->m_ShaderRigid.Dispose();
+			}
+		public:
+			const auto& GetCamViewMatrix(bool isFar) const noexcept { return this->m_CamViewMatrix[static_cast<size_t>(isFar ? 1 : 0)]; }
+			const auto& GetCamProjectionMatrix(bool isFar) const noexcept { return this->m_CamProjectionMatrix[static_cast<size_t>(isFar ? 1 : 0)]; }
+			const auto& GetDepthScreen(void) const noexcept { return this->m_DepthScreenHandle; }
+			const auto& GetDepthFarScreen(void) const noexcept { return this->m_DepthFarScreenHandle; }//未使用
+		public:
+			void			SetVec(const Util::VECTOR3D& Vec) noexcept { this->m_ShadowVec = Vec; }
+			void			SetDraw(std::function<void()> doing_rigid, std::function<void()> doing, const Camera::Camera3DInfo& CameraForDraw) noexcept {
+				Camera::Camera3DInfo tmp_cam = CameraForDraw;
+
+				this->m_BaseShadowHandle.SetUseTextureToShader(0);				// 影用深度記録画像をテクスチャにセット
+				this->m_DepthScreenHandle.SetUseTextureToShader(1);
+				this->m_DepthFarScreenHandle.SetUseTextureToShader(2);
+				// 影の結果を出力
+				tmp_cam.SetCamInfo(tmp_cam.GetCamFov(), 0.01f * Scale3DRate, 30.f * Scale3DRate);
+				this->m_BaseShadowHandle.SetDraw_Screen();
+				tmp_cam.FlipCamInfo();
+				{
+					const float ShadowLevel = static_cast<float>(kShadowLevel);
+					this->m_Shader.SetPixelParam(3, ShadowLevel, this->m_Scale * 450.f, 1.f, 1.5f);
+					this->m_Shader.SetVertexCameraMatrix(4, GetCamViewMatrix(false), GetCamProjectionMatrix(false));
+					this->m_Shader.SetVertexCameraMatrix(5, GetCamViewMatrix(true), GetCamProjectionMatrix(true));
+					this->m_Shader.Draw_lamda(doing);
+					this->m_ShaderRigid.SetPixelParam(3, ShadowLevel, this->m_Scale * 450.f, 1.f, 1.5f);
+					this->m_ShaderRigid.SetVertexCameraMatrix(4, GetCamViewMatrix(false), GetCamProjectionMatrix(false));
+					this->m_ShaderRigid.SetVertexCameraMatrix(5, GetCamViewMatrix(true), GetCamProjectionMatrix(true));
+					this->m_ShaderRigid.Draw_lamda(doing_rigid);
+				}
+				DxLib::SetUseTextureToShader(1, InvalidID);				// 使用テクスチャの設定を解除
+				DxLib::SetUseTextureToShader(2, InvalidID);				// 使用テクスチャの設定を解除
+				// 後処理
+				this->m_BaseShadowHandle.GraphBlend(this->m_DepthBaseScreenHandle, 255, DX_GRAPH_BLEND_RGBA_SELECT_MIX,
+					DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_SRC_G, DX_RGBA_SELECT_SRC_R);
+			}
+			void			SetActive(bool shadow) noexcept {
+				if (this->m_PrevShadow != shadow) {
+					this->m_PrevShadow = shadow;
+					if (shadow) {
+						Init();
+					}
+					else {
+						Dispose();
+					}
+				}
+			}
+			bool			UpdateActive(void) noexcept {
+				bool shadow = kShadowLevel > 0;
+				if (this->m_PrevShadow != shadow) {
+					SetActive(shadow);
+					if (shadow) {
+						return true;
+					}
+				}
+				return false;
+			}
+		public:
+			void			Update(std::function<void()> Shadowdoing, Util::VECTOR3D Center, float Scale) noexcept {
+				this->m_Scale = Scale;
+				// 影用の深度記録画像の準備を行う
+				this->m_DepthBaseScreenHandle.SetRenderTargetToShader(0);
+				DxLib::SetRenderTargetToShader(1, InvalidID);
+				this->m_DepthScreenHandle.SetRenderTargetToShader(2);
+				{
+					SetupCam(Center, this->m_Scale * Scale3DRate);
+					this->m_CamViewMatrix[0] = DxLib::GetCameraViewMatrix();
+					this->m_CamProjectionMatrix[0] = DxLib::GetCameraProjectionMatrix();
+					Shadowdoing();
+				}
+				DxLib::SetRenderTargetToShader(0, InvalidID);
+				DxLib::SetRenderTargetToShader(1, InvalidID);
+				DxLib::SetRenderTargetToShader(2, InvalidID);
+			}
+			void			UpdateFar(std::function<void()> Shadowdoing, Util::VECTOR3D Center, float Scale) noexcept {
+				// 影用の深度記録画像の準備を行う
+				this->m_DepthBaseScreenHandle.SetRenderTargetToShader(0);
+				DxLib::SetRenderTargetToShader(1, InvalidID);
+				this->m_DepthFarScreenHandle.SetRenderTargetToShader(2);
+				{
+					SetupCam(Center, Scale * Scale3DRate);
+					this->m_CamViewMatrix[1] = DxLib::GetCameraViewMatrix();
+					this->m_CamProjectionMatrix[1] = DxLib::GetCameraProjectionMatrix();
+					Shadowdoing();
+				}
+				DxLib::SetRenderTargetToShader(0, InvalidID);
+				DxLib::SetRenderTargetToShader(1, InvalidID);
+				DxLib::SetRenderTargetToShader(2, InvalidID);
+			}
+			void			Draw(void) noexcept {
+				DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 128);
+				this->m_BaseShadowHandle.DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, true);
+				DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
+				//this->m_DepthBaseScreenHandle.DrawExtendGraph(0, 0,1080,1080, true);
+			}
+		};
+		//
+		struct DoFParam {
+			float						m_near{ 0.f };
+			float						m_far{ 0.f };
+			float						m_near_Max{ 0.f };
+			float						m_far_Min{ 0.f };
+		public:
+			void			Reset(void) noexcept {
+				this->m_near = 0.f;
+				this->m_far = 0.f;
+				this->m_near_Max = 0.f;
+				this->m_far_Min = 0.f;
+			}
+		};
+		struct ScopeParam {
+			bool						m_IsActive{ false };
+			char		padding[3]{};
+			float						m_Xpos{ 0.f };
+			float						m_Ypos{ 0.f };
+			float						m_Radius{ 0.f };
+			float						m_Zoom{ 0.f };
+		public:
+			void			Reset(void) noexcept {
+				this->m_IsActive = false;
+				this->m_Zoom = 1.f;
+			}
+		};
+		class GodRayParam {
+			float						m_GodRayPer{ 0.5f };
+			float						m_GodRayPerByPostPass{ 1.f };
+		public:
+			auto			GetGodRayPerRet(void) const noexcept { return this->m_GodRayPer * this->m_GodRayPerByPostPass; }
+			auto			IsActive(void) const noexcept { return this->m_GodRayPer > 0.f; }
+		public:
+			void			SetGodRayPer(float value) noexcept { this->m_GodRayPer = value; }
+			void			SetGodRayPerByPostPass(float value) noexcept {
+				Util::Easing(&this->m_GodRayPerByPostPass, value, 0.995f);
+			}
+		};
+		struct ColorParam {
+			int							m_InColorPerMin = 20;
+			int							m_InColorPerMax = 255;
+			float						m_InColorGamma = 1.1f;
+		};
+	private:
+		std::array<std::unique_ptr<PostPassBase>, 16>	m_PostPass;
+		//
+		std::unique_ptr<ShadowDraw>	m_ShadowDraw;
+		float						m_ShadowScale{ 1.f };
+		bool						m_ShadowFarChange{ false };
+		bool						m_IsActiveGBuffer{ false };
+		char		padding[2]{};
+		Util::ScreenHandle			m_BufferScreen;	// 描画スクリーン
+
+		Util::ScreenHandle			m_DepthColorScreen;	// 描画スクリーン
+		Util::ScreenHandle			m_DepthNormalScreen;	// 描画スクリーン
+		Util::ScreenHandle			m_DepthBufferScreen;	// 描画スクリーン
+		Util::ScreenHandle			m_DepthBufferScreen2;	// 描画スクリーン
+		Gbuffer						m_Gbuffer;
+		Util::Matrix4x4				m_CamViewMat{};
+		Util::Matrix4x4				m_CamProjectionMat{};
+		ColorParam					m_ColorParam{};
+		DoFParam					m_DoFParam{};
+		ScopeParam					m_ScopeParam{};
+		float						m_BlackOutParamPer{ 0.f };
+		float						m_AberrationPower{ 1.f };
+		float						m_DistortionPer{ 120.f };
+		GodRayParam					m_GodRayParam{};
+		Util::VECTOR3D				m_AmbientLightVec{};
+		Util::ScreenHandle			m_DepthDiff;
+		Shader2DController			m_Shader;
+	public:
+		const auto&		GetBufferScreen(void) const noexcept { return this->m_BufferScreen; }
+		const auto&		GetAmbientLightVec(void) const noexcept { return this->m_AmbientLightVec; }
+		const auto&		GetCamViewMat(void) const noexcept { return this->m_CamViewMat; }
+		const auto&		GetCamProjectionMat(void) const noexcept { return this->m_CamProjectionMat; }
+		const auto&		GetShadowDraw(void) const noexcept { return this->m_ShadowDraw; }
+		const auto&		GetDoFParam(void) const noexcept { return this->m_DoFParam; }
+		const auto&		GetScopeParam(void) const noexcept { return this->m_ScopeParam; }
+		const auto&		GetBlackOutParamPer(void) const noexcept { return this->m_BlackOutParamPer; }
+		const auto&		GetGodRayParam(void) const noexcept { return this->m_GodRayParam; }
+		const auto&		GetAberrationPower(void) const noexcept { return this->m_AberrationPower; }
+		const auto&		GetDistortionPer(void) const noexcept { return this->m_DistortionPer; }
+	public:
+		auto&			SetScopeParam(void) noexcept { return this->m_ScopeParam; }
+		void			SetAberrationPower(float value) noexcept { this->m_AberrationPower = value; }
+		void			SetDistortionPer(float value) noexcept { this->m_DistortionPer = value; }
+		void			SetBlackOutParamPer(float value) noexcept { this->m_BlackOutParamPer = value; }
+		void			SetGodRayPerByPostPass(float value) noexcept { this->m_GodRayParam.SetGodRayPerByPostPass(value); }
+		void			SetGodRayPer(float value) noexcept { this->m_GodRayParam.SetGodRayPer(value); }
+		void			SetShadowScale(float value) noexcept { this->m_ShadowScale = value; }
+		// ボケ始める場所を指定(完全にボケるのはニアファーの限度)
+		void			SetDoFNearFar(float near_d, float far_d, float near_m, float far_m) noexcept {
+			this->m_DoFParam.m_near = near_d;
+			this->m_DoFParam.m_far = far_d;
+			this->m_DoFParam.m_near_Max = near_m;
+			this->m_DoFParam.m_far_Min = far_m;
+		}
+		//
+		void			SetLevelFilter(int inMin, int inMax, float gamma) noexcept {
+			this->m_ColorParam.m_InColorPerMin = std::clamp(inMin, 0, 255);
+			this->m_ColorParam.m_InColorPerMax = std::clamp(inMax, 0, 255);
+			this->m_ColorParam.m_InColorGamma = std::max(1.f, gamma);
+		}
+		void			ResetAllParams(void) noexcept {
+			this->m_ScopeParam.Reset();
+			SetAberrationPower(1.f);
+			SetDistortionPer(1.f);
+			SetBlackOutParamPer(0.f);
+			SetGodRayPerByPostPass(0.f);
+			SetShadowScale(1.f);
+			SetLevelFilter(0, 255, 1.f);
+		}
+	private:
+		PostPassEffect(void) noexcept;
+		PostPassEffect(const PostPassEffect&) = delete;
+		PostPassEffect(PostPassEffect&&) = delete;
+		PostPassEffect& operator=(const PostPassEffect&) = delete;
+		PostPassEffect& operator=(PostPassEffect&&) = delete;
+		virtual ~PostPassEffect(void) noexcept {
+			Dispose();
+		}
+	private:
+		void		Init(void) noexcept {
+			PostPassScreenBufferPool::Create();
+			//
+			this->m_ShadowDraw = std::make_unique<ShadowDraw>();
+		}
+		void		Dispose(void) noexcept {
+			this->m_DepthColorScreen.Dispose();
+			this->m_DepthNormalScreen.Dispose();
+			this->m_DepthBufferScreen.Dispose();
+			this->m_DepthBufferScreen2.Dispose();
+			this->m_DepthDiff.Dispose();
+			this->m_BufferScreen.Dispose();
+
+			this->m_Shader.Dispose();
+
+			PostPassScreenBufferPool::Release();
+			// ポストエフェクト
+			for (auto& P : this->m_PostPass) {
+				if (!P) { continue; }
+				P.reset();
+			}
+			this->m_ShadowDraw.reset();
+		}
+	private:
+		void		UpdateActiveGBuffer(bool ActiveGBuffer) noexcept {
+			if (this->m_IsActiveGBuffer != ActiveGBuffer) {
+				this->m_IsActiveGBuffer = ActiveGBuffer;
+				if (this->m_IsActiveGBuffer) {
+					this->m_Gbuffer.Load(kWindowWidth, kWindowHeight);
+				}
+				else {
+					this->m_Gbuffer.Dispose();
+				}
+			}
+		}
+		void		UpdateBuffer(void) noexcept {
+			bool ActiveGBuffer = false;
+			for (auto& P : this->m_PostPass) {
+				if (!P) { continue; }
+				if (!P->IsActive()) { continue; }
+				ActiveGBuffer = true;
+				break;
+			}
+			UpdateActiveGBuffer(ActiveGBuffer);
+			for (auto& P : this->m_PostPass) {
+				if (!P) { continue; }
+				P->UpdateActive(P->IsActive());
+			}
+		}
+	public:
+		//
+		void		SetAmbientLight(const Util::VECTOR3D& AmbientLightVec) noexcept {
+			this->m_AmbientLightVec = AmbientLightVec;
+			this->m_ShadowDraw->SetVec(this->m_AmbientLightVec);
+		}
+		//
+		void		UpdateShadowActive(void) noexcept {
+			if (this->m_ShadowDraw->UpdateActive()) {
+				SetShadowFarChange();
+			}
+		}
+		void		SetShadowFarChange(void) noexcept { this->m_ShadowFarChange = true; }
+		bool		PopShadowFarChange(void) noexcept {
+			if (this->m_ShadowFarChange) {
+				this->m_ShadowFarChange = false;
+				return true;
+			}
+			return false;
+		}
+		void		Update_Shadow(std::function<void()> doing, const Util::VECTOR3D& CenterPos, bool IsFar) noexcept {
+			// 影用の深度記録画像の準備を行う
+			if (!IsFar) {
+				this->m_ShadowDraw->Update(doing, CenterPos, this->m_ShadowScale);
+			}
+			else {
+				this->m_ShadowDraw->UpdateFar(doing, CenterPos, this->m_ShadowScale * 2.f);
+			}
+		}
+		void		SetDrawShadow(std::function<void()> setshadowdoing_rigid, std::function<void()> setshadowdoing, const Camera::Camera3DInfo& CameraForDraw) noexcept {
+			// 影画像の用意
+			this->m_ShadowDraw->SetDraw(setshadowdoing_rigid, setshadowdoing, CameraForDraw);
+		}
+		void		SetDepthDraw(std::function<void()> done, const Camera::Camera3DInfo& CameraForDraw) noexcept {
+			if (!kSilhouette) { return; }
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			this->m_DepthBufferScreen.SetDraw_Screen();
+			this->m_DepthBufferScreen.FillGraph(0, 0, 0);
+			// カラーバッファを描画対象0に、法線バッファを描画対象1に設定
+			this->m_DepthColorScreen.SetRenderTargetToShader(0);
+			this->m_DepthNormalScreen.SetRenderTargetToShader(1);
+			this->m_DepthBufferScreen.SetRenderTargetToShader(2);
+			DxLib::ClearDrawScreenZBuffer();
+			CameraForDraw.FlipCamInfo();
+			DxLib::SetCameraNearFar(0.1f * Scale3DRate, 50.f * Scale3DRate);
+			{
+				done();
+			}
+			DxLib::SetRenderTargetToShader(0, InvalidID);
+			DxLib::SetRenderTargetToShader(1, InvalidID);
+			DxLib::SetRenderTargetToShader(2, InvalidID);
+		}
+		//
+		void		StartDraw(const Camera::Camera3DInfo& CameraForDraw) noexcept {
+			// リセット
+			if (this->m_IsActiveGBuffer) {
+				this->m_Gbuffer.Reset();
+			}
+			// カメラ
+			this->m_CamViewMat = CameraForDraw.GetViewMatrix();
+			this->m_CamProjectionMat = CameraForDraw.GetProjectionMatrix();
+		}
+		void		DrawGBuffer(float near_len, float far_len, std::function<void()> done, const Camera::Camera3DInfo& CameraForDraw) noexcept {
+			// カラーバッファを描画対象0に、法線バッファを描画対象1に設定
+			this->m_BufferScreen.SetRenderTargetToShader(0);
+			if (this->m_IsActiveGBuffer) {
+				this->m_Gbuffer.GetNormalBuffer().SetRenderTargetToShader(1);
+				this->m_Gbuffer.GetDepthBuffer().SetRenderTargetToShader(2);
+			}
+			DxLib::ClearDrawScreenZBuffer();
+			CameraForDraw.FlipCamInfo();
+			DxLib::SetCameraNearFar(near_len, far_len);
+			{
+				done();
+			}
+			DxLib::SetRenderTargetToShader(0, InvalidID);
+			if (this->m_IsActiveGBuffer) {
+				DxLib::SetRenderTargetToShader(1, InvalidID);
+				DxLib::SetRenderTargetToShader(2, InvalidID);
+			}
+		}
+		void		EndDraw(const Camera::Camera3DInfo& CameraForDraw) noexcept {
+			this->m_BufferScreen.SetDraw_Screen(false);
+			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+			// 影
+			if (kShadowLevel > 0) {
+				this->m_ShadowDraw->Draw();
+			}
+			// 色味補正
+			this->m_BufferScreen.GraphFilter(DX_GRAPH_FILTER_LEVEL, this->m_ColorParam.m_InColorPerMin, this->m_ColorParam.m_InColorPerMax, static_cast<int>(this->m_ColorParam.m_InColorGamma * 100), 0, 255);
+			// ポストプロセス
+			ScreenBufferPool->FirstUpdate();
+			if (this->m_IsActiveGBuffer) {
+				for (auto& P : this->m_PostPass) {
+					if (!P) { continue; }
+					if (!P->IsActive()) { continue; }
+					this->m_Gbuffer.GetColorBuffer().GraphFilterBlt(this->m_BufferScreen, DX_GRAPH_FILTER_DOWN_SCALE, 1);
+					P->SetEffect(&this->m_BufferScreen, &this->m_Gbuffer, CameraForDraw);
+				}
+			}
+			//深度による描画
+			{
+				if (!kSilhouette) { return; }
+				if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+				static const int EXTEND = 4;
+
+				int xsizeEx = kWindowWidth;
+				int ysizeEx = kWindowHeight;
+
+				this->m_DepthBufferScreen2.GraphFilterBlt(this->m_Gbuffer.GetDepthBuffer(), DX_GRAPH_FILTER_DOWN_SCALE, EXTEND);
+
+				this->m_DepthDiff.SetDraw_Screen();
+				this->m_DepthBufferScreen.SetUseTextureToShader(0);
+				this->m_DepthBufferScreen2.SetUseTextureToShader(1);
+				{
+					this->m_Shader.SetDispSize(xsizeEx, ysizeEx);
+					this->m_Shader.Draw();
+				}
+				DxLib::SetUseTextureToShader(0, InvalidID);				// 使用テクスチャの設定を解除
+				DxLib::SetUseTextureToShader(1, InvalidID);				// 使用テクスチャの設定を解除
+				this->m_DepthDiff.GraphFilter(DX_GRAPH_FILTER_GAUSS, 16, 1000);
+				//pScreenBuffer->GraphFilter(DX_GRAPH_FILTER_BILATERAL_BLUR);
+				this->m_BufferScreen.SetDraw_Screen(false);
+				{
+					SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+					DxLib::SetDrawBright(0, 128, 0);
+					this->m_DepthDiff.DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, true);
+					DxLib::SetDrawBright(255, 255, 255);
+					SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
+				}
+			}
+		}
+	public:
+		void		Reset(void) noexcept {
+			UpdateActiveGBuffer(false);
+			for (auto& P : this->m_PostPass) {
+				if (!P) { continue; }
+				P->UpdateActive(false);
+			}
+			this->m_ShadowDraw->SetActive(false);
+			UpdateBuffer();
+			ResetAllParams();
+			UpdateShadowActive();
+
+			this->m_BufferScreen.Dispose();
+
+			{
+				auto Prev = DxLib::GetCreateDrawValidGraphZBufferBitDepth();
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(24);
+				this->m_BufferScreen.Make(kWindowWidth, kWindowHeight, true);
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(Prev);
+			}
+
+			this->m_DepthColorScreen.Dispose();
+			this->m_DepthNormalScreen.Dispose();
+			this->m_DepthBufferScreen.Dispose();
+			this->m_DepthBufferScreen2.Dispose();
+			this->m_DepthDiff.Dispose();
+			this->m_Shader.Dispose();
+
+			if (kSilhouette) {
+				static const int EXTEND = 4;
+
+				int xsizeEx = kWindowWidth / EXTEND;
+				int ysizeEx = kWindowHeight / EXTEND;
+				auto Prev = DxLib::GetCreateDrawValidGraphZBufferBitDepth();
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(24);
+				this->m_DepthColorScreen.Make(xsizeEx, ysizeEx);
+				this->m_DepthNormalScreen.Make(xsizeEx, ysizeEx);
+				this->m_DepthBufferScreen.MakeDepth(xsizeEx, ysizeEx);
+				this->m_DepthBufferScreen2.MakeDepth(xsizeEx, ysizeEx);
+				this->m_DepthDiff.Make(kWindowWidth, kWindowHeight, true);
+				DxLib::SetCreateDrawValidGraphZBufferBitDepth(Prev);
+				this->m_Shader.Init("CommonData/shader/PS_Depth.pso");
+			}
+		}
+	};
 };
  
  
@@ -6636,6 +9497,7 @@ public:
 		UpdateSub();
 		m_Camera3D.Update();
 	}
+	virtual void DrawBG() = 0;
 	virtual void Draw() = 0;
 	virtual void Dispose() = 0;
 };
@@ -7073,8 +9935,8 @@ namespace Util {
 	}
 }
 
-constexpr int kWindowWidth = 1280;
-constexpr int kWindowHeight = 720;
+constexpr int kWindowWidth = 1920;
+constexpr int kWindowHeight = 1080;
 
 class Manager {
 public:
@@ -7093,7 +9955,11 @@ public:
 		DxLib::SetUseDirectInputFlag(TRUE);
 		DxLib::SetDirectInputMouseMode(TRUE);
 		DxLib::SetWindowSizeChangeEnableFlag(FALSE, FALSE);
-		DxLib::SetWaitVSyncFlag(TRUE);
+		DxLib::SetWaitVSyncFlag(false);
+
+		DxLib::SetUseDirect3DVersion(DX_DIRECT3D_11);
+		DxLib::SetUsePixelLighting(TRUE);
+		DxLib::Set3DSoundOneMetre(1.0f);									// 
 
 		DxLib::SetMainWindowText("test");
 

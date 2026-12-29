@@ -46,7 +46,7 @@ enum class CharaBone {
 	SlingPos, SlingZVec, SlingYVec, // スリング（銃を吊るす位置・向き）用ダミーボーン
 	RightArm, RightArm2, RightWrist,
 	LeftArm, LeftArm2, LeftWrist,
-	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
+	LeftP, RightP,				   // 外部親（弾薬などを保持する基準ボーン）
 	RightEye,
 	UpperBody, UpperBody2, Neck, Head, Eyes,
 	BottomBody,

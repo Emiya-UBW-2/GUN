@@ -31,7 +31,7 @@ enum class GunBone {
 	Center,
 	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
 	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
+	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,			// 照準、銃口、排莢口、マガジン位置
 
 	Pomp,
 	Roading,
@@ -63,7 +63,7 @@ static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = 
 template<class BoneT>
 class ModelBase {
 public:
-	Draw::MV1 model;
+	Util::MV1 model;
 	std::vector<BoneInfo> m_BoneInfo;
 private:
 	virtual size_t GetBoneNum() const noexcept = 0;
@@ -87,8 +87,8 @@ public:
 
 	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
 	void Load(const char* filePath) {
-		Draw::MV1::Load(filePath, &model);
-		Draw::MV1::SetAnime(&model, model);
+		Util::MV1::Load(filePath, &model);
+		Util::MV1::SetAnime(&model, model);
 
 		size_t num = GetBoneNum();
 		if (num > 0 && GetBoneNameStr(0)) {
