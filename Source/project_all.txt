@@ -50,21 +50,21 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					//Pos.z = 0.f;
 					PostPassParts->Update_Shadow(
 						[&]() {
-							scene->Draw();
+							scene->DrawShadow();
 						},
 						Pos, true);
 				}
 				PostPassParts->Update_Shadow(
 					[&]() {
-						scene->Draw();
+						scene->DrawShadow();
 					},
 					scene->GetCamera3D().GetCameraForDraw().GetCamPos(), false);
 				PostPassParts->SetDrawShadow(
 					[&]() {
-						//scene->Draw();
+						//scene->DrawShadow()
 					},
 					[&]() {
-						scene->Draw();
+						scene->DrawShadow();
 					},
 					scene->GetCamera3D().GetCameraForDraw());
 			}
@@ -329,7 +329,7 @@ void MorphEditorUI::Init() {
 	constexpr int kSliderCol1X = kSliderCol2X - kSliderW - 10;
 
 	m_sliders = {
-		MorphSlider("Sling",    "Sling",    kSliderCol1X, 20,  kSliderW),
+		MorphSlider("Sling",	"Sling",	kSliderCol1X, 20,  kSliderW),
 		MorphSlider("RightGun", "RightGun", kSliderCol1X, 42,  kSliderW),
 		MorphSlider("LeftGun",  "LeftGun",  kSliderCol1X, 64,  kSliderW),
 
@@ -1433,6 +1433,8 @@ public:
 		// UI描画
 		editorUi.Draw(m_CharaMotion, chara, GetCurrentFrame());
 	}
+	void DrawShadow() override {
+	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存
 		m_CharaMotion.Save(BaseAnimPath);
@@ -1474,7 +1476,7 @@ public:
 
 // モーフ値調整用スライダーUI
 class MorphSlider {
-	std::string m_label;     // 表示名
+	std::string m_label;	 // 表示名
 	std::string m_trackName; // m_animList 内のトラック名（指の場合は "14"~"23"）
 	int m_x, m_y, m_w, m_h;
 	float m_minVal, m_maxVal;
@@ -1600,7 +1602,7 @@ class MorphEditorUI {
 public:
 	struct UpdateResult {
 		bool rightClickedOnUi = false; // UI上で右クリックが消費されたか（カメラ回転の抑止判定用）
-		bool stopPlayback = false;     // UI操作やUndoにより再生を一時停止すべきか
+		bool stopPlayback = false;	 // UI操作やUndoにより再生を一時停止すべきか
 	};
 
 	MorphEditorUI() = default;
@@ -1637,6 +1639,14 @@ class Game :public SceneBase {
 	int m_PrevMouseX = 0, m_PrevMouseY = 0;
 	bool m_IsCameraRotating = false;
 	float m_XRad = 0.f, m_YRad = 0.f;
+
+
+	Util::ShaderController m_GrassShader;
+	Util::GraphHandle      m_GrassTex;
+	int                    m_GrassVertexBuf = InvalidID;
+	int                    m_GrassIndexBuf = InvalidID;
+	int                    m_GrassQuadCount = 0;
+	float                  m_GrassTime = 0.f; 
 public:
 	Game() {}
 	virtual ~Game() {}
@@ -1645,8 +1655,67 @@ public:
 		chara.LoadChara();
 		//マップロード
 		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
-		m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
+		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
 		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
+
+		m_GrassShader.Init("data/shader/VS_Grass.vso", "data/shader/PS_Grass.pso");
+		m_GrassTex.Load("data/Grass/branch.dds");
+		{
+			Util::MV1 emitterMesh;
+			Util::MV1::Load("data/Grass/grass_ground.mv1", &emitterMesh);
+			MV1SetupReferenceMesh(emitterMesh.get(), -1, TRUE);
+			auto refMesh = MV1GetReferenceMesh(emitterMesh.get(), -1, TRUE);
+
+			std::vector<DxLib::VERTEX3D> vertices;
+			std::vector<unsigned short>  indices;
+			vertices.reserve(refMesh.PolygonNum * 4);
+			indices.reserve(refMesh.PolygonNum * 6);
+
+			for (int i = 0; i < refMesh.PolygonNum; ++i) {
+				const auto& poly = refMesh.Polygons[i];
+				VECTOR p0 = refMesh.Vertexs[poly.VIndex[0]].Position;
+				VECTOR p1 = refMesh.Vertexs[poly.VIndex[1]].Position;
+				VECTOR p2 = refMesh.Vertexs[poly.VIndex[2]].Position;
+				VECTOR root = VScale(VAdd(VAdd(p0, p1), p2), 1.0f / 3.0f);
+
+				float rnd = static_cast<float>((i * 73 + 19) % 100) / 100.0f;
+				int   scale = static_cast<int>(((i * 37 + 11) % 100) * 255 / 100);
+				bool  flipU = (i % 2 == 0);
+				float u0 = flipU ? 1.0f : 0.0f;
+				float u1 = flipU ? 0.0f : 1.0f;
+
+				unsigned short baseIdx = static_cast<unsigned short>(vertices.size());
+				const float cx[4] = { -0.5f,  0.5f, -0.5f,  0.5f };
+				const float cy[4] = { 0.0f,  0.0f,  1.0f,  1.0f };
+				const float cu[4] = { u0,    u1,    u0,    u1 };
+				const float cv[4] = { 1.0f,  1.0f,  0.0f,  0.0f };
+
+				for (int v = 0; v < 4; ++v) {
+					DxLib::VERTEX3D vert{};
+					vert.pos = root;
+					vert.norm = VGet(cx[v], cy[v], rnd);
+					vert.dif = GetColorU8(255, 255, 255, scale);
+					vert.u = cu[v];
+					vert.v = cv[v];
+					vertices.push_back(vert);
+				}
+				indices.push_back(baseIdx + 0);
+				indices.push_back(baseIdx + 1);
+				indices.push_back(baseIdx + 2);
+				indices.push_back(baseIdx + 2);
+				indices.push_back(baseIdx + 1);
+				indices.push_back(baseIdx + 3);
+			}
+			MV1TerminateReferenceMesh(emitterMesh.get(), -1, TRUE);
+
+			m_GrassQuadCount = refMesh.PolygonNum;
+			if (m_GrassQuadCount > 0) {
+				m_GrassVertexBuf = DxLib::CreateVertexBuffer(static_cast<int>(vertices.size()), DX_VERTEX_TYPE_NORMAL_3D);
+				DxLib::SetVertexBufferData(0, vertices.data(), static_cast<int>(vertices.size()), m_GrassVertexBuf);
+				m_GrassIndexBuf = DxLib::CreateIndexBuffer(static_cast<int>(indices.size()), DX_INDEX_TYPE_16BIT);
+				DxLib::SetIndexBufferData(0, indices.data(), static_cast<int>(indices.size()), m_GrassIndexBuf);
+			}
+		}
 	}
 	void StartUpdate() override {
 		chara.Init();
@@ -1686,6 +1755,8 @@ public:
 				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
 			}
 		}
+		//
+		m_GrassTime += 1.f / 60.f;
 		// 影をセット
 		auto* PostPassParts = Util::PostPassEffect::Instance();
 		//PostPassParts->SetShadowFarChange();
@@ -1706,14 +1777,34 @@ public:
 		SetUseLighting(true);
 	}
 	void Draw() override {
-		m_Map.DrawModel();
 		chara.Draw();
+		m_Map.DrawModel();
 
-		//
+		bool isMidPass = (DxLib::GetCameraNear() >= m_Camera3D.GetCameraForDraw().GetCamNear() * 0.9f) &&
+			(DxLib::GetCameraNear() < m_Camera3D.GetCameraForDraw().GetCamFar() * 0.9f);
+		if (m_GrassQuadCount > 0 && isMidPass) {
+			auto camPos = m_Camera3D.GetCameraForDraw().GetCamPos();
+			m_GrassShader.SetVertexParam(4, camPos.x, camPos.y, camPos.z, m_GrassTime);
+			m_GrassShader.SetVertexParam(5, 0.707f, 0.707f, 0.25f, 0.8f * Scale3DRate);
 
-		//DrawLine(1280 / 2, 720 / 2, 1280 / 2, 720, GetColor(0, 255, 0));
+			DxLib::SetUseBackCulling(FALSE);
+			m_GrassTex.SetUseTextureToShader(0);
+
+			m_GrassShader.Draw_lamda([&]() {
+				DxLib::DrawPrimitiveIndexed3DToShader_UseVertexBuffer(m_GrassVertexBuf, m_GrassIndexBuf, DX_PRIMTYPE_TRIANGLELIST);
+				});
+
+			DxLib::SetUseTextureToShader(0, InvalidID);
+			DxLib::SetUseBackCulling(TRUE);
+		}
+	}
+	void DrawShadow() override {
+		chara.Draw();
+		m_Map.DrawModel();
 	}
 	void Dispose() override {
+		if (m_GrassVertexBuf != InvalidID) { DxLib::DeleteVertexBuffer(m_GrassVertexBuf); m_GrassVertexBuf = InvalidID; }
+		if (m_GrassIndexBuf != InvalidID) { DxLib::DeleteIndexBuffer(m_GrassIndexBuf);   m_GrassIndexBuf = InvalidID; }
 	}
 };
  
@@ -2455,7 +2546,7 @@ inline const std::array<FingerAnimInfo, 10> kFingerList = { {
 	{ CharaBone::LeftThumb1,   CharaBone::LeftThumb2,   19, VNorm(VGet(0.f, -0.5f, -1.f)) },
 	{ CharaBone::LeftIndex1,   CharaBone::LeftIndex3,   20, VGet(0.f,  0.f,  -1.f) },
 	{ CharaBone::LeftMiddle1,  CharaBone::LeftMiddle3,  21, VGet(0.f,  0.f,  -1.f) },
-	{ CharaBone::LeftRing1,    CharaBone::LeftRing3,    22, VGet(0.f,  0.f,  -1.f) },
+	{ CharaBone::LeftRing1,	CharaBone::LeftRing3,	22, VGet(0.f,  0.f,  -1.f) },
 	{ CharaBone::LeftLittle1,  CharaBone::LeftLittle3,  23, VGet(0.f,  0.f,  -1.f) },
 } };
 
@@ -2865,7 +2956,7 @@ enum class CharaBone {
 	SlingPos, SlingZVec, SlingYVec, // スリング（銃を吊るす位置・向き）用ダミーボーン
 	RightArm, RightArm2, RightWrist,
 	LeftArm, LeftArm2, LeftWrist,
-	LeftP, RightP,                   // 外部親（弾薬などを保持する基準ボーン）
+	LeftP, RightP,				   // 外部親（弾薬などを保持する基準ボーン）
 	RightEye,
 	UpperBody, UpperBody2, Neck, Head, Eyes,
 	BottomBody,
@@ -3722,7 +3813,7 @@ enum class GunBone {
 	Center,
 	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
 	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,            // 照準、銃口、排莢口、マガジン位置
+	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,			// 照準、銃口、排莢口、マガジン位置
 
 	Pomp,
 	Roading,
@@ -4354,8 +4445,8 @@ namespace Util {
 				}
 				pScreenBuffer2->GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 150);
 				TargetGraph->SetDraw_Screen(false);
+				//TargetGraph->SetDraw_Screen();
 				{
-					TargetGraph->DrawGraph(0, 0, true);
 					pScreenBuffer2->DrawGraph(0, 0, true);
 				}
 				ScreenBufferPool->ResetUseCount(xsizeEx, ysizeEx, true);
@@ -5972,7 +6063,7 @@ namespace Camera {
 			DxLib::MATRIX mat_view;					// ビュー行列
 			DxLib::VECTOR vec_from = this->m_pos.get();		// カメラの位置
 			DxLib::VECTOR vec_lookat = this->m_vec.get();  // カメラの注視点
-			DxLib::VECTOR vec_up = this->m_up.get();    // カメラの上方向
+			DxLib::VECTOR vec_up = this->m_up.get();	// カメラの上方向
 			CreateLookAtMatrix(&mat_view, &vec_from, &vec_lookat, &vec_up);
 			return mat_view;
 		}
@@ -6861,7 +6952,7 @@ namespace Util {
 		XINPUT_BUTTON_X,			//□
 		XINPUT_BUTTON_A,		 	//×
 		XINPUT_BUTTON_B,		 	//〇
-		XINPUT_BUTTON_Y,     		//△
+		XINPUT_BUTTON_Y,	 		//△
 		XINPUT_BUTTON_LEFT_SHOULDER,
 		XINPUT_BUTTON_RIGHT_SHOULDER,
 		0xF100, 	//L2
@@ -8159,6 +8250,7 @@ namespace Util {
 		void			ResetFrameUserLocalMatrix(int frame) const noexcept { MV1ResetFrameUserLocalMatrix(Util::DXHandle::get(), frame); }
 		// Material
 		void			SetMaterialDrawAlphaTestAll(bool Enable, int mode, int param) const noexcept { MV1SetMaterialDrawAlphaTestAll(Util::DXHandle::get(), Enable ? TRUE : FALSE, mode, param); }
+		void			SetMaterialDrawAlphaTest(int matrix, bool Enable, int mode, int param) const noexcept { MV1SetMaterialDrawAlphaTest(Util::DXHandle::get(), matrix, Enable ? TRUE : FALSE, mode, param); }
 		void			SetMaterialTypeAll(int mode) const noexcept { MV1SetMaterialTypeAll(Util::DXHandle::get(), mode); }
 		void			SetMaterialDifColor(int material, COLOR_F color) const noexcept { MV1SetMaterialDifColor(Util::DXHandle::get(), material, color); }
 		void			SetMaterialSpcColor(int material, COLOR_F color) const noexcept { MV1SetMaterialSpcColor(Util::DXHandle::get(), material, color); }
@@ -8556,6 +8648,7 @@ namespace Util {
 		std::array<int, 3>	m_LightCameraMatrixHandle{};	// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファ
 		std::array<int, 4>	m_VertexShadercbhandle{};
 		int					m_GeometryShaderMatcbhandle{ InvalidID };
+		int					m_GeometryShaderParamHandle{ InvalidID };
 		int					m_PixelShaderSendDispSizeHandle{ InvalidID };
 		std::array<int, 3>	m_PixelShadercbhandle{};
 	public:
@@ -8569,6 +8662,7 @@ namespace Util {
 				h = InvalidID;
 			}
 			this->m_GeometryShaderMatcbhandle = InvalidID;
+			this->m_GeometryShaderParamHandle = InvalidID;
 			this->m_PixelShaderSendDispSizeHandle = InvalidID;
 			for (auto& h : this->m_PixelShadercbhandle) {
 				h = InvalidID;
@@ -8600,6 +8694,7 @@ namespace Util {
 		void			AddGeometryShader(const char* GeometryShader) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			this->m_GeometryShaderMatcbhandle = DxLib::CreateShaderConstantBuffer(sizeof(DX_D3D11_GS_CONST_BUFFER_BASE));
+			this->m_GeometryShaderParamHandle = DxLib::CreateShaderConstantBuffer(sizeof(float) * 8);
 			this->m_GeometryShaderhandle = DxLib::LoadGeometryShader(GeometryShader);
 		}
 		// 後始末
@@ -8689,6 +8784,23 @@ namespace Util {
 			DxLib::UpdateShaderConstantBuffer(BufferHandle);
 			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_GEOMETRY, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
 		}
+
+		void SetGeometryParam(int Slot, const Util::VECTOR3D& camPos, float time, float windDirX, float windDirZ, float windPower, float width, float height) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			if (this->m_GeometryShaderhandle == InvalidID) { return; }
+			float* f = (float*)DxLib::GetBufferShaderConstantBuffer(this->m_GeometryShaderParamHandle);
+			f[0] = camPos.x;
+			f[1] = camPos.y;
+			f[2] = camPos.z;
+			f[3] = time;
+			f[4] = windDirX;
+			f[5] = windDirZ;
+			f[6] = windPower;
+			f[7] = width;
+			// 高さなどさらに必要な場合は sizeof(float) * 12 に拡張してください
+			DxLib::UpdateShaderConstantBuffer(this->m_GeometryShaderParamHandle);
+			DxLib::SetShaderConstantBuffer(this->m_GeometryShaderParamHandle, DX_SHADERTYPE_GEOMETRY, Slot);
+		}
 		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
 		void			SetPixelCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
@@ -8738,6 +8850,13 @@ namespace Util {
 			DxLib::SetUseVertexShader(InvalidID);
 			DxLib::SetUsePixelShader(InvalidID);
 			DxLib::SetUseGeometryShader(InvalidID);
+			if (this->m_GeometryShaderhandle != InvalidID) {
+				DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_GEOMETRY, 4);
+				DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_GEOMETRY, 5);
+			}
+			DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_VERTEX, 4);
+			DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_VERTEX, 5);
+
 		}
 	};
 	/*------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -9499,6 +9618,7 @@ public:
 	}
 	virtual void DrawBG() = 0;
 	virtual void Draw() = 0;
+	virtual void DrawShadow() = 0;
 	virtual void Dispose() = 0;
 };
  
