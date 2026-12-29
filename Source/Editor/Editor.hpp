@@ -120,6 +120,8 @@ public:
 		// UI描画
 		editorUi.Draw(m_CharaMotion, chara, GetCurrentFrame());
 	}
+	void DrawShadow() override {
+	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存
 		m_CharaMotion.Save(BaseAnimPath);

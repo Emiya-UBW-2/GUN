@@ -212,6 +212,7 @@ namespace Util {
 		std::array<int, 3>	m_LightCameraMatrixHandle{};	// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファ
 		std::array<int, 4>	m_VertexShadercbhandle{};
 		int					m_GeometryShaderMatcbhandle{ InvalidID };
+		int					m_GeometryShaderParamHandle{ InvalidID };
 		int					m_PixelShaderSendDispSizeHandle{ InvalidID };
 		std::array<int, 3>	m_PixelShadercbhandle{};
 	public:
@@ -225,6 +226,7 @@ namespace Util {
 				h = InvalidID;
 			}
 			this->m_GeometryShaderMatcbhandle = InvalidID;
+			this->m_GeometryShaderParamHandle = InvalidID;
 			this->m_PixelShaderSendDispSizeHandle = InvalidID;
 			for (auto& h : this->m_PixelShadercbhandle) {
 				h = InvalidID;
@@ -256,6 +258,7 @@ namespace Util {
 		void			AddGeometryShader(const char* GeometryShader) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			this->m_GeometryShaderMatcbhandle = DxLib::CreateShaderConstantBuffer(sizeof(DX_D3D11_GS_CONST_BUFFER_BASE));
+			this->m_GeometryShaderParamHandle = DxLib::CreateShaderConstantBuffer(sizeof(float) * 8);
 			this->m_GeometryShaderhandle = DxLib::LoadGeometryShader(GeometryShader);
 		}
 		// 後始末
@@ -345,6 +348,23 @@ namespace Util {
 			DxLib::UpdateShaderConstantBuffer(BufferHandle);
 			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_GEOMETRY, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
 		}
+
+		void SetGeometryParam(int Slot, const Util::VECTOR3D& camPos, float time, float windDirX, float windDirZ, float windPower, float width, float height) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			if (this->m_GeometryShaderhandle == InvalidID) { return; }
+			float* f = (float*)DxLib::GetBufferShaderConstantBuffer(this->m_GeometryShaderParamHandle);
+			f[0] = camPos.x;
+			f[1] = camPos.y;
+			f[2] = camPos.z;
+			f[3] = time;
+			f[4] = windDirX;
+			f[5] = windDirZ;
+			f[6] = windPower;
+			f[7] = width;
+			// 高さなどさらに必要な場合は sizeof(float) * 12 に拡張してください
+			DxLib::UpdateShaderConstantBuffer(this->m_GeometryShaderParamHandle);
+			DxLib::SetShaderConstantBuffer(this->m_GeometryShaderParamHandle, DX_SHADERTYPE_GEOMETRY, Slot);
+		}
 		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=4)
 		void			SetPixelCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
@@ -394,6 +414,26 @@ namespace Util {
 			DxLib::SetUseVertexShader(InvalidID);
 			DxLib::SetUsePixelShader(InvalidID);
 			DxLib::SetUseGeometryShader(InvalidID);
+			if (this->m_GeometryShaderhandle != InvalidID) {
+				DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_GEOMETRY, 4);
+				DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_GEOMETRY, 5);
+			}
+			DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_VERTEX, 4);
+			DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_VERTEX, 5);
+
+		}
+		void DrawPrimitive_lamda(std::function<void()> doing) const noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) {
+				doing();
+				return;
+			}
+			DxLib::SetUseVertexShader(this->m_VertexShaderhandle);
+			DxLib::SetUsePixelShader(this->m_PixelShaderhandle);
+			doing();
+			DxLib::SetUseVertexShader(InvalidID);
+			DxLib::SetUsePixelShader(InvalidID);
+			DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_VERTEX, 4);
+			DxLib::SetShaderConstantBuffer(InvalidID, DX_SHADERTYPE_VERTEX, 5);
 		}
 	};
 	/*------------------------------------------------------------------------------------------------------------------------------------------*/

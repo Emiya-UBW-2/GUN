@@ -285,6 +285,10 @@ PS_OUTPUT main(PS_INPUT PSInput)
 
 		// 正面で35%以上、浅い角度で100%になるフレネル反射率
         float fresnel = CalcFresnel(viewDir, normal, 0.75f);
+        if (rawPer > 0.75f)
+        {
+            fresnel = lerp(fresnel, 1.f, rawPer / 0.75f);
+        }
         float Per = rawPer * edge * fresnel;
 
 		// 1. フォールバック用キューブマップ反射（端ほどボケる）

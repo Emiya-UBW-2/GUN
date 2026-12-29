@@ -25,7 +25,7 @@ public:
 		chara.LoadChara();
 		//マップロード
 		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
-		m_Map.SetMaterialDrawAlphaTestAll(true, DX_CMP_GREATER, 128);
+		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
 		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
 	}
 	void StartUpdate() override {
@@ -86,12 +86,12 @@ public:
 		SetUseLighting(true);
 	}
 	void Draw() override {
-		m_Map.DrawModel();
 		chara.Draw();
-
-		//
-
-		//DrawLine(1280 / 2, 720 / 2, 1280 / 2, 720, GetColor(0, 255, 0));
+		m_Map.DrawModel();
+	}
+	void DrawShadow() override {
+		chara.Draw();
+		m_Map.DrawModel();
 	}
 	void Dispose() override {
 	}

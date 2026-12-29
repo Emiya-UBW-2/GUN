@@ -47,21 +47,21 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 					//Pos.z = 0.f;
 					PostPassParts->Update_Shadow(
 						[&]() {
-							scene->Draw();
+							scene->DrawShadow();
 						},
 						Pos, true);
 				}
 				PostPassParts->Update_Shadow(
 					[&]() {
-						scene->Draw();
+						scene->DrawShadow();
 					},
 					scene->GetCamera3D().GetCameraForDraw().GetCamPos(), false);
 				PostPassParts->SetDrawShadow(
 					[&]() {
-						//scene->Draw();
+						//scene->DrawShadow()
 					},
 					[&]() {
-						scene->Draw();
+						scene->DrawShadow();
 					},
 					scene->GetCamera3D().GetCameraForDraw());
 			}
