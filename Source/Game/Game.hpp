@@ -10,19 +10,7 @@
 #include <random>
 #include <fstream>
 #include <format>
-
-class Game :public SceneBase {
-	Chara chara;
-	Util::MV1 m_SkyBox;
-	Util::MV1 m_Map;
-
-
-	// カメラ・マウス・フレーム再生状態
-	int m_PrevMouseX = 0, m_PrevMouseY = 0;
-	bool m_IsCameraRotating = false;
-	float m_XRad = 0.f, m_YRad = 0.f;
-
-
+class Grass {
 	struct GrassInstance {
 		Util::VECTOR3D rootPos;
 		float rnd;
@@ -34,7 +22,7 @@ class Game :public SceneBase {
 	std::vector<DxLib::VERTEX3D> m_GrassVertices;
 	std::vector<unsigned int>    m_GrassIndices;
 	Util::GraphHandle            m_GrassTex;
-	float                        m_GrassTime = 0.f; 
+	float                        m_GrassTime = 0.f;
 private:
 	// 地形モデル(Map)の上面ポリゴンに草ポイントを散布し、.mqoファイルとして保存する
 	void GenerateAndSaveGrassMqo(const std::string& outputMqoPath, const Util::MV1& Map, float grassPerSquareMeter = 4.0f, float maxSlopeCos = 0.7f) const {
@@ -150,16 +138,10 @@ private:
 		ofs << "Eof\n";
 	}
 public:
-	Game() {}
-	virtual ~Game() {}
+	Grass() {}
+	virtual ~Grass() {}
 public:
-	void Load() override {
-		chara.LoadChara();
-		//マップロード
-		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
-		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
-		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
-
+	void Load() {
 		{
 			Util::MV1 Map;
 			Util::MV1::Load("data/Grass/grassbase.mqo", &Map);
@@ -215,6 +197,83 @@ public:
 			MV1TerminateReferenceMesh(emitterMesh.get(), -1, TRUE);
 		}
 	}
+	void Update(const Util::VECTOR3D& camPos) {
+		if (!m_GrassList.empty()) {
+			m_GrassTime += 1.f / 60.f;
+			const Util::VECTOR3D upVec = Util::VECTOR3D::up();
+			const Util::VECTOR2D windDir = Util::VECTOR2D::vget(0.707f, 0.707f);
+			const float windPower = 0.25f;
+			const float baseSize = 0.8f * Scale3DRate;
+
+			for (size_t i = 0; i < m_GrassList.size(); ++i) {
+				const auto& g = m_GrassList[i];
+				const float width = baseSize * g.scale;
+				const float height = baseSize * 1.25f * g.scale;
+
+				Util::VECTOR3D toCam = camPos - g.rootPos;
+				toCam.y = 0.0f;
+				toCam = (toCam.sqrMagnitude() < 1e-6f) ? Util::VECTOR3D::forward() : toCam.normalized();
+				Util::VECTOR3D rightVec = Util::VECTOR3D::Cross(upVec, toCam).normalized();
+
+				float phase = m_GrassTime * 2.5f + (g.rootPos.x * windDir.x + g.rootPos.z * windDir.y) * 0.5f + g.rnd * 6.283185f;
+				float rawWave = std::sinf(phase) * 0.7f + std::sinf(phase * 2.1f) * 0.3f;
+				float sideFactor = windDir.x * rightVec.x + windDir.y * rightVec.z;
+				float swayAmount = rawWave * windPower * (sideFactor * 0.7f + 0.3f);
+
+				Util::VECTOR3D swayOffset = rightVec * (swayAmount * height);
+				float bendDrop = std::fabsf(swayAmount) * height * 0.25f;
+
+				Util::VECTOR3D halfW = rightVec * (width * 0.5f);
+				Util::VECTOR3D topCenter = g.rootPos + upVec * (height - bendDrop) + swayOffset;
+
+				m_GrassVertices[i * 4 + 0].pos = (g.rootPos - halfW).get();
+				m_GrassVertices[i * 4 + 1].pos = (g.rootPos + halfW).get();
+				m_GrassVertices[i * 4 + 2].pos = (topCenter - halfW).get();
+				m_GrassVertices[i * 4 + 3].pos = (topCenter + halfW).get();
+			}
+		}
+	}
+	void Draw() {
+		DxLib::SetDrawAlphaTest(DX_CMP_GREATER, 128);
+		DxLib::DrawPolygon32bitIndexed3D(
+			m_GrassVertices.data(),
+			static_cast<int>(m_GrassVertices.size()),
+			m_GrassIndices.data(),
+			static_cast<int>(m_GrassIndices.size() / 3),
+			m_GrassTex.get(),
+			TRUE
+		);
+		DxLib::SetDrawAlphaTest(-1, 0);
+	}
+	void Dispose() {
+	}
+};
+
+class Game :public SceneBase {
+	Chara chara;
+	Util::MV1 m_SkyBox;
+	Util::MV1 m_Map;
+
+
+	// カメラ・マウス・フレーム再生状態
+	int m_PrevMouseX = 0, m_PrevMouseY = 0;
+	bool m_IsCameraRotating = false;
+	float m_XRad = 0.f, m_YRad = 0.f;
+
+	Grass grass;
+public:
+	Game() {}
+	virtual ~Game() {}
+public:
+	void Load() override {
+		chara.LoadChara();
+		//マップロード
+		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
+		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
+		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
+
+		grass.Load();
+	}
 	void StartUpdate() override {
 		chara.Init();
 		Util::KeyParam::Instance()->SetFixedMouse(true);
@@ -257,6 +316,8 @@ public:
 		auto* PostPassParts = Util::PostPassEffect::Instance();
 		//PostPassParts->SetShadowFarChange();
 		//
+		grass.Update(m_Camera3D.GetCameraForDraw().GetCamPos());
+		//
 		{
 			PostPassParts->SetScopeParam().m_IsActive = false;
 			PostPassParts->SetScopeParam().m_Radius = false;
@@ -266,42 +327,6 @@ public:
 		}
 		clsDx();
 		printfDx("fps %5.2f\n", GetFPS());
-
-		if (!m_GrassList.empty()) {
-			m_GrassTime += 1.f / 60.f;
-			const Util::VECTOR3D camPos = m_Camera3D.GetCameraForDraw().GetCamPos();
-			const Util::VECTOR3D upVec = Util::VECTOR3D::up();
-			const Util::VECTOR2D windDir = Util::VECTOR2D::vget(0.707f, 0.707f);
-			const float windPower = 0.25f;
-			const float baseSize = 0.8f * Scale3DRate;
-
-			for (size_t i = 0; i < m_GrassList.size(); ++i) {
-				const auto& g = m_GrassList[i];
-				const float width = baseSize * g.scale;
-				const float height = baseSize * 1.25f * g.scale;
-
-				Util::VECTOR3D toCam = camPos - g.rootPos;
-				toCam.y = 0.0f;
-				toCam = (toCam.sqrMagnitude() < 1e-6f) ? Util::VECTOR3D::forward() : toCam.normalized();
-				Util::VECTOR3D rightVec = Util::VECTOR3D::Cross(upVec, toCam).normalized();
-
-				float phase = m_GrassTime * 2.5f + (g.rootPos.x * windDir.x + g.rootPos.z * windDir.y) * 0.5f + g.rnd * 6.283185f;
-				float rawWave = std::sinf(phase) * 0.7f + std::sinf(phase * 2.1f) * 0.3f;
-				float sideFactor = windDir.x * rightVec.x + windDir.y * rightVec.z;
-				float swayAmount = rawWave * windPower * (sideFactor * 0.7f + 0.3f);
-
-				Util::VECTOR3D swayOffset = rightVec * (swayAmount * height);
-				float bendDrop = std::fabsf(swayAmount) * height * 0.25f;
-
-				Util::VECTOR3D halfW = rightVec * (width * 0.5f);
-				Util::VECTOR3D topCenter = g.rootPos + upVec * (height - bendDrop) + swayOffset;
-
-				m_GrassVertices[i * 4 + 0].pos = (g.rootPos - halfW).get();
-				m_GrassVertices[i * 4 + 1].pos = (g.rootPos + halfW).get();
-				m_GrassVertices[i * 4 + 2].pos = (topCenter - halfW).get();
-				m_GrassVertices[i * 4 + 3].pos = (topCenter + halfW).get();
-			}
-		}
 	}
 	void DrawBG() override {
 		SetUseLighting(false);
@@ -311,31 +336,12 @@ public:
 	void Draw() override {
 		chara.Draw();
 		m_Map.DrawModel();
-		DxLib::SetDrawAlphaTest(DX_CMP_GREATER, 128);
-		DxLib::DrawPolygon32bitIndexed3D(
-			m_GrassVertices.data(),
-			static_cast<int>(m_GrassVertices.size()),
-			m_GrassIndices.data(),
-			static_cast<int>(m_GrassIndices.size() / 3),
-			m_GrassTex.get(),
-			TRUE
-		);
-		DxLib::SetDrawAlphaTest(-1, 0);
+		grass.Draw();
 	}
 	void DrawShadow() override {
 		chara.Draw();
 		m_Map.DrawModel();
-
-		DxLib::SetDrawAlphaTest(DX_CMP_GREATER, 128);
-		DxLib::DrawPolygon32bitIndexed3D(
-			m_GrassVertices.data(),
-			static_cast<int>(m_GrassVertices.size()),
-			m_GrassIndices.data(),
-			static_cast<int>(m_GrassIndices.size() / 3),
-			m_GrassTex.get(),
-			TRUE
-		);
-		DxLib::SetDrawAlphaTest(-1, 0);
+		grass.Draw();
 	}
 	void Dispose() override {
 	}
