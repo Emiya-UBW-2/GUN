@@ -8,7 +8,7 @@ void CharaMotion::LoadDat(const std::string& Path, const Chara* pChara) {
 	m_animList.Load((Path + "/anim.dat").c_str());
 	m_gunMotionList.Load((Path + "/gunmotion.dat").c_str());
 	m_motionList.Load((Path + "/motion.dat").c_str());
-	m_watchList.Load((Path + "/drawobj.dat").c_str());
+	m_booleanList.Load((Path + "/boolean.dat").c_str());
 
 	{
 		//VMDからの再ベイクが必要な場合に使用する処理（現在はdatファイルから直接ロード）

@@ -299,6 +299,6 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		Util::Easing(&easing, charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
 		a.model.SetMatrix(easing * GetGun().model.GetMatrix());
 
-		a.isDraw = charaMotion.m_watchList.GetNow(Name, frame).GetisActive();
+		a.isDraw = charaMotion.m_booleanList.GetNow(Name, frame).GetisActive();
 	}
 }

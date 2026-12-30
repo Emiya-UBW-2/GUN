@@ -157,12 +157,8 @@ public:
 			a.model.DrawModel();
 		}
 		GetGun().model.DrawModel();
+		//SetUseHalfLambertLighting(TRUE);
 		model.DrawModel();
-
-		//DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + GetGun().model.GetMatrix().zvec2() * 100.f * Scale3DRate).get(), GetColor(255, 0, 0));
-
-
-		//Util::Matrix4x4 cameraBaseMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad) * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
-		//DrawLine3D(GetGun().model.GetMatrix().pos().get(), (GetGun().model.GetMatrix().pos() + cameraBaseMat.zvec2() * 100.f * Scale3DRate).get(), GetColor(0, 0, 255));
+		//SetUseHalfLambertLighting(FALSE);
 	}
 };

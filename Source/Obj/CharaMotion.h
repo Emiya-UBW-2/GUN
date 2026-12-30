@@ -735,14 +735,14 @@ public:
 	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
-	WatchList m_watchList;
+	WatchList m_booleanList;
 public:
 	void LoadDat(const std::string& Path, const Chara*);
 	void Save(const std::string& Path) {
 		m_animList.Save((Path + "/anim.dat").c_str());
 		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());
 		m_motionList.Save((Path + "/motion.dat").c_str());
-		m_watchList.Save((Path + "/drawobj.dat").c_str());
+		m_booleanList.Save((Path + "/boolean.dat").c_str());
 	}
 	void SaveRange(const std::string& Path, uint32_t startFrame, uint32_t endFrame) {
 		{
@@ -762,8 +762,8 @@ public:
 		}
 		{
 			WatchList tmp;
-			WatchList::ExtractRange(m_watchList, &tmp, startFrame, endFrame);
-			tmp.Save((Path + "/drawobj.dat").c_str());
+			WatchList::ExtractRange(m_booleanList, &tmp, startFrame, endFrame);
+			tmp.Save((Path + "/boolean.dat").c_str());
 		}
 	}
 public:

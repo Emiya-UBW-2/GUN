@@ -502,6 +502,7 @@ public:
 		SetVerticalFogMode(DX_FOGMODE_LINEAR);
 		SetVerticalFogColor(77, 57, 27);
 		SetVerticalFogStartEnd(0.5f, -2.f);
+
 		//SetVerticalFogEnable(FALSE);
 
 		//waveTex.GetWaveMormalTex().DrawExtendGraph(256, 256, 256 + 512, 256 + 512, false);
