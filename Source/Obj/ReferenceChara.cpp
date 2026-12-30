@@ -137,7 +137,7 @@ void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pR
 
 	pCharaMotion->m_motionList.OnAfterSetup();
 	//
-	std::array<Ammo, 4> ammoReference; // リロード用の予備弾薬4発
+	std::array<AnimAmmo, 4> ammoReference; // リロード用の予備弾薬4発
 	for (auto& a : ammoReference) {
 		a.Load("data/Ammo/model.pmx");
 	}

@@ -6,6 +6,7 @@ void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 void Chara::InitEditor() noexcept {
 	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
 	m_pGun->SetBackGround(m_backGround);
+	m_pGun->SetEffectControl(m_EffectControl);
 
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
 	m_walkAnimFrame = 0.f;
@@ -16,6 +17,7 @@ void Chara::InitEditor() noexcept {
 void Chara::Init() noexcept {
 	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
 	m_pGun->SetBackGround(m_backGround);
+	m_pGun->SetEffectControl(m_EffectControl);
 
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
 	m_walkAnimFrame = 0.f;
@@ -445,7 +447,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		Util::Easing(&m_ammoEasingMat.at(loop), charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
 		if (charaMotion.m_booleanList.GetNow(Name, frame).GetisActive()) {
 			if (!m_pAmmo.at(loop)) {
-				m_pAmmo.at(loop) = ObjectPool::Instance()->AcquireOrCreate<Ammo>(ObjectType::AnimAmmo, "data/Model/Ammo/model.mv1");
+				m_pAmmo.at(loop) = ObjectPool::Instance()->AcquireOrCreate<AnimAmmo>(ObjectType::AnimAmmo, "data/Model/Ammo/model.mv1");
 			}
 			m_pAmmo.at(loop)->model.SetMatrix(m_ammoEasingMat.at(loop) * m_pGun->model.GetMatrix());
 		}

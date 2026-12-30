@@ -98,9 +98,7 @@ public:
 	void OnTriggerShotButton(Chara* pChara) override {
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
-			pChara->SetGunReverseFov();
-			pChara->SetCamShake(0.25f, 0.25f * Scale3DRate);
-			pChara->m_AddRecoilPowerBuffer = 1.f;
+			pChara->Shot();
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}
@@ -130,9 +128,7 @@ public:
 	void OnTriggerShotButton(Chara* pChara) override {
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
-			pChara->SetGunReverseFov();
-			pChara->SetCamShake(0.25f, 0.25f * Scale3DRate);
-			pChara->m_AddRecoilPowerBuffer = 1.f;
+			pChara->Shot();
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}

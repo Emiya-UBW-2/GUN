@@ -97,6 +97,7 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>..\プロジェクトに追加すべきファイル_VC用</AdditionalLibraryDirectories>
+      <AdditionalOptions>/ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -118,6 +119,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>..\プロジェクトに追加すべきファイル_VC用</AdditionalLibraryDirectories>
+      <AdditionalOptions>/ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -135,6 +137,7 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>..\プロジェクトに追加すべきファイル_VC用</AdditionalLibraryDirectories>
+      <AdditionalOptions>/ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -156,6 +159,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>..\プロジェクトに追加すべきファイル_VC用</AdditionalLibraryDirectories>
+      <AdditionalOptions>/ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -170,6 +174,7 @@
     <ClCompile Include="Source\Obj\ReferenceChara.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
     <ClCompile Include="Source\Util\Camera.cpp" />
+    <ClCompile Include="Source\Util\EffekseerEffectHandle.cpp" />
     <ClCompile Include="Source\Util\ImageDraw.cpp" />
     <ClCompile Include="Source\Util\Key.cpp" />
     <ClCompile Include="Source\Util\MV1.cpp" />
@@ -192,6 +197,7 @@
     <ClInclude Include="Source\Obj\ReferenceChara.h" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Camera.hpp" />
+    <ClInclude Include="Source\Util\EffekseerEffectHandle.hpp" />
     <ClInclude Include="Source\Util\Enum.hpp" />
     <ClInclude Include="Source\Util\FileStream.hpp" />
     <ClInclude Include="Source\Util\ImageDraw.hpp" />

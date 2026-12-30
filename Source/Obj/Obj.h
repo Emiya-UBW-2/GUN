@@ -19,6 +19,8 @@ enum class ObjectType {
 	Chara,
 	Gun,
 	AnimAmmo,
+	EmptyAmmo,
+	Bullet,
 	Max,
 };
 
@@ -72,7 +74,9 @@ public:
 	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
 	void Load(const char* filePath) {
 		m_FilePath = filePath;
+		if(m_FilePath=="") { return; }
 		Util::MV1::Load(m_FilePath, &model);
+		if (!model.IsActive()) { return; }
 		Util::MV1::SetAnime(&model, model);
 
 		size_t num = GetBoneNum();

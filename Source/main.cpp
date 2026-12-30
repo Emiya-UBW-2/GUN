@@ -12,6 +12,7 @@
 
 #include "Util/PostPass.hpp"
 #include "Util/ImageDraw.hpp"
+#include "Util/EffekseerEffectHandle.hpp"
 
 #include "Obj/ObjectPool.hpp"
 
@@ -22,9 +23,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::KeyParam::Create();
 	Util::GraphPool::Create();
 	Util::PostPassEffect::Create();
-
 	Util::CollisionStack::Create();
 	ObjectPool::Create();
+
+	Util::EffectResource::Create();						// エフェクト
 
 	auto* PostPassParts = Util::PostPassEffect::Instance();
 #if EDITOR
@@ -44,6 +46,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
 			Util::KeyParam::Instance()->Update();
 			scene->Update();
+			UpdateEffekseer3D();
 		}
 		//描画
 #if EDITOR
@@ -102,7 +105,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 				float Near = scene->GetCamera3D().GetCameraForDraw().GetCamFar();
 				for (int loop = 0; loop < 3; ++loop) {
 					PostPassParts->DrawGBuffer(Near, Far, [&]() {
+						Effekseer_Sync3DSetting();
 						scene->Draw();
+						DrawEffekseer3D();
 						}, scene->GetCamera3D().GetCameraForDraw());
 					Far = Near;
 					if (loop == 0) {
@@ -131,5 +136,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::KeyParam::Release();
 	Util::GraphPool::Release();
 	Util::PostPassEffect::Release();
+
+	Util::EffectResource::Release();
 	return 0;
 }

@@ -10,6 +10,7 @@
 #pragma warning(disable:5045)
 #pragma warning( push, 3 )
 #include "DxLib.h"
+#include "EffekseerForDXLib.h"
 #include<array>
 #include<string>
 #include<filesystem>
@@ -458,6 +459,10 @@ public:
 		DxLib::SetMainWindowText("test");
 
 		DxLib::DxLib_Init();
+
+		Effekseer_Init(8000);										// Effekseer
+		Effekseer_SetGraphicsDeviceLostCallbackFunctions();			// Effekseer
+
 		DxLib::SetSysCommandOffFlag(TRUE);
 		DxLib::SetAlwaysRunFlag(TRUE);
 
@@ -474,6 +479,7 @@ public:
 		BufferScreen = MakeScreen(kWindowWidth, kWindowHeight, FALSE);
 	}
 	~Manager() {
+		Effkseer_End();
 		DxLib::DxLib_End();
 	}
 public:

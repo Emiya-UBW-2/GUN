@@ -1041,7 +1041,7 @@ namespace Util {
 				this->m_ShadowDraw->Update(doing, CenterPos, this->m_ShadowScale);
 			}
 			else {
-				this->m_ShadowDraw->UpdateFar(doing, CenterPos, this->m_ShadowScale * 2.f);
+				this->m_ShadowDraw->UpdateFar(doing, CenterPos, this->m_ShadowScale * 3.f);
 			}
 		}
 		void		SetDrawShadow(std::function<void()> setshadowdoing_rigid, std::function<void()> setshadowdoing, const Camera::Camera3DInfo& CameraForDraw) noexcept {

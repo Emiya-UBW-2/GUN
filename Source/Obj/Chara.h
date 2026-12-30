@@ -23,6 +23,7 @@
 #include "Event.hpp"
 #include "ObjectPool.hpp"
 #include "../Game/GameBackGround.hpp"
+#include "../Util/EffekseerEffectHandle.hpp"
 
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
@@ -90,7 +91,7 @@ private:
 
 	Gun* m_pGun{};
 
-	std::array<Ammo*, 4>			m_pAmmo{};
+	std::array<AnimAmmo*, 4>			m_pAmmo{};
 	std::array<Util::Matrix4x4, 4>	m_ammoEasingMat;
 
 	float m_ADSPer{ 0.f };
@@ -117,6 +118,7 @@ private:
 
 	BackGround* m_backGround{};
 	int WaterCounter{};
+	Util::EffectControl* m_EffectControl{};
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -137,10 +139,19 @@ public:
 	void ChangeCharaMotion(CharaAnim);
 	void Calc(const CharaMotion& charaMotion, float frame, bool IsControl) noexcept;
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
+	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
 
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 public:
+	void Shot() {
+		auto Mat = GetGun()->GetBoneWorldMat(GunBone::Muzzle);
+		m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_fire2, Mat.pos(), Mat.zvec2(), 0.1f * Scale3DRate);
+		this->m_pGun->AddBullet();
+		this->m_SendGunReverseFov = 1.f;
+		this->m_AddRecoilPowerBuffer = 1.f;
+		SetCamShake(0.25f, 0.25f * Scale3DRate);
+	}
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {
 			m_CanShot = false;
@@ -171,7 +182,6 @@ public:
 		this->m_SendShakeTime = time;
 		this->m_SendShakePower = power;
 	}
-	void			SetGunReverseFov() noexcept { this->m_SendGunReverseFov = 1.f; }
 public:
 	void OnSpawn() noexcept override {
 	}

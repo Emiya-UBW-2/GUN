@@ -170,8 +170,9 @@ namespace Util {
 			}
 			// エラー
 			if (MV1GetAnimNum(animPaletteMV1.get()) < 0) {
-				printfDx("error");
-				WaitKey();
+				//printfDx("error");
+				//WaitKey();
+				return;
 			}
 			targetMV1->m_AnimControlerSize = static_cast<size_t>(MV1GetAnimNum(animPaletteMV1.get()));
 			targetMV1->m_AnimControler.resize(targetMV1->m_AnimControlerSize);
