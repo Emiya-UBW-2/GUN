@@ -201,13 +201,13 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		SetBoneLocalMatrix(CharaBone::UpperBody,
 			GetBoneLocalMat(CharaBone::UpperBody).rotation() *
 			m_UpperLocalRot *
-			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::UpperBody).pos())
+			GetBoneLocalMat(CharaBone::UpperBody).translate()
 		);
 
 		SetBoneLocalMatrix(CharaBone::BottomBody,
 			GetBoneLocalMat(CharaBone::BottomBody).rotation()*
 			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVec)*
-			Util::Matrix4x4::Mtrans(GetBoneLocalMat(CharaBone::BottomBody).pos())
+			GetBoneLocalMat(CharaBone::BottomBody).translate()
 		);
 
 		//指アニメ
@@ -223,7 +223,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	//撃てる時の回転をこれに寄せる
 	auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
 	if (m_CanShot) {
-		baseGunLocalMat = AimLocal * Util::Matrix4x4::Mtrans(baseGunLocalMat.pos());
+		baseGunLocalMat = AimLocal * baseGunLocalMat.translate();
 	}
 
 	m_walkAnimFrame += 30.f / 60.f * (m_WalkPer * m_BaseSpeed * 3.f);
@@ -301,45 +301,47 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	}
 	//腕IK反映
 	Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
-	Util::IK_RightArm(&model,
-		GetBoneInfo(CharaBone::RightArm).boneId, GetBoneInfo(CharaBone::RightArm).localMat,
-		GetBoneInfo(CharaBone::RightArm2).boneId, GetBoneInfo(CharaBone::RightArm2).localMat,
-		GetBoneInfo(CharaBone::RightWrist).boneId, GetBoneInfo(CharaBone::RightWrist).localMat,
+	Util::IK_Arm(&model,
+		GetBoneInfo(CharaBone::RightArm),
+		GetBoneInfo(CharaBone::RightArm2),
+		GetBoneInfo(CharaBone::RightWrist),
 		Util::Lerp(
 			m_CharaRightHandEasingMat * gunMat,
 			gun.CalcRightHandGripMat(),
 			charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
-		)
-
+		),
+		-0.5f
 	);
 	Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
-	Util::IK_LeftArm(&model,
-		GetBoneInfo(CharaBone::LeftArm).boneId, GetBoneInfo(CharaBone::LeftArm).localMat,
-		GetBoneInfo(CharaBone::LeftArm2).boneId, GetBoneInfo(CharaBone::LeftArm2).localMat,
-		GetBoneInfo(CharaBone::LeftWrist).boneId, GetBoneInfo(CharaBone::LeftWrist).localMat,
+	Util::IK_Arm(&model,
+		GetBoneInfo(CharaBone::LeftArm),
+		GetBoneInfo(CharaBone::LeftArm2),
+		GetBoneInfo(CharaBone::LeftWrist),
 		Util::Lerp(
 			m_CharaLeftHandEasingMat * gunMat,
 			gun.CalcLeftHandGripMat(),
 			charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
-		)
+		),
+		0.5f
 	);
+	//脚IK反映
 	//FPSカメラ座標更新
 	auto GunLocalMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
 	auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
 	if (m_CanShot) {
 		//銃の方を向く
-		CamMatLocal = GunLocalMat.rotation() * Util::Matrix4x4::Mtrans(CamMatLocal.pos());
+		CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();
 	}
 	CamMatLocal = Util::Matrix4x4::Axis1(AimLocal.yvec(), CamMatLocal.zvec(), CamMatLocal.pos());//真上固定
 
 	CamMatLocal = CamMatLocal.rotation() *
 		Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal)) *
-		Util::Matrix4x4::Mtrans(CamMatLocal.pos());
+		CamMatLocal.translate();
 
 	m_CamMatLocal = m_CamMatLocal.rotation();
 	Util::Easing(&m_CamMatLocal, CamMatLocal.rotation(), 0.9f);
-	m_CamMatLocal = m_CamMatLocal * Util::Matrix4x4::Mtrans(CamMatLocal.pos());
+	m_CamMatLocal = m_CamMatLocal * CamMatLocal.translate();
 
 	m_CamMat = m_CamMatLocal  * BaseMat;
 

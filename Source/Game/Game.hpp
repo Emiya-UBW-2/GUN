@@ -453,13 +453,14 @@ public:
 		// キャラクター更新
 		chara.Update();
 
+		//脚の位置の水面効果
 		if (chara.GetLFootOnGroundSwitchOn()) {
-			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::LeftLeg).pos() + chara.GetBoneWorldMat(CharaBone::LeftLeg).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::LeftLeg).pos(), 1.f, 1.f);
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::LeftLeg3).pos() + chara.GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
 		}
 		if (chara.GetRFootOnGroundSwitchOn()) {
-			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::RightLeg).pos() + chara.GetBoneWorldMat(CharaBone::RightLeg).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::RightLeg).pos(), 1.f, 1.f);
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::RightLeg3).pos() + chara.GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
 		}
 
 		if (GetRand(100) > 50) {

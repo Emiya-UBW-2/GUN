@@ -292,107 +292,87 @@ namespace Util {
 	};
 
 
-
+	struct BoneInfo {
+		int boneId{ InvalidID };
+		Util::Matrix4x4 localMat{}; // 初期ローカル行列
+		Util::Matrix4x4 worldMat{}; // 初期ワールド行列
+	};
 
 	/*------------------------------------------------------------------------------------------------------------------------------------------*/
 	// IK
 	/*------------------------------------------------------------------------------------------------------------------------------------------*/
-	static void			IK_move_Arm(
-		const Util::VECTOR3D& Localyvec,
-		const Util::VECTOR3D& Localzvec,
+	static void			CalcIK(
 		Util::MV1* pObj,
-		float XPer,
-		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
-		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
-		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
-		const Util::VECTOR3D& DirPos, const Util::VECTOR3D& Diryvec, const Util::VECTOR3D& Dirzvec) noexcept {
+		const Util::VECTOR3D& AimLocalVec,
+		const BoneInfo& Arm,
+		const BoneInfo& Arm2,
+		const BoneInfo& Wrist,
+		const Util::Matrix4x4& DirMat) noexcept {
 
-		pObj->ResetFrameUserLocalMatrix(Arm);
-		pObj->ResetFrameUserLocalMatrix(Arm2);
-		pObj->ResetFrameUserLocalMatrix(Wrist);
-
+		pObj->ResetFrameUserLocalMatrix(Arm.boneId);
+		pObj->ResetFrameUserLocalMatrix(Arm2.boneId);
+		pObj->ResetFrameUserLocalMatrix(Wrist.boneId);
 		/*
-		pObj->SetFrameLocalMatrix(Arm, FrameBaseLocalMatArm);
-		pObj->SetFrameLocalMatrix(Arm2, FrameBaseLocalMatArm2);
-		pObj->SetFrameLocalMatrix(Wrist, FrameBaseLocalMatWrist);
+		pObj->SetFrameLocalMatrix(Arm.boneId, Arm.localMat);
+		pObj->SetFrameLocalMatrix(Arm2.boneId, Arm2.localMat);
+		pObj->SetFrameLocalMatrix(Wrist.boneId, Wrist.localMat);
 		//*/
+		const Util::VECTOR3D posArm = pObj->GetFramePosition(Arm.boneId);
+		const Util::VECTOR3D posArm2 = pObj->GetFramePosition(Arm2.boneId);
+		const Util::VECTOR3D posWrist = pObj->GetFramePosition(Wrist.boneId);
+		const Util::VECTOR3D posTarget = DirMat.pos();
 
-		Util::Matrix3x3 matBase = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm)).inverse();
+		const float lenUpper = (posArm2 - posArm).magnitude();
+		const float lenLower = (posWrist - posArm2).magnitude();
+		const Util::VECTOR3D vecTarget = posTarget - posArm;
+
+		Util::Matrix3x3 toLocalRot;
+		Util::VECTOR3D currentDir;
+		Util::VECTOR3D targetDir;
 		// 基準
-		Util::VECTOR3D vec_a1 = Util::Matrix3x3::Vtrans((DirPos - pObj->GetFramePosition(Arm)).normalized(), matBase);// 基準
-		Util::VECTOR3D vec_a1L1 = Util::VECTOR3D::vget(XPer, -1.f, vec_a1.y / -abs(vec_a1.z)).normalized();// x=0とする
-		float cos_t = Util::GetCosFormula((pObj->GetFramePosition(Wrist) - pObj->GetFramePosition(Arm2)).magnitude(), (pObj->GetFramePosition(Arm2) - pObj->GetFramePosition(Arm)).magnitude(), (pObj->GetFramePosition(Arm) - DirPos).magnitude());
-		Util::VECTOR3D vec_t = vec_a1 * cos_t + vec_a1L1 * std::sqrtf(1.f - cos_t * cos_t);
+		toLocalRot = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm.boneId)).inverse();
+		Util::VECTOR3D localTarget = Util::Matrix3x3::Vtrans(vecTarget.normalized(), toLocalRot);
+
 		// 上腕
-		pObj->SetFrameLocalMatrix(Arm, Util::Matrix3x3::RotVec2(
-			Util::Matrix3x3::Vtrans(pObj->GetFramePosition(Arm2) - pObj->GetFramePosition(Arm), matBase),
-			vec_t
-		).Get44DX() * FrameBaseLocalMatArm);
-		// 下腕
-		matBase = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm2)).inverse();
-		pObj->SetFrameLocalMatrix(Arm2, Util::Matrix3x3::RotVec2(
-			Util::Matrix3x3::Vtrans(pObj->GetFramePosition(Wrist) - pObj->GetFramePosition(Arm2), matBase),
-			Util::Matrix3x3::Vtrans(DirPos - pObj->GetFramePosition(Arm2), matBase)
-		).Get44DX() * FrameBaseLocalMatArm2);
-		// 手
-		matBase = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Wrist)).inverse();
-		{
-			Util::Matrix3x3 mat1;
-			mat1 = Util::Matrix3x3::RotVec2(
-				Util::Matrix3x3::Vtrans(
-					Util::Matrix3x3::Vtrans(
-						Localzvec,
-						Util::Matrix3x3::Get33DX(pObj->GetFrameLocalWorldMatrix(Wrist))
-					),
-					matBase
-				),
-				Util::Matrix3x3::Vtrans(Dirzvec, matBase)
-			);
-			pObj->SetFrameLocalMatrix(Wrist, mat1.Get44DX() * FrameBaseLocalMatWrist);
-			Util::VECTOR3D xvec = Util::Matrix3x3::Vtrans(Localyvec, Util::Matrix3x3::Get33DX(pObj->GetFrameLocalWorldMatrix(Wrist)));
-			mat1 = Util::Matrix3x3::RotAxis(
-				Localzvec,
-				Util::VECTOR3D::Angle(xvec, Util::VECTOR3D::Cross(Diryvec, Dirzvec)) * ((Util::VECTOR3D::Dot(Diryvec, xvec) > 0.f) ? -1.f : 1.f)
-			) *
-				mat1;
-			pObj->SetFrameLocalMatrix(Wrist, mat1.Get44DX() * FrameBaseLocalMatWrist);
+		Util::VECTOR3D bendDir = AimLocalVec - localTarget * Util::VECTOR3D::Dot(AimLocalVec, localTarget);		// ターゲットに対して垂直なひじの曲げ方向を作る
+		if (bendDir.sqrMagnitude() > 1e-6f) {
+			bendDir = bendDir.normalized();
 		}
+		else {
+			bendDir = Util::VECTOR3D::back(); // 平行時のフォールバック
+		}
+
+		float cos_t = std::clamp(Util::GetCosFormula(lenLower, lenUpper, vecTarget.magnitude()), -1.0f, 1.0f);
+		float sin_t = std::sqrtf(1.0f - cos_t * cos_t);
+		currentDir = Util::Matrix3x3::Vtrans(posArm2 - posArm, toLocalRot);
+		targetDir = localTarget * cos_t + bendDir * sin_t;
+		pObj->SetFrameLocalMatrix(Arm.boneId, Util::Matrix3x3::RotVec2(currentDir, targetDir).Get44DX() * Arm.localMat);
+		// 下腕
+		toLocalRot = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm2.boneId)).inverse();
+		currentDir = Util::Matrix3x3::Vtrans(pObj->GetFramePosition(Wrist.boneId) - pObj->GetFramePosition(Arm2.boneId), toLocalRot);
+		targetDir = Util::Matrix3x3::Vtrans(posTarget - pObj->GetFramePosition(Arm2.boneId), toLocalRot);
+		pObj->SetFrameLocalMatrix(Arm2.boneId, Util::Matrix3x3::RotVec2(currentDir, targetDir).Get44DX() * Arm2.localMat);
+		// 手
+		toLocalRot = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Wrist.boneId)).inverse();
+		pObj->SetFrameLocalMatrix(Wrist.boneId, (Util::Matrix3x3::Get33DX(DirMat) * toLocalRot).Get44DX() * Wrist.localMat.translate());
 	}
 
-	static void			IK_RightArm(Util::MV1* pObj,
-		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
-		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
-		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
-		const Util::Matrix4x4& DirMat) noexcept {
-		IK_move_Arm(
-			Util::VECTOR3D::left(),//X
-			Util::VECTOR3D::back(),//Z
-			pObj, -0.5f,
-			Arm,
-			FrameBaseLocalMatArm,
-			Arm2,
-			FrameBaseLocalMatArm2,
-			Wrist,
-			FrameBaseLocalMatWrist,
-			DirMat.pos(), DirMat.yvec(), DirMat.zvec() * -1.f);
-	}
-	static void			IK_LeftArm(Util::MV1* pObj,
-		int Arm, const Util::Matrix4x4& FrameBaseLocalMatArm,
-		int Arm2, const Util::Matrix4x4& FrameBaseLocalMatArm2,
-		int Wrist, const Util::Matrix4x4& FrameBaseLocalMatWrist,
-		const Util::Matrix4x4& DirMat) noexcept {
+	static void			IK_Arm(Util::MV1* pObj,
+		const BoneInfo& Arm,
+		const BoneInfo& Arm2,
+		const BoneInfo& Wrist,
+		const Util::Matrix4x4& DirMat, float XPer) noexcept {
 
-		IK_move_Arm(
-			Util::VECTOR3D::left(),//X
-			Util::VECTOR3D::back(),//Z
-			pObj, 0.5f,
+		Util::Matrix3x3 toLocalRot = Util::Matrix3x3::Get33DX(pObj->GetParentFrameWorldMatrix(Arm.boneId)).inverse();
+		Util::VECTOR3D targetVec = Util::Matrix3x3::Vtrans((DirMat.pos() - pObj->GetFramePosition(Arm.boneId)).normalized(), toLocalRot);
+		Util::VECTOR3D AimLocalVec = Util::VECTOR3D::vget(XPer, -1.f, targetVec.y / -abs(targetVec.z)).normalized();//曲げる方向を指すローカル値
+
+		CalcIK(
+			pObj, AimLocalVec,
 			Arm,
-			FrameBaseLocalMatArm,
 			Arm2,
-			FrameBaseLocalMatArm2,
 			Wrist,
-			FrameBaseLocalMatWrist,
-			DirMat.pos(), DirMat.yvec(), DirMat.zvec()*-1.f);
+			DirMat);
 	}
 
 	// 三角とカプセルとの判定

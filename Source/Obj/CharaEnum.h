@@ -64,7 +64,9 @@ enum class CharaBone {
 	RightLittle0, RightLittle1, RightLittle2, RightLittle3,
 	Dummy, // 腕IKダミー（リグ側での銃の基準位置）
 
-	LeftLeg, RightLeg,
+	LeftLeg1, RightLeg1,
+	LeftLeg2, RightLeg2,
+	LeftLeg3, RightLeg3,
 
 	Max,
 };
@@ -92,5 +94,7 @@ static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] 
 	"右小指０", "右小指１", "右小指２", "右小指３",
 	"腕IKダミー",
 
+	"左足","右足",
+	"左ひざ","右ひざ",
 	"左足首","右足首",
 };

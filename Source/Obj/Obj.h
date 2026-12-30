@@ -17,15 +17,6 @@
 
 //#include "Game/Event.hpp"
 
-// ==========================================
-// モデル・ボーン定義
-// ==========================================
-struct BoneInfo {
-	int boneId{ InvalidID };
-	Util::Matrix4x4 localMat{}; // 初期ローカル行列
-	Util::Matrix4x4 worldMat{}; // 初期ワールド行列
-};
-
 // 銃モデルのボーン・アタッチメント識別子
 enum class GunBone {
 	Center,
@@ -64,7 +55,7 @@ template<class BoneT>
 class ModelBase {
 public:
 	Util::MV1 model;
-	std::vector<BoneInfo> m_BoneInfo;
+	std::vector<Util::BoneInfo> m_BoneInfo;
 private:
 	virtual size_t GetBoneNum() const noexcept = 0;
 	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
@@ -78,7 +69,7 @@ public:
 		}
 		return -1;
 	}
-	const BoneInfo& GetBoneInfo(BoneT bone) const noexcept { return m_BoneInfo[static_cast<size_t>(bone)]; }
+	const Util::BoneInfo& GetBoneInfo(BoneT bone) const noexcept { return m_BoneInfo[static_cast<size_t>(bone)]; }
 	std::string GetBoneName(BoneT bone) const noexcept { return model.GetFrameName(GetBoneInfo(bone).boneId); }
 	Util::Matrix4x4 GetBoneLocalMat(BoneT bone) const noexcept { return model.GetFrameLocalMatrix(GetBoneInfo(bone).boneId); }
 	Util::Matrix4x4 GetBoneWorldMat(BoneT bone) const noexcept { return model.GetFrameLocalWorldMatrix(GetBoneInfo(bone).boneId); }

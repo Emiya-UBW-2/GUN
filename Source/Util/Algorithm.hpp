@@ -249,6 +249,8 @@ namespace Util {
 		// lossyScale
 		VECTOR3D lossyScale(void) const noexcept { return DxLib::MGetSize(this->get()); }
 		Matrix4x4 rotation(void) const noexcept { return DxLib::MGetRotElem(this->get()); }		// 逆
+		Matrix4x4 translate(void) const noexcept { return Mtrans(this->pos()); }
+		
 		Matrix4x4 transpose(void) const noexcept { return DxLib::MTranspose(this->get()); }		// 逆
 
 		VECTOR3D pos(void) const noexcept { return Vtrans(VECTOR3D::zero(), this->get()); }
