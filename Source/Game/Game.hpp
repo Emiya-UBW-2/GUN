@@ -311,7 +311,8 @@ public:
 			SetUseLighting(TRUE);
 		}
 	}
-	void AddWave(Util::VECTOR3D Point, float radius) {
+	void AddWave(Util::VECTOR3D Point, float radius, float power01) {
+		int Power = static_cast<int>(255.f * std::clamp(power01, 0.f, 1.f));
 		m_WaveObjHandle.SetDraw_Screen(false);
 		SetupCamera_Ortho(800.f);
 		SetCameraNearFar(1.f, 50.f - 0.6f);
@@ -322,7 +323,7 @@ public:
 		{
 			SetUseLighting(FALSE);
 			DrawSphere3D(Point.get(), radius, 8,
-				GetColor(255, 0, 0), GetColor(255, 0, 0), TRUE);
+				GetColor(Power, 0, 0), GetColor(Power, 0, 0), TRUE);
 			SetUseLighting(TRUE);
 		}
 	}
@@ -426,7 +427,7 @@ public:
 		Util::VECTOR3D LightVec = Util::VECTOR3D::vget(-0.3f, -0.5f, 0.3f).normalized();
 
 		auto* PostPassParts = Util::PostPassEffect::Instance();
-		PostPassParts->SetShadowScale(0.5f);
+		PostPassParts->SetShadowScale(1.f);
 		PostPassParts->SetAmbientLight(LightVec);
 
 		//DoF
@@ -448,7 +449,12 @@ public:
 		// キャラクター更新
 		chara.Update();
 
-		waveTex.AddWave(chara.model.GetMatrix().pos(), 2.f);
+		waveTex.AddWave(chara.model.GetMatrix().pos(), 2.f, 1.f);
+
+		for (int loop = 0; loop < 64; ++loop) {
+			if (GetRand(100) < 50) { continue; }
+			waveTex.AddWave(Util::VECTOR3D::vget(Util::GetRandf(400.f), 0.f, Util::GetRandf(400.f)), 2.f, 1.f);
+		}
 		//カメラ更新
 		{
 			Util::Matrix4x4 CamMat = chara.GetCamMat();
@@ -476,6 +482,8 @@ public:
 		printfDx("fps %5.2f\n", GetFPS());
 	}
 	void DrawBG() override {
+		SetFogEnable(FALSE);
+		SetVerticalFogEnable(FALSE);
 		SetUseLighting(false);
 		m_SkyBox.DrawModel();
 		SetUseLighting(true);
@@ -485,6 +493,17 @@ public:
 		m_Map.DrawModel();
 		grass.Draw();
 
+		SetFogEnable(TRUE);
+		SetFogMode(DX_FOGMODE_LINEAR);
+		SetFogColor(127, 157, 177);
+		SetFogStartEnd(20.0f * Scale3DRate, 100.0f * Scale3DRate);
+
+		SetVerticalFogEnable(TRUE);
+		SetVerticalFogMode(DX_FOGMODE_LINEAR);
+		SetVerticalFogColor(77, 57, 27);
+		SetVerticalFogStartEnd(0.5f, -2.f);
+		//SetVerticalFogEnable(FALSE);
+
 		//waveTex.GetWaveMormalTex().DrawExtendGraph(256, 256, 256 + 512, 256 + 512, false);
 		//waveTex.m_PrevBufferHandle[2].DrawExtendGraph(256, 256, 512, 512, false);
 		//waveTex.m_WaveObjHandle.DrawExtendGraph(256, 256, 512, 512, false);
@@ -493,6 +512,8 @@ public:
 	}
 	void DrawShadow() override {
 		chara.Draw();
+	}
+	void DrawShadowRigid() override {
 		m_Map.DrawModel();
 		grass.Draw();
 	}

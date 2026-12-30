@@ -20,5 +20,6 @@ public:
 	virtual void DrawBG() = 0;
 	virtual void Draw() = 0;
 	virtual void DrawShadow() = 0;
+	virtual void DrawShadowRigid() = 0;
 	virtual void Dispose() = 0;
 };

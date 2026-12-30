@@ -24,7 +24,7 @@
 #include "ImageDraw.hpp"
 
 static const int kShadowLevel = 3;
-static const int kReflectionLevel = 0;
+static const int kReflectionLevel = 3;
 static const bool kSilhouette = false;
 static const bool kGodRay = true;
 static const bool kFXAA = true;
@@ -707,7 +707,7 @@ namespace Util {
 				DxLib::SetCreateDrawValidGraphZBufferBitDepth(24);
 
 				this->m_BaseShadowHandle.Make(xsizeEx, ysizeEx, TRUE);
-				int size = 2 << 11;
+				int size = 2 << 10;
 				this->m_DepthBaseScreenHandle.Make(size, size, FALSE);			// 深度バッファ用の作成
 				this->m_DepthScreenHandle.MakeDepth(size, size);					// 深度バッファの作成
 				this->m_DepthFarScreenHandle.MakeDepth(size, size);				// 深度バッファの作成

@@ -122,6 +122,8 @@ public:
 	}
 	void DrawShadow() override {
 	}
+	void DrawShadowRigid() override {
+	}
 	void Dispose() override {
 		// 終了時にアニメーション・モーションデータを保存
 		m_CharaMotion.Save(BaseAnimPath);

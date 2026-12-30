@@ -278,6 +278,18 @@ PS_OUTPUT main(PS_INPUT PSInput)
         float3 dPdy = (abs(posU.z - pos.z) < abs(pos.z - posD.z)) ? (posU - pos) : (pos - posD);
 
         float3 normal = normalize(cross(dPdy, dPdx));
+        
+        float3 texnormal = GetTexColor1(UV).xyz;
+        texnormal.x = texnormal.x * 2.0f - 1.0f;
+        texnormal.y = texnormal.y * 2.0f - 1.0f;
+        texnormal.z = texnormal.z * 2.0f - 1.0f;
+        
+        if (texnormal.r > -1.f || texnormal.g > -1.f || texnormal.b > -1.f)
+        {
+            normal = texnormal;
+        }
+
+        
         if (dot(normal, pos) > 0.0f)
         {
             normal = -normal;

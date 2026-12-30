@@ -43,22 +43,22 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			if (kShadowLevel > 0) {
 				if (PostPassParts->PopShadowFarChange()) {
 					Util::VECTOR3D Pos = scene->GetCamera3D().GetCameraForDraw().GetCamPos();
-					//Pos.x = 0.f;
-					//Pos.z = 0.f;
 					PostPassParts->Update_Shadow(
 						[&]() {
+							scene->DrawShadowRigid();
 							scene->DrawShadow();
 						},
 						Pos, true);
 				}
 				PostPassParts->Update_Shadow(
 					[&]() {
+						scene->DrawShadowRigid();
 						scene->DrawShadow();
 					},
 					scene->GetCamera3D().GetCameraForDraw().GetCamPos(), false);
 				PostPassParts->SetDrawShadow(
 					[&]() {
-						//scene->DrawShadow()
+						scene->DrawShadowRigid();
 					},
 					[&]() {
 						scene->DrawShadow();
