@@ -123,7 +123,6 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
 		}
-		m_WalkPer = m_LocalVec.magnitude();
 
 		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
 		auto NowPos = m_Pos;
@@ -156,6 +155,16 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 					this->m_MoveVector = NextPos - NowPos;
 				}
 			}
+		}
+		//スタックをチェック
+		{
+			m_WalkPer = m_LocalVec.magnitude();
+			float StackPer = 0.f;
+			if (MoveVec.magnitude() > 0.f) {
+				StackPer =  this->m_MoveVector.magnitude() / MoveVec.magnitude();
+			}
+			Util::Easing(&m_StackPer, StackPer, 0.9f);
+			m_WalkPer *= m_StackPer;
 		}
 
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
@@ -325,6 +334,52 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		0.5f
 	);
 	//脚IK反映
+	{
+		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::LeftLeg3);
+		Util::Matrix4x4 Rot{};
+		if (m_LFootOnGround) {
+			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				Util::VECTOR3D PosBuffer = PosBase;
+				PosBuffer.y += Rot.pos().y;
+				auto Ret = cols->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+				if (Ret.HitFlag == TRUE) {
+					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+				}
+			}
+		}
+		Util::Easing(&LFootOfs, Rot, 0.6f);
+		DirMat = DirMat.rotation() * LFootOfs * DirMat.translate();
+		CalcIK(&model, GetBoneLocalMat(CharaBone::LeftLeg1).zvec2(),
+			GetBoneInfo(CharaBone::LeftLeg1),
+			GetBoneInfo(CharaBone::LeftLeg2),
+			GetBoneInfo(CharaBone::LeftLeg3),
+			DirMat);
+	}
+	{
+		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::RightLeg3);
+		Util::Matrix4x4 Rot{};
+		if (m_RFootOnGround) {
+			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				Util::VECTOR3D PosBuffer = PosBase;
+				PosBuffer.y += Rot.pos().y;
+				auto Ret = cols->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+				if (Ret.HitFlag == TRUE) {
+					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+				}
+			}
+		}
+		Util::Easing(&RFootOfs, Rot, 0.6f);
+		DirMat = DirMat.rotation() * RFootOfs * DirMat.translate();
+		CalcIK(&model, GetBoneLocalMat(CharaBone::RightLeg1).zvec2(),
+			GetBoneInfo(CharaBone::RightLeg1),
+			GetBoneInfo(CharaBone::RightLeg2),
+			GetBoneInfo(CharaBone::RightLeg3),
+			DirMat);
+	}
 	//FPSカメラ座標更新
 	auto GunLocalMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();

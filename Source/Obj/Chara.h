@@ -41,6 +41,9 @@ private:
 	bool m_LFootOnGround{};
 	bool m_RFootOnGround{};
 
+	Util::Matrix4x4 LFootOfs{};
+	Util::Matrix4x4 RFootOfs{};
+
 	float m_walkAnimFrame{};
 	float m_runAnimFrame{};
 
@@ -54,6 +57,8 @@ private:
 	Util::VECTOR3D m_MoveVectorReal{};
 
 	float m_WalkPer{};
+
+	float m_StackPer{};
 
 	float m_RunPer{};
 

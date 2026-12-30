@@ -312,7 +312,7 @@ namespace Util {
 		pObj->ResetFrameUserLocalMatrix(Arm.boneId);
 		pObj->ResetFrameUserLocalMatrix(Arm2.boneId);
 		pObj->ResetFrameUserLocalMatrix(Wrist.boneId);
-		/*
+		//*
 		pObj->SetFrameLocalMatrix(Arm.boneId, Arm.localMat);
 		pObj->SetFrameLocalMatrix(Arm2.boneId, Arm2.localMat);
 		pObj->SetFrameLocalMatrix(Wrist.boneId, Wrist.localMat);
