@@ -309,7 +309,7 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const CharaMotion& c
 	}
 	// AmmoMat* は銃本体基準
 	if (track.name.rfind("AmmoMat", 0) == 0) {
-		return chara.GetGun().model.GetMatrix();
+		return chara.GetGun()->model.GetMatrix();
 	}
 	return chara.model.GetMatrix();
 }

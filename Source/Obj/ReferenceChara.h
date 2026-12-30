@@ -27,7 +27,7 @@ public:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
 public:
-	ObjectType GetObjectType() const override { return ObjectType::Chara; }
+	ObjectType GetObjectType() const noexcept override { return ObjectType::Chara; }
 public:
 	// 腕IKダミーボーンから銃の基準ワールド行列を算出
 	Util::Matrix4x4 CalcGunBaseMat() const noexcept {
@@ -52,6 +52,8 @@ public:
 	}
 
 	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
+public:
+	void Update() noexcept override {}
 };
 
 // リグキャラクターから指・上半身・腕IK軌道をベイク（データ生成）する関数群

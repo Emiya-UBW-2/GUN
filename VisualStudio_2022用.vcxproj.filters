@@ -146,5 +146,8 @@
     <ClInclude Include="Source\Obj\Gun.h">
       <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\GameBackGround.hpp">
+      <Filter>ソース ファイル\Game</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

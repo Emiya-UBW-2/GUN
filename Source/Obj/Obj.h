@@ -24,7 +24,7 @@ enum class ObjectType {
 
 class IModelBase {
 protected:
-	bool		m_IsActive{ true };
+	bool		m_IsActive{ false };
 	std::string	m_FilePath;
 public:
 	virtual ~IModelBase() = default;
@@ -32,7 +32,13 @@ protected:
 	virtual size_t GetBoneNum() const noexcept = 0;
 	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
 public:
-	virtual ObjectType GetObjectType() const = 0;
+	virtual ObjectType GetObjectType() const noexcept = 0;
+
+	virtual void OnSpawn() noexcept {}
+	virtual void OnRelease() noexcept {}
+
+	virtual void Update() noexcept = 0;
+	virtual void Draw() const noexcept = 0;
 public:
 	void SetActive(bool value) noexcept { m_IsActive = value; }
 public:
@@ -42,7 +48,7 @@ public:
 
 // MV1モデルとボーン配列を管理する共通基底クラス
 template<class BoneT>
-class ModelBase :public IModelBase {
+class ModelBase : public IModelBase {
 public:
 	Util::MV1 model;
 	std::vector<Util::BoneInfo> m_BoneInfo;
@@ -80,6 +86,13 @@ public:
 					m_BoneInfo[loop].worldMat = GetBoneWorldMat(bone);
 				}
 			}
+		}
+	}
+
+	// 標準的な描画処理（必要に応じて派生クラスで上書き可能）
+	void Draw() const noexcept override {
+		if (m_IsActive) {
+			model.DrawModel();
 		}
 	}
 };

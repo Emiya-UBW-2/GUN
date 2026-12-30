@@ -21,6 +21,7 @@
 
 #include "CharaEnum.h"
 #include "Event.hpp"
+#include "ObjectPool.hpp"
 
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
@@ -83,10 +84,10 @@ private:
 
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
 
-	Gun gun;
+	Gun*							m_pGun;
 
-	std::array<Ammo, 4> ammo;
-	std::array<Util::Matrix4x4, 4> m_ammoEasingMat;
+	std::array<Ammo*, 4>			m_pAmmo{};
+	std::array<Util::Matrix4x4, 4>	m_ammoEasingMat;
 
 	float m_ADSPer{ 0.f };
 
@@ -113,7 +114,7 @@ private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
 public:
-	ObjectType GetObjectType() const override { return ObjectType::Chara; }
+	ObjectType GetObjectType() const noexcept override { return ObjectType::Chara; }
 private:
 	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
 	const auto GetSlingMat() const noexcept {
@@ -124,7 +125,7 @@ private:
 	}
 public:
 	const auto GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
-	const auto& GetGun() const noexcept { return gun; }
+	const auto* GetGun() const noexcept { return m_pGun; }
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
 	void Calc(const CharaMotion& charaMotion, float frame, bool IsControl) noexcept;
@@ -162,29 +163,22 @@ public:
 		this->m_SendShakeTime = time;
 		this->m_SendShakePower = power;
 	}
-
-	void			SetGunReverseFov() noexcept {
-		this->m_SendGunReverseFov = 1.f;
+	void			SetGunReverseFov() noexcept { this->m_SendGunReverseFov = 1.f; }
+public:
+	void OnSpawn() noexcept override {
+	}
+	void OnRelease() noexcept override {
+		ObjectPool::Instance()->Sub(m_pGun);
+		m_pGun = nullptr;
 	}
 public:
-	void LoadChara() noexcept {
-		Load("data/Model/Main/model.mv1");
-		gun.Load("data/Model/Mod870/model.mv1");
-		for (auto& a : ammo) {
-			a.Load("data/Model/Ammo/model.mv1");
-		}
-	}
+	void InitEditor() noexcept;
 	void Init() noexcept;
-	void Update() noexcept;
+	void Update() noexcept override;
 
-	void Draw() noexcept {
-		for (const auto& a : ammo) {
-			if (!a.isDraw) { continue; }
-			a.model.DrawModel();
-		}
-		GetGun().model.DrawModel();
+	void Draw() const noexcept override {
 		//SetUseHalfLambertLighting(TRUE);
-		model.DrawModel();
+		ModelBase::Draw();
 		//SetUseHalfLambertLighting(FALSE);
 	}
 };

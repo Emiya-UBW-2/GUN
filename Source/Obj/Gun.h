@@ -38,13 +38,13 @@ static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = 
 
 // 弾薬・空薬莢モデルクラス
 class Ammo : public ModelBase <AmmoBone> {
-public:
-	bool isDraw{ true };
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
 public:
-	ObjectType GetObjectType() const override { return ObjectType::AnimAmmo; }
+	ObjectType GetObjectType() const noexcept override { return ObjectType::AnimAmmo; }
+public:
+	void Update() noexcept override {}
 };
 
 // 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
@@ -53,7 +53,7 @@ private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
 public:
-	ObjectType GetObjectType() const override { return ObjectType::Gun; }
+	ObjectType GetObjectType() const noexcept override { return ObjectType::Gun; }
 public:
 	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
 	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
@@ -73,4 +73,6 @@ public:
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))) *
 			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
 	}
+public:
+	void Update() noexcept override {}
 };

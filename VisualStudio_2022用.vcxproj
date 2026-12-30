@@ -180,6 +180,7 @@
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h" />
     <ClInclude Include="Source\Editor\Editor.hpp" />
     <ClInclude Include="Source\Editor\EditorUI.hpp" />
+    <ClInclude Include="Source\Game\GameBackGround.hpp" />
     <ClInclude Include="Source\Game\Game.hpp" />
     <ClInclude Include="Source\Obj\Chara.h" />
     <ClInclude Include="Source\Obj\CharaEnum.h" />

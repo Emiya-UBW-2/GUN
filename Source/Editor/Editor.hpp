@@ -12,9 +12,8 @@ static const char* BaseAnimPath = "data/anim/gunrun";
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;
 
-	Chara chara;
+	Chara* m_pChara{};
 	CharaMotion m_CharaMotion;
-	Ammo emptyAmmo;
 
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
@@ -28,20 +27,19 @@ public:
 	virtual ~Editor() {}
 public:
 	void Load() override {
-		// 各モデルおよびリグの初期化・ロード
-		chara.LoadChara();
-		emptyAmmo.Load("data/Model/EmptyAmmo/model.pmx");
+		m_pChara = ObjectPool::Instance()->AcquireOrCreate<Chara>(ObjectType::Chara, "data/Model/Main/model.mv1");
+
 		// datからのモーションデータのロード
-		m_CharaMotion.LoadDat(BaseAnimPath, &chara);
+		m_CharaMotion.LoadDat(BaseAnimPath, m_pChara);
 	}
 	void StartUpdate() override {
-		chara.Init();
+		m_pChara->InitEditor();
 		editorUi.Init();
 		Util::KeyParam::Instance()->SetFixedMouse(false);
 	}
 	void UpdateSub() override {
 		// UI更新
-		auto uiResult = editorUi.Update(m_CharaMotion, chara, m_CurrentFrame);
+		auto uiResult = editorUi.Update(m_CharaMotion, *m_pChara, m_CurrentFrame);
 		if (uiResult.stopPlayback) {
 			m_IsPlaying = false;
 		}
@@ -66,7 +64,7 @@ public:
 			m_Camera3D.SetCamInfo(Util::deg2rad(45), Scale3DRate * 0.01f, Scale3DRate * 70.f);
 			//FPS
 			/*
-			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * chara.GetBoneWorldMat(CharaBone::RightEye);
+			Util::Matrix4x4 CamMat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(0)) * m_pChara->GetBoneWorldMat(CharaBone::RightEye);
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), Util::VECTOR3D::up());
 			m_Camera3D.SetCamInfo(Util::deg2rad(90), Scale3DRate * 0.01f, Scale3DRate * 70.f);
 			//*/
@@ -99,35 +97,23 @@ public:
 		//モデルに反映
 		{
 			// キャラクター更新
-			chara.Calc(m_CharaMotion, m_CurrentFrame, false);
-			//薬莢のアニメは銃本体側の機能として用意
-			{
-				// 空薬莢は銃の中心基準でアニメーション再生
-				emptyAmmo.model.SetAnim(0).SetTime(GetCurrentFrame());
-				emptyAmmo.model.SetAnim(0).SetPer(1.f);
-				emptyAmmo.model.FlipAnimAll();
-				emptyAmmo.model.SetMatrix(chara.GetGun().model.GetMatrix());
-			}
+			m_pChara->Calc(m_CharaMotion, m_CurrentFrame, false);
 		}
+		ObjectPool::Instance()->Update();
 	}
 	void DrawBG() override {
 		DrawBox(0, 0, kWindowWidth, kWindowHeight, GetColor(200, 255, 200), TRUE);
 	}
 	void Draw() override {
-		// 3Dモデル描画
-		{
-			emptyAmmo.model.DrawModel();
-			chara.Draw();
-		}
+		ObjectPool::Instance()->Draw();
 		// UI描画
-		editorUi.Draw(m_CharaMotion, chara, GetCurrentFrame());
+		editorUi.Draw(m_CharaMotion, *m_pChara, GetCurrentFrame());
 	}
-	void DrawShadow() override {
-	}
-	void DrawShadowRigid() override {
-	}
+	void DrawShadow() override {}
+	void DrawShadowRigid() override {}
 	void Dispose() override {
-		// 終了時にアニメーション・モーションデータを保存
 		m_CharaMotion.Save(BaseAnimPath);
+		ObjectPool::Instance()->Sub(m_pChara);
+		m_pChara = nullptr;
 	}
 };

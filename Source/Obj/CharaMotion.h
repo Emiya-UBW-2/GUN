@@ -732,7 +732,7 @@ public:
 class Chara;
 class CharaMotion {
 public:
-	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
+	MorphList m_animList;   // 指アニメや各種ブレンドウェイト
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	BooleanList m_booleanList;

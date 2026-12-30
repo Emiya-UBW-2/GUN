@@ -13,6 +13,8 @@
 #include "Util/PostPass.hpp"
 #include "Util/ImageDraw.hpp"
 
+#include "Obj/ObjectPool.hpp"
+
 #define EDITOR (false)
 
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
@@ -22,6 +24,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::PostPassEffect::Create();
 
 	Util::CollisionStack::Create();
+	ObjectPool::Create();
 
 	auto* PostPassParts = Util::PostPassEffect::Instance();
 #if EDITOR
@@ -123,6 +126,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	}
 	scene->Dispose();
 
+	ObjectPool::Release();
 	Util::CollisionStack::Release();
 	Util::KeyParam::Release();
 	Util::GraphPool::Release();

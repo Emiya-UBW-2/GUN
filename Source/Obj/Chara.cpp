@@ -3,24 +3,27 @@
 void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 	eventManager->ChangeMotion(charaAnim, this);
 }
+void Chara::InitEditor() noexcept {
+	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
+	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	m_walkAnimFrame = 0.f;
+	m_walkOfs.Load("data/anim/move.dat");
+	m_walkBoolean.Load("data/anim/moveboolean.dat");
+}
 void Chara::Init() noexcept {
+	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
 	eventManager = std::make_unique<EventManager>(this);
 	ChangeCharaMotion(CharaAnim::Wait);
-
-	DxLib::SetMousePoint(kWindowWidth / 2, kWindowHeight / 2);
-
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	m_walkAnimFrame = 0.f;
 
 	m_walkOfs.Load("data/anim/move.dat");
 	m_walkBoolean.Load("data/anim/moveboolean.dat");
-	m_walkAnimFrame = 0.f;
 }
 
 void Chara::Update() noexcept {
 	if (eventManager->GetNowEvent()) {
 		eventManager->Update(this);
-		//モデルに反映
-		Util::Easing(&m_ADSPer, m_IsADS ? 1.f : 0.f, 0.9f);
 		// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
 		Calc(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame(), true);
 	}
@@ -32,6 +35,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (charaMotion.GetAnimTotalTime() == 0.f) {
 		BlendPer = 1.f;
 	}
+	//モデルに反映
+	Util::Easing(&m_ADSPer, m_IsADS ? 1.f : 0.f, 0.9f);
 	//リコイルを追加
 	{
 		//跳ね上がり
@@ -300,7 +305,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	// 銃・弾薬の更新
 	{
 		//移動処理
-		gun.model.SetMatrix(Util::Lerp(
+		m_pGun->model.SetMatrix(Util::Lerp(
 			gunMat,
 			GetSlingMat(),
 			charaMotion.m_animList.GetNow("Sling", frame).GetWeight()
@@ -309,17 +314,17 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		if (m_GunBoneEasingMat.size() < m_BoneInfo.size()) {
 			m_GunBoneEasingMat.resize(m_BoneInfo.size());
 		}
-		for (size_t loop = 0; loop < gun.m_BoneInfo.size(); ++loop) {
-			auto& bone = gun.m_BoneInfo[loop];
+		for (size_t loop = 0; loop < m_pGun->m_BoneInfo.size(); ++loop) {
+			auto& bone = m_pGun->m_BoneInfo[loop];
 			if (bone.boneId == -1) { continue; }
 			auto boneSelect = static_cast<GunBone>(loop);
 			//全部リセット
-			gun.ResetBoneLocalMatrix(boneSelect);
+			m_pGun->ResetBoneLocalMatrix(boneSelect);
 			//アニメの更新がある場合ローカル座標を更新する
 			for (const auto& track : charaMotion.m_gunMotionList.GetList()) {
 				if (track.GetTargetId() != loop) continue;
 				Util::Easing(&m_GunBoneEasingMat.at(loop), track.Evaluate(frame).GetLocalMatrix(), 0.75f);
-				gun.SetBoneLocalMatrix(boneSelect, m_GunBoneEasingMat.at(loop) * gun.GetBoneLocalMat(boneSelect));
+				m_pGun->SetBoneLocalMatrix(boneSelect, m_GunBoneEasingMat.at(loop) * m_pGun->GetBoneLocalMat(boneSelect));
 			}
 		}
 	}
@@ -331,7 +336,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		GetBoneInfo(CharaBone::RightWrist),
 		Util::Lerp(
 			m_CharaRightHandEasingMat * gunMat,
-			gun.CalcRightHandGripMat(),
+			m_pGun->CalcRightHandGripMat(),
 			charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
 		),
 		-0.5f
@@ -343,7 +348,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		GetBoneInfo(CharaBone::LeftWrist),
 		Util::Lerp(
 			m_CharaLeftHandEasingMat * gunMat,
-			gun.CalcLeftHandGripMat(),
+			m_pGun->CalcLeftHandGripMat(),
 			charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
 		),
 		0.5f
@@ -400,7 +405,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	//
 	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 10.f, 0.f, 1.f));
 	//FPSカメラ座標更新
-	auto GunLocalMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
+	auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
 	auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
 	if (m_CanShot) {
@@ -421,12 +426,18 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	m_CamMat = m_CamMatLocal  * BaseMat;
 
 	//弾の座標を渡す
-	for (auto& a : ammo) {
-		std::string Name = "AmmoMat" + std::to_string(&a - &ammo.front());
-		auto& easing = m_ammoEasingMat.at(&a - &ammo.front());
-		Util::Easing(&easing, charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
-		a.model.SetMatrix(easing * GetGun().model.GetMatrix());
-
-		a.isDraw = charaMotion.m_booleanList.GetNow(Name, frame).GetisActive();
+	for (int loop = 0; loop < 4; ++loop) {
+		std::string Name = "AmmoMat" + std::to_string(loop);
+		Util::Easing(&m_ammoEasingMat.at(loop), charaMotion.m_motionList.GetNow(Name, frame).GetLocalMatrix(), 0.75f);
+		if (charaMotion.m_booleanList.GetNow(Name, frame).GetisActive()) {
+			if (!m_pAmmo.at(loop)) {
+				m_pAmmo.at(loop) = ObjectPool::Instance()->AcquireOrCreate<Ammo>(ObjectType::AnimAmmo, "data/Model/Ammo/model.mv1");
+			}
+			m_pAmmo.at(loop)->model.SetMatrix(m_ammoEasingMat.at(loop) * m_pGun->model.GetMatrix());
+		}
+		else {
+			ObjectPool::Instance()->Sub(m_pAmmo.at(loop));
+			m_pAmmo.at(loop) = nullptr;
+		}
 	}
 }

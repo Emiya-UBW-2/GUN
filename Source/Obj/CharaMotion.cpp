@@ -28,6 +28,6 @@ void CharaMotion::LoadDat(const std::string& Path, const Chara* pChara) {
 		track.targetId = pChara->FindBoneIndexByName(track.name);
 	}
 	for (auto& track : m_gunMotionList.m_tracks) {
-		track.targetId = pChara->GetGun().FindBoneIndexByName(track.name);
+		track.targetId = pChara->GetGun()->FindBoneIndexByName(track.name);
 	}
 }
