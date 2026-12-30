@@ -15,50 +15,37 @@
 
 #include "CharaMotion.h"
 
-//#include "Game/Event.hpp"
-
-// 銃モデルのボーン・アタッチメント識別子
-enum class GunBone {
-	Center,
-	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
-	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,			// 照準、銃口、排莢口、マガジン位置
-
-	Pomp,
-	Roading,
-
+enum class ObjectType {
+	Chara,
+	Gun,
+	AnimAmmo,
 	Max,
 };
-// GunBoneに対応するPMXモデル上のボーン名
-static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
-	"センター",
-	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
-	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
-	"EyePos", "muzzle", "case", "casevec", "magwel", "magin",
 
-	"ポンプアクショ",
-	"ローディングカ",
-};
-
-// 弾モデルのボーン・アタッチメント識別子
-enum class AmmoBone {
-	Center,
-	Max,
-};
-// AmmoBoneに対応するPMXモデル上のボーン名
-static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = {
-	"センター",
+class IModelBase {
+protected:
+	bool		m_IsActive{ true };
+	std::string	m_FilePath;
+public:
+	virtual ~IModelBase() = default;
+protected:
+	virtual size_t GetBoneNum() const noexcept = 0;
+	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
+public:
+	virtual ObjectType GetObjectType() const = 0;
+public:
+	void SetActive(bool value) noexcept { m_IsActive = value; }
+public:
+	const auto& GetIsActive() const noexcept { return m_IsActive; }
+	const auto& GetFilePath() const noexcept { return m_FilePath; }
 };
 
 // MV1モデルとボーン配列を管理する共通基底クラス
 template<class BoneT>
-class ModelBase {
+class ModelBase :public IModelBase {
 public:
 	Util::MV1 model;
 	std::vector<Util::BoneInfo> m_BoneInfo;
-private:
-	virtual size_t GetBoneNum() const noexcept = 0;
-	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
 public:
 	// ボーン名からenumインデックス（m_BoneInfoの添字）を逆引き
 	int FindBoneIndexByName(const std::string& name) const noexcept {
@@ -78,7 +65,8 @@ public:
 
 	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
 	void Load(const char* filePath) {
-		Util::MV1::Load(filePath, &model);
+		m_FilePath = filePath;
+		Util::MV1::Load(m_FilePath, &model);
 		Util::MV1::SetAnime(&model, model);
 
 		size_t num = GetBoneNum();
@@ -93,40 +81,5 @@ public:
 				}
 			}
 		}
-	}
-};
-
-// 弾薬・空薬莢モデルクラス
-class Ammo : public ModelBase<AmmoBone> {
-public:
-	bool isDraw{ true };
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
-};
-
-// 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
-class Gun : public ModelBase<GunBone> {
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
-public:
-	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
-	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
-		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::LeftHandPos).pos();
-		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::LeftHandYVec).pos() - handPos;
-		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::LeftHandZVec).pos() - handPos;
-		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))) *
-			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
-	}
-	// 銃側の右手グリップ基準点・方向ベクトルから右手首のIK目標行列を算出
-	Util::Matrix4x4 CalcRightHandGripMat() const noexcept {
-		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::RightHandPos).pos();
-		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::RightHandYVec).pos() - handPos;
-		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::RightHandZVec).pos() - handPos;
-		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))) *
-			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
 	}
 };

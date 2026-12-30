@@ -16,6 +16,7 @@
 #include "../Util/Key.hpp"
 
 #include "Obj.h"
+#include "Gun.h"
 #include "CharaMotion.h"
 
 #include "CharaEnum.h"
@@ -23,7 +24,7 @@
 
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
-class Chara : public ModelBase<CharaBone> {
+class Chara : public ModelBase <CharaBone> {
 public:
 	bool m_CanShot{ false };
 	bool m_IsADS{ false };
@@ -111,6 +112,8 @@ private:
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
+public:
+	ObjectType GetObjectType() const override { return ObjectType::Chara; }
 private:
 	// キャラの胸元スリング位置・向きから銃を吊るす際のワールド行列を算出
 	const auto GetSlingMat() const noexcept {

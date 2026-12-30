@@ -27,6 +27,8 @@ public:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
 public:
+	ObjectType GetObjectType() const override { return ObjectType::Chara; }
+public:
 	// 腕IKダミーボーンから銃の基準ワールド行列を算出
 	Util::Matrix4x4 CalcGunBaseMat() const noexcept {
 		return Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90)) * GetBoneWorldMat(CharaBone::Dummy);

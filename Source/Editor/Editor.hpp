@@ -5,6 +5,7 @@
 #include "../Util/SceneBase.hpp"
 
 #include "../Util/Key.hpp"
+#include "../Obj/Gun.h"
 
 static const char* BaseAnimPath = "data/anim/gunrun";
 

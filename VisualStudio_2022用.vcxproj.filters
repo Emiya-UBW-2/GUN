@@ -69,6 +69,12 @@
     <ClCompile Include="Source\Util\ImageDraw.cpp">
       <Filter>ソース ファイル\Util</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Obj\ObjectPool.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Gun.cpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">
@@ -133,6 +139,12 @@
     </ClInclude>
     <ClInclude Include="Source\Util\ImageDraw.hpp">
       <Filter>ソース ファイル\Util</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\ObjectPool.hpp">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Gun.h">
+      <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

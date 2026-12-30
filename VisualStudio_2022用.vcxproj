@@ -164,7 +164,9 @@
     <ClCompile Include="Source\Obj\Chara.cpp" />
     <ClCompile Include="Source\Obj\CharaMotion.cpp" />
     <ClCompile Include="Source\Obj\Event.cpp" />
+    <ClCompile Include="Source\Obj\Gun.cpp" />
     <ClCompile Include="Source\Obj\Obj.cpp" />
+    <ClCompile Include="Source\Obj\ObjectPool.cpp" />
     <ClCompile Include="Source\Obj\ReferenceChara.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
     <ClCompile Include="Source\Util\Camera.cpp" />
@@ -183,7 +185,9 @@
     <ClInclude Include="Source\Obj\CharaEnum.h" />
     <ClInclude Include="Source\Obj\CharaMotion.h" />
     <ClInclude Include="Source\Obj\Event.hpp" />
+    <ClInclude Include="Source\Obj\Gun.h" />
     <ClInclude Include="Source\Obj\Obj.h" />
+    <ClInclude Include="Source\Obj\ObjectPool.hpp" />
     <ClInclude Include="Source\Obj\ReferenceChara.h" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Camera.hpp" />
