@@ -23,6 +23,19 @@
 #include "Camera.hpp"
 #include "ImageDraw.hpp"
 
+static const int kShadowLevel = 3;
+static const int kReflectionLevel = 3;
+static const bool kSilhouette = false;
+static const bool kGodRay = true;
+static const bool kFXAA = true;
+static const bool kSSAO = true;
+static const bool kDoF = true;
+static const bool kBloom = true;
+static const bool kDistortion = true;
+static const bool kScreenEffect = true;
+
+/*
+
 static const int kShadowLevel = 0;
 static const int kReflectionLevel = 0;
 static const bool kSilhouette = false;
@@ -33,8 +46,6 @@ static const bool kDoF = false;
 static const bool kBloom = false;
 static const bool kDistortion = false;
 static const bool kScreenEffect = false;
-
-/*
 
 static const int kShadowLevel = 3;
 static const int kReflectionLevel = 3;

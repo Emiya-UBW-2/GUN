@@ -18,6 +18,9 @@ public:
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
 	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::WaitRun);
+	}
 	void OnWatchButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::WaitGlove);
 	}
@@ -25,6 +28,23 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::Wait);
 	}
 };
+class EventWaitRun : public EventBase<CharaAnim::WaitRun> {
+public:
+	using EventBase<CharaAnim::WaitRun>::EventBase;
+	virtual ~EventWaitRun() = default;
+public:
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Ready);
+	}
+	void OnEndRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::WaitRun);
+	}
+};
+
+
 
 class EventWaitGlove : public EventBase<CharaAnim::WaitGlove> {
 public:
@@ -114,6 +134,9 @@ public:
 			}
 		}
 	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
+	}
 	void OnWatchButton(Chara* pChara) override {
 		pChara->m_CanShot = false;
 		pChara->ChangeCharaMotion(CharaAnim::Watch);
@@ -123,6 +146,28 @@ public:
 	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->m_CanShot = false;
+		pChara->ChangeCharaMotion(CharaAnim::Away);
+	}
+};
+
+class EventGunRun : public EventBase<CharaAnim::GunRun> {
+public:
+	using EventBase<CharaAnim::GunRun>::EventBase;
+	virtual ~EventGunRun() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->m_CanShot = false;
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
+	}
+	void OnEndRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		pChara->StartReload();
+	}
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Away);
 	}
 };
@@ -353,6 +398,53 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventReady>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWait>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWaitGlove>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWaitRun>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventGunRun>(pChara));
+}
+
+void EventManager::Update(Chara* pChara) {
+	if (!m_pNowEvent) return;
+	//割り込み
+	if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::Aim)) {
+		m_pNowEvent->OnPressADSButton(pChara);
+	}
+	if (Util::KeyParam::Instance()->GetBattleKeyRelease(Util::EnumBattle::Aim)) {
+		m_pNowEvent->OnReleaseADSButton(pChara);
+	}
+	if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Attack)) {
+		m_pNowEvent->OnTriggerShotButton(pChara);
+	}
+	if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Attack)) {
+		m_pNowEvent->OnReleaseShotButton(pChara);
+	}
+
+	if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Watch)) {
+		m_pNowEvent->OnWatchButton(pChara);
+	}
+
+	if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::ChangeWeapon)) {
+		m_pNowEvent->OnTriggerChangeWeaponButton(pChara);
+	}
+
+	if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Reload)) {
+		m_pNowEvent->OnTriggerReloadButton(pChara);
+	}
+
+	if (pChara->m_Run) {
+		m_pNowEvent->OnStartRun(pChara);
+	}
+	else {
+		m_pNowEvent->OnEndRun(pChara);
+	}
+	// フレーム進行
+	m_CurrentFrame += 30.f / 60.f;
+	const float totalTime = static_cast<float>(m_pNowEvent->GetCharaMotion().GetAnimTotalTime());
+
+	// 終了判定
+	if (m_CurrentFrame >= totalTime) {
+		m_CurrentFrame = totalTime;
+		m_pNowEvent->OnEndAnimation(pChara);
+	}
 }

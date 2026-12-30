@@ -13,6 +13,8 @@
 #include "Util/PostPass.hpp"
 #include "Util/ImageDraw.hpp"
 
+#define EDITOR (false)
+
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Manager manager;
 	Util::KeyParam::Create();
@@ -22,9 +24,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::CollisionStack::Create();
 
 	auto* PostPassParts = Util::PostPassEffect::Instance();
-
+#if EDITOR
+	std::unique_ptr<SceneBase> scene = std::make_unique<Editor>();
+#else
 	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
-
+#endif
 	scene->Load();
 	scene->StartUpdate();
 
@@ -39,6 +43,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			scene->Update();
 		}
 		//描画
+#if EDITOR
+		manager.SetScreen();
+		{
+			scene->GetCamera3D().GetCameraForDraw().FlipCamInfo();
+			scene->DrawBG();
+			scene->Draw();
+		}
+#else
 		{
 			// 影をセット
 			PostPassParts->UpdateShadowActive();
@@ -106,6 +118,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			PostPassParts->GetBufferScreen().DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, false);
 			//UI描画
 		}
+#endif
 		manager.Flip();
 	}
 	scene->Dispose();

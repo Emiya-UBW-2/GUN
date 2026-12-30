@@ -144,7 +144,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 						this->m_MoveVector.y = std::clamp(this->m_MoveVector.y,-GravAccel * 60.f / 10.f, GravAccel * 60.f / 10.f);//段差を上がった時にはねる点の修正
 					}
 				}
-				if (!IsHitGround) {
+				if (!IsHitGround && IsControl) {
 					//落下
 					this->m_MoveVector.y -= GravAccel;
 				}
@@ -167,6 +167,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_StackPer, StackPer, 0.9f);
 			m_WalkPer *= m_StackPer;
 		}
+		m_Run = m_WalkPer > 0.5f && m_RunPer > 0.1f;
+
 
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
@@ -383,6 +385,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			GetBoneInfo(CharaBone::RightLeg3),
 			DirMat);
 	}
+	//
+	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 10.f, 0.f, 1.f));
 	//FPSカメラ座標更新
 	auto GunLocalMat = GetGun().GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
@@ -391,6 +395,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		//銃の方を向く
 		CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();
 	}
+
 	CamMatLocal = Util::Matrix4x4::Axis1(AimLocal.yvec(), CamMatLocal.zvec(), CamMatLocal.pos());//真上固定
 
 	CamMatLocal = CamMatLocal.rotation() *

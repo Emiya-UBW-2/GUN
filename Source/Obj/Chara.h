@@ -27,6 +27,7 @@ class Chara : public ModelBase<CharaBone> {
 public:
 	bool m_CanShot{ false };
 	bool m_IsADS{ false };
+	bool m_Run{ false };
 	int m_AmmoCount{ 6 };
 	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
 

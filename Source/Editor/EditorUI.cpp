@@ -819,6 +819,7 @@ bool MorphEditorUI::UpdateWaveformGraph(MorphList& animList, const MorphSlider& 
 	}
 
 	if (Util::KeyParam::Instance()->GetMenuKeyTrigger(Util::EnumMenu::Diside) && IsMouseOverGraph()) {
+
 		bool isDoubleClick = (m_graphState.framesSinceLastClick <= 20 &&
 			std::abs(Util::KeyParam::Instance()->GetMouseX() - m_graphState.lastClickX) <= 5 &&
 			std::abs(Util::KeyParam::Instance()->GetMouseY() - m_graphState.lastClickY) <= 5);

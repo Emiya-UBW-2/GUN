@@ -427,8 +427,10 @@ namespace Util {
 	}
 }
 
-constexpr int kWindowWidth = 1920;
-constexpr int kWindowHeight = 1080;
+//constexpr int kWindowWidth = 1920;
+//constexpr int kWindowHeight = 1080;
+constexpr int kWindowWidth = 1280;
+constexpr int kWindowHeight = 720;
 
 class Manager {
 public:

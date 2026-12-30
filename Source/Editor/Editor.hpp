@@ -6,7 +6,7 @@
 
 #include "../Util/Key.hpp"
 
-static const char* BaseAnimPath = "data/anim/load2end";
+static const char* BaseAnimPath = "data/anim/gunrun";
 
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;
@@ -110,6 +110,7 @@ public:
 		}
 	}
 	void DrawBG() override {
+		DrawBox(0, 0, kWindowWidth, kWindowHeight, GetColor(200, 255, 200), TRUE);
 	}
 	void Draw() override {
 		// 3Dモデル描画
