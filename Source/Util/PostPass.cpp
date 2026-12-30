@@ -208,7 +208,7 @@ namespace Util {
 		}
 	};
 	class PostPassSSAO : public PostPassEffect::PostPassBase {
-		static const int EXTEND = 4;
+		static const int EXTEND = 1;
 	private:
 		Shader2DController				m_Shader;		// シェーダー
 	protected:

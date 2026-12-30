@@ -24,7 +24,7 @@
 #include "ImageDraw.hpp"
 
 static const int kShadowLevel = 3;
-static const int kReflectionLevel = 3;
+static const int kReflectionLevel = 0;
 static const bool kSilhouette = false;
 static const bool kGodRay = true;
 static const bool kFXAA = true;

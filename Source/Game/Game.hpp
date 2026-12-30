@@ -179,7 +179,7 @@ public:
 				const float cv[4] = { 1.0f,    1.0f,    0.0f,    0.0f };
 				for (int v = 0; v < 4; ++v) {
 					auto& vert = m_GrassVertices[i * 4 + v];
-					vert.norm = VGet(0.0f, 1.0f, 0.0f);
+					vert.norm = Util::VECTOR3D::up().get();
 					vert.dif = (v < 2) ? GetColorU8(190, 200, 190, 255) : GetColorU8(255, 255, 255, 255);
 					vert.spc = GetColorU8(0, 0, 0, 0);
 					vert.u = cu[v];
@@ -249,14 +249,151 @@ public:
 	}
 };
 
+class WaveTex {
+public:
+	int xsize = 2048;
+	int ysize = 2048;
+
+	Util::Shader2DController m_Shader;
+	Util::Shader2DController m_Shader2;
+
+	std::array<Util::ScreenHandle, 3> m_PrevBufferHandle{};
+	Util::ScreenHandle m_WaveNormalHandle;
+	Util::ScreenHandle m_WaveWallHandle;
+	Util::ScreenHandle m_WaveObjHandle;
+
+	Util::MV1 m_Map;
+public:
+	const auto& GetWaveMormalTex() const { return m_WaveNormalHandle; }
+public:
+	void Init() {
+		m_Shader.Init("data/Wave/TestPS.pso");
+		m_Shader2.Init("data/Wave/NormalMapPS.pso");
+		for (auto& g : m_PrevBufferHandle) {
+			g.Make(xsize, ysize, true);
+		}
+		{
+			Util::GraphHandle PresetHandle;
+			PresetHandle.Load("data/Wave/Preset.bmp");
+			m_PrevBufferHandle[0].SetDraw_Screen();
+			{
+				SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+				PresetHandle.DrawGraph(0, 0, false);
+				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			}
+			m_PrevBufferHandle[1].SetDraw_Screen();
+			{
+				SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+				PresetHandle.DrawGraph(0, 0, false);
+				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			}
+			m_PrevBufferHandle[2].SetDraw_Screen();
+			{
+				SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+				PresetHandle.DrawGraph(0, 0, false);
+				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			}
+			PresetHandle.Dispose();
+		}
+		m_WaveNormalHandle.Make(xsize, ysize, false);
+		m_WaveWallHandle.Make(xsize, ysize, true);
+		m_WaveObjHandle.Make(xsize, ysize, true);
+
+		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
+
+		m_WaveWallHandle.SetDraw_Screen();
+		SetupCamera_Ortho(800.f);
+		SetCameraNearFar(1.f, 50.f - 0.6f);
+		SetCameraPositionAndTargetAndUpVec(VGet(0.0f, 50.f, -280.0f), VGet(0.0f, 0.0f, -280.0f), VGet(0.0f, 0.0f, 1.0f));
+		{
+			SetUseLighting(FALSE);
+			m_Map.DrawModel();
+			SetUseLighting(TRUE);
+		}
+	}
+	void AddWave(Util::VECTOR3D Point, float radius) {
+		m_WaveObjHandle.SetDraw_Screen(false);
+		SetupCamera_Ortho(800.f);
+		SetCameraNearFar(1.f, 50.f - 0.6f);
+		SetCameraPositionAndTargetAndUpVec(
+			Util::VECTOR3D::vget(0.0f, 50.f, -280.0f).get(),
+			Util::VECTOR3D::vget(0.0f, 0.0f, -280.0f).get(),
+			Util::VECTOR3D::vget(0.0f, 0.0f, 1.0f).get());
+		{
+			SetUseLighting(FALSE);
+			DrawSphere3D(Point.get(), radius, 8,
+				GetColor(255, 0, 0), GetColor(255, 0, 0), TRUE);
+			SetUseLighting(TRUE);
+		}
+	}
+	void Update() {
+		{
+			//前までの画面を保持
+			for (int i = 0; i < 2; i++) {
+				m_PrevBufferHandle[i].SetDraw_Screen();
+				{
+					m_PrevBufferHandle[i + 1].DrawGraph(0, 0, true);
+				}
+			}
+			m_PrevBufferHandle[1].SetDraw_Screen(false);
+			{
+				//オブジェクト書き込み
+				SetDrawBright(255, 0, 0);
+				m_WaveObjHandle.DrawGraph(0, 0, TRUE);
+
+				DrawBox(3, 3, xsize - 3, ysize - 3, GetColor(255, 0, 0), FALSE);
+				//地形を書き込み
+				SetDrawBright(0, 0, 0);
+				m_WaveWallHandle.DrawGraph(0, 0, TRUE);
+				SetDrawBright(255, 255, 255);
+			}
+			m_PrevBufferHandle[2].SetDraw_Screen();
+			{
+				m_Shader.SetDispSize(xsize, ysize);
+				m_PrevBufferHandle[0].SetUseTextureToShader(0);
+				m_PrevBufferHandle[1].SetUseTextureToShader(1);
+				m_Shader.Draw();
+				SetUseTextureToShader(0, -1);
+				SetUseTextureToShader(1, -1);
+			}
+			m_WaveObjHandle.SetDraw_Screen();
+		}
+		m_PrevBufferHandle[2].GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 16);
+		//法線マップへの変換
+		m_WaveNormalHandle.SetDraw_Screen();
+		{
+			m_Shader2.SetDispSize(xsize, ysize);
+			m_PrevBufferHandle[2].SetUseTextureToShader(0);
+			m_Shader2.Draw();
+			SetUseTextureToShader(0, -1);
+		}
+		//現段階の波形の保存
+		/*
+		if (CheckHitKey(KEY_INPUT_SPACE) != 0) {
+			m_PrevBufferHandle[2].SetDraw_Screen(false);
+			SaveDrawScreenToBMP(0, 0, xsize, ysize, "data/Wave/Preset.bmp");
+		}
+		//*/
+	}
+	void Dispose() {
+		m_Shader.Dispose();
+		m_Shader2.Dispose();
+		for (auto& g : m_PrevBufferHandle) {
+			g.Dispose();
+		}
+		m_WaveNormalHandle.Dispose();
+		m_WaveWallHandle.Dispose();
+		m_WaveObjHandle.Dispose();
+	}
+};
+
 class Game :public SceneBase {
 	Chara chara;
+	WaveTex waveTex;
 	Util::MV1 m_SkyBox;
 	Util::MV1 m_Map;
 
-
 	// カメラ・マウス・フレーム再生状態
-	int m_PrevMouseX = 0, m_PrevMouseY = 0;
 	bool m_IsCameraRotating = false;
 	float m_XRad = 0.f, m_YRad = 0.f;
 
@@ -273,13 +410,20 @@ public:
 		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
 
 		grass.Load();
+
+		waveTex.Init();
+		{
+			int TexIndex = MV1GetTextureNum(m_Map.get());
+			MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
+			MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
+		}
 	}
 	void StartUpdate() override {
 		chara.Init();
 		Util::KeyParam::Instance()->SetFixedMouse(true);
 		Util::KeyParam::Instance()->SetFixedMouse(false);
 
-		Util::VECTOR3D LightVec = Util::VECTOR3D::vget(-0.3f, -0.5f, -0.3f).normalized();
+		Util::VECTOR3D LightVec = Util::VECTOR3D::vget(-0.3f, -0.5f, 0.3f).normalized();
 
 		auto* PostPassParts = Util::PostPassEffect::Instance();
 		PostPassParts->SetShadowScale(0.5f);
@@ -300,8 +444,11 @@ public:
 		SetLightDifColor(GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 	void UpdateSub() override {
+		waveTex.Update();
 		// キャラクター更新
 		chara.Update();
+
+		waveTex.AddWave(chara.model.GetMatrix().pos(), 2.f);
 		//カメラ更新
 		{
 			Util::Matrix4x4 CamMat = chara.GetCamMat();
@@ -337,6 +484,12 @@ public:
 		chara.Draw();
 		m_Map.DrawModel();
 		grass.Draw();
+
+		//waveTex.GetWaveMormalTex().DrawExtendGraph(256, 256, 256 + 512, 256 + 512, false);
+		//waveTex.m_PrevBufferHandle[2].DrawExtendGraph(256, 256, 512, 512, false);
+		//waveTex.m_WaveObjHandle.DrawExtendGraph(256, 256, 512, 512, false);
+		//waveTex.m_WaveWallHandle.DrawExtendGraph(256, 256, 512, 512, false);
+
 	}
 	void DrawShadow() override {
 		chara.Draw();
@@ -344,5 +497,6 @@ public:
 		grass.Draw();
 	}
 	void Dispose() override {
+		waveTex.Dispose();
 	}
 };
