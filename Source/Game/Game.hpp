@@ -304,7 +304,7 @@ public:
 		m_WaveWallHandle.SetDraw_Screen();
 		SetupCamera_Ortho(800.f);
 		SetCameraNearFar(1.f, 50.f - 0.6f);
-		SetCameraPositionAndTargetAndUpVec(VGet(0.0f, 50.f, -280.0f), VGet(0.0f, 0.0f, -280.0f), VGet(0.0f, 0.0f, 1.0f));
+		SetCameraPositionAndTargetAndUpVec(Util::VECTOR3D::vget(0.0f, 50.f, -280.0f).get(), Util::VECTOR3D::vget(0.0f, 0.0f, -280.0f).get(), Util::VECTOR3D::vget(0.0f, 0.0f, 1.0f).get());
 		{
 			SetUseLighting(FALSE);
 			m_Map.DrawModel();
@@ -388,18 +388,117 @@ public:
 	}
 };
 
+struct FlareElement {
+	int graphHandle;   // 画像ハンドル
+	float posRatio;    // 配置位置（1.0 = 太陽の位置, 0.0 = 画面中央, -0.5 = 中央を挟んで反対側）
+	float scale;       // 拡大率
+	int r, g, b;       // 色調
+	int baseAlpha;     // 基本の不透明度 (0〜255)
+};
+
 class Game :public SceneBase {
 	Chara chara;
+	Grass grass;
 	WaveTex waveTex;
 	Util::MV1 m_SkyBox;
 	Util::MV1 m_Map;
 	Util::MV1 m_FootCol;
+	Util::MV1 m_detailCol;
 
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
 	float m_XRad = 0.f, m_YRad = 0.f;
 
-	Grass grass;
+	int sunCoreGraph{ -1 };      // 太陽本体＋放射状の光芒テクスチャ
+	int ringGraph{ -1 };
+	int hexGraph{ -1 };
+	std::vector<FlareElement> flareElements;
+	float currentFlareAlpha = 0.0f; // フェードイン・アウト用の現在値
+private:
+	void DrawSunAndLensFlare(Util::VECTOR3D sunDir, const Util::MV1& stageModelHandle) {
+		sunDir = sunDir.normalized();
+		Util::VECTOR3D camPos = GetCameraPosition();
+		Util::VECTOR3D camTarget = GetCameraTarget();
+		Util::VECTOR3D camDir = (camTarget - camPos).normalized();
+
+		// カメラが太陽方向を向いているか判定（内積）
+		float dot = Util::VECTOR3D::Dot(camDir, sunDir);
+		if (dot <= 0.0f) return; // カメラの背後にある場合は描画しない
+
+		// 太陽の3D座標（カメラから十分遠い位置に配置）
+		float sunDist = 10000.0f;
+		Util::VECTOR3D sunWorldPos = camPos + sunDir * sunDist;
+
+		// --- 1. 太陽本体（3Dビルボード）の描画 ---
+		float glareFactor = powf(dot, 6.0f); // 正面を向くほど急激に強くなる
+		static float sunAngle = 0.0f;
+		sunAngle += 0.0015f; // 光芒をゆっくり回転させる
+
+		SetUseZBuffer3D(TRUE);
+		SetWriteZBuffer3D(FALSE); // 空の奥に描画するためZ書き込みオフ
+		SetDrawBlendMode(DX_BLENDMODE_ADD, (int)((180 + 75 * glareFactor) * 0.5f));
+
+		DrawBillboard3D(
+			sunWorldPos.get(),
+			0.5f, 0.5f,
+			2500.0f + 1500.0f * glareFactor, // 正面を向くと巨大化
+			sunAngle,
+			sunCoreGraph,
+			TRUE
+		);
+
+		// --- 2. 遮蔽判定（太陽が建物の陰に隠れているか） ---
+		bool isVisible = true;
+		// 画面外に出すぎていないかチェック
+		Util::VECTOR3D sunScreenPos = ConvWorldPosToScreenPos(sunWorldPos.get());
+		if (sunScreenPos.z <= 0.0f || sunScreenPos.z >= 1.0f) {
+			isVisible = false;
+		}
+		else if (stageModelHandle.IsActive()) {
+			// カメラから太陽方向へレイを飛ばし、障害物に当たったら隠れているとみなす
+			if (stageModelHandle.CollCheck_Line(camPos, sunWorldPos).HitFlag == TRUE) {
+				isVisible = false;
+			}
+		}
+
+		// 見え隠れに応じてアルファ値を滑らかに補間（パッと消えるのを防ぐ）
+		float targetAlpha = isVisible ? powf(dot, 3.0f) : 0.0f;
+		currentFlareAlpha += (targetAlpha - currentFlareAlpha) * 0.15f;
+
+		if (currentFlareAlpha <= 0.01f) {
+			SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			SetWriteZBuffer3D(TRUE);
+			return;
+		}
+
+		// --- 3. レンズフレア（2D描画） ---
+		Util::VECTOR3D screenCenter = Util::VECTOR3D::vget(kWindowWidth * 0.5f, kWindowHeight * 0.5f, 0.0f);
+		// 画面中央から太陽へのベクトル
+		Util::VECTOR3D centerToSun = sunScreenPos -screenCenter;
+
+		for (const auto& elem : flareElements) {
+			// 比率に応じて直線上に配置
+			Util::VECTOR3D flarePos = screenCenter + centerToSun * elem.posRatio;
+
+			int alpha = (int)(elem.baseAlpha * currentFlareAlpha);
+			SetDrawBright(elem.r, elem.g, elem.b);
+			SetDrawBlendMode(DX_BLENDMODE_ADD, alpha);
+
+			DrawRotaGraphF(
+				flarePos.x,
+				flarePos.y,
+				elem.scale * (0.8f + 0.4f * glareFactor) * 0.25f, // 太陽を直視すると少し大きくなる
+				0.0f,
+				elem.graphHandle,
+				TRUE
+			);
+		}
+
+		// 描画設定を元に戻す
+		SetDrawBright(255, 255, 255);
+		SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+		SetWriteZBuffer3D(TRUE);
+	}
 public:
 	Game() {}
 	virtual ~Game() {}
@@ -412,6 +511,11 @@ public:
 		Util::MV1::Load("data/Model/Map/footcol.mv1", &m_FootCol);
 		m_FootCol.SetupCollInfo();
 		Util::CollisionStack::Instance()->Add(&m_FootCol);
+
+		Util::MV1::Load("data/Model/Map/detailcol.mv1", &m_detailCol);
+		m_detailCol.SetupCollInfo();
+		
+
 		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
 
 		grass.Load();
@@ -422,6 +526,19 @@ public:
 			MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
 			MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
 		}
+
+		sunCoreGraph = LoadGraph("data/sun_glare.png");
+		ringGraph = LoadGraph("data/flare_ring.png");
+		hexGraph = LoadGraph("data/flare_hex.png");
+
+		// 太陽から画面中央を通って反対側へ並ぶように設定
+		flareElements = {
+			{ ringGraph,  0.6f, 0.8f, 255, 220, 180, 120 },
+			{ hexGraph,   0.3f, 0.4f, 180, 255, 200, 100 },
+			{ hexGraph,  -0.2f, 0.6f, 150, 200, 255, 130 },
+			{ ringGraph, -0.5f, 1.2f, 255, 180, 150, 90  },
+			{ hexGraph,  -0.9f, 0.5f, 200, 220, 255, 150 }
+		};
 	}
 	void StartUpdate() override {
 		chara.Init();
@@ -470,7 +587,7 @@ public:
 		{
 			Util::Matrix4x4 CamMat = chara.GetCamMat();
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			m_Camera3D.SetCamPos(CamMat.pos() + Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+			//m_Camera3D.SetCamPos(CamMat.pos() + Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
 			m_Camera3D.SetCamInfo(Util::deg2rad((120.f - chara.GetGunReverseFov()) * 90.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
 			auto CamShake = chara.PopCamShake();
 			if (CamShake.first > 0.f) {
@@ -515,13 +632,8 @@ public:
 		SetVerticalFogColor(77, 57, 27);
 		SetVerticalFogStartEnd(0.5f, -2.f);
 
-		//SetVerticalFogEnable(FALSE);
-
-		//waveTex.GetWaveMormalTex().DrawExtendGraph(256, 256, 256 + 512, 256 + 512, false);
-		//waveTex.m_PrevBufferHandle[2].DrawExtendGraph(256, 256, 512, 512, false);
-		//waveTex.m_WaveObjHandle.DrawExtendGraph(256, 256, 512, 512, false);
-		//waveTex.m_WaveWallHandle.DrawExtendGraph(256, 256, 512, 512, false);
-
+		auto* PostPassParts = Util::PostPassEffect::Instance();
+		DrawSunAndLensFlare((PostPassParts->GetAmbientLightVec() * -1.f).get(), m_detailCol);
 	}
 	void DrawShadow() override {
 		chara.Draw();
