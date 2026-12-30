@@ -91,6 +91,10 @@ public:
 		pChara->m_CanShot = false;
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->m_IsADS = false;
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
+	}
 	void OnTriggerShotButton(Chara* pChara) override {
 		if (pChara->m_AmmoCount > 0) {
 			--pChara->m_AmmoCount;
@@ -132,6 +136,9 @@ public:
 			if (pChara->m_AmmoCount > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}
+		}
+		else {
+			pChara->StartReload();
 		}
 	}
 	void OnStartRun(Chara* pChara) override {
@@ -247,6 +254,9 @@ public:
 	void OnReleaseADSButton(Chara* pChara) override {
 		pChara->m_IsADS = false;
 	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
+	}
 	void OnEndAnimation(Chara* pChara) override {
 		if (pChara->m_IsADS) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
@@ -326,6 +336,9 @@ public:
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
 		pChara->m_IsADS = false;
+	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		if (pChara->m_IsADS) {

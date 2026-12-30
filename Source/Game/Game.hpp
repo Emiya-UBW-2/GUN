@@ -11,8 +11,7 @@
 
 class Game :public SceneBase {
 	Chara* m_pChara{};
-	BackGround backGround;
-	int WaterCounter{};
+	std::unique_ptr<BackGround> m_backGround;
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
 	float m_XRad = 0.f, m_YRad = 0.f;
@@ -23,7 +22,10 @@ public:
 	void Load() override {
 		m_pChara = ObjectPool::Instance()->AcquireOrCreate<Chara>(ObjectType::Chara, "data/Model/Main/model.mv1");
 		//マップロード
-		backGround.Load();
+		m_backGround = std::make_unique<BackGround>();
+		m_backGround->Load();
+
+		m_pChara->SetBackGround(m_backGround.get());
 	}
 	void StartUpdate() override {
 		m_pChara->Init();
@@ -51,35 +53,14 @@ public:
 		SetLightDifColor(GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 	void UpdateSub() override {
-		backGround.Update(m_Camera3D.GetCameraForDraw().GetCamPos());
+		m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
 		ObjectPool::Instance()->Update();
-
-		++WaterCounter;
-		if (m_pChara->model.GetMatrix().pos().y < 0.58f) {
-			if ((WaterCounter % 30) == 0) {
-				backGround.waveTex.AddWave(m_pChara->model.GetMatrix().pos(), 2.f, 1.f);
-			}
-		}
-
-		//脚の位置の水面効果
-		if (m_pChara->GetLFootOnGroundSwitchOn()) {
-			backGround.waveTex.AddWave(m_pChara->GetBoneWorldMat(CharaBone::LeftLeg3).pos() + m_pChara->GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			backGround.waveTex.AddWave(m_pChara->GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
-		}
-		if (m_pChara->GetRFootOnGroundSwitchOn()) {
-			backGround.waveTex.AddWave(m_pChara->GetBoneWorldMat(CharaBone::RightLeg3).pos() + m_pChara->GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			backGround.waveTex.AddWave(m_pChara->GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
-		}
-
-		if (GetRand(100) > 50) {
-			backGround.waveTex.AddWave(Util::VECTOR3D::vget(Util::GetRandf(400.f), 0.f, -(300.f + Util::GetRandf(100.f))), 10.f, 0.25f);
-		}
 		//カメラ更新
 		{
 			Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			//m_Camera3D.SetCamPos(CamMat.pos() + Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 90.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
+			//m_Camera3D.SetCamPos(CamMat.pos() - Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 120.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
 			auto CamShake = m_pChara->PopCamShake();
 			if (CamShake.first > 0.f) {
 				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
@@ -101,21 +82,21 @@ public:
 		printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
 	}
 	void DrawBG() override {
-		backGround.DrawBG();
+		m_backGround->DrawBG();
 	}
 	void Draw() override {
 		ObjectPool::Instance()->Draw();
-		backGround.Draw();
+		m_backGround->Draw();
 	}
 	void DrawShadow() override {
 		ObjectPool::Instance()->Draw();
-		backGround.DrawShadow();
+		m_backGround->DrawShadow();
 	}
 	void DrawShadowRigid() override {
-		backGround.DrawShadowRigid();
+		m_backGround->DrawShadowRigid();
 	}
 	void Dispose() override {
-		backGround.waveTex.Dispose();
+		m_backGround->waveTex.Dispose();
 		ObjectPool::Instance()->Sub(m_pChara);
 		m_pChara = nullptr;
 	}

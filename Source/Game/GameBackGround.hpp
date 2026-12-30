@@ -1,10 +1,5 @@
 ﻿#pragma once
 
-#include "Game.hpp"
-
-#include "../Obj/Obj.h"
-#include "../Obj/Chara.h"
-
 #include "../Util/PostPass.hpp"
 
 #include <random>
@@ -550,6 +545,11 @@ public:
 		SetVerticalFogMode(DX_FOGMODE_LINEAR);
 		SetVerticalFogColor(77, 57, 27);
 		SetVerticalFogStartEnd(0.5f, -2.f);
+
+		//ちょっと波たてといて
+		if (GetRand(100) > 50) {
+			waveTex.AddWave(Util::VECTOR3D::vget(Util::GetRandf(400.f), 0.f, -(300.f + Util::GetRandf(100.f))), 10.f, 0.25f);
+		}
 	}
 	void DrawBG() {
 		SetFogEnable(FALSE);

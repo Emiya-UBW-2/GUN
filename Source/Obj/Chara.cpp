@@ -5,20 +5,26 @@ void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 }
 void Chara::InitEditor() noexcept {
 	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
-	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
-	m_walkAnimFrame = 0.f;
-	m_walkOfs.Load("data/anim/move.dat");
-	m_walkBoolean.Load("data/anim/moveboolean.dat");
-}
-void Chara::Init() noexcept {
-	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
-	eventManager = std::make_unique<EventManager>(this);
-	ChangeCharaMotion(CharaAnim::Wait);
+	m_pGun->SetBackGround(m_backGround);
+
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
 	m_walkAnimFrame = 0.f;
 
 	m_walkOfs.Load("data/anim/move.dat");
 	m_walkBoolean.Load("data/anim/moveboolean.dat");
+}
+void Chara::Init() noexcept {
+	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
+	m_pGun->SetBackGround(m_backGround);
+
+	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	m_walkAnimFrame = 0.f;
+
+	m_walkOfs.Load("data/anim/move.dat");
+	m_walkBoolean.Load("data/anim/moveboolean.dat");
+
+	eventManager = std::make_unique<EventManager>(this);
+	ChangeCharaMotion(CharaAnim::Wait);
 }
 
 void Chara::Update() noexcept {
@@ -285,12 +291,20 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		m_LFootOnGround = L;
 		m_RFootOnGround = R;
 	}
-
+	{
+		auto* boolean = charaMotion.m_booleanList.Get("Eject");
+		bool Eject = boolean && boolean->Evaluate(frame).GetisActive();
+		m_CartEjectSwitchOn = Eject && (m_CartEject != Eject);
+		m_CartEject = Eject;
+	}
 	if (GetLFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
 	}
 	if (GetRFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
+	}
+	if (m_CartEjectSwitchOn) {
+		m_pGun->AddCart();
 	}
 
 	auto gunBaseMat = m_GunEasingMat * BaseMat;
@@ -438,6 +452,26 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		else {
 			ObjectPool::Instance()->Sub(m_pAmmo.at(loop));
 			m_pAmmo.at(loop) = nullptr;
+		}
+	}
+
+	//
+	if (m_backGround) {
+		++WaterCounter;
+		if (model.GetMatrix().pos().y < 0.58f) {
+			if ((WaterCounter % 30) == 0) {
+				m_backGround->waveTex.AddWave(model.GetMatrix().pos(), 2.f, 1.f);
+			}
+		}
+
+		//脚の位置の水面効果
+		if (GetLFootOnGroundSwitchOn()) {
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos() + GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
+		}
+		if (GetRFootOnGroundSwitchOn()) {
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos() + GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
 		}
 	}
 }

@@ -22,6 +22,7 @@
 #include "CharaEnum.h"
 #include "Event.hpp"
 #include "ObjectPool.hpp"
+#include "../Game/GameBackGround.hpp"
 
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
@@ -43,6 +44,9 @@ private:
 
 	bool m_LFootOnGround{};
 	bool m_RFootOnGround{};
+
+	bool m_CartEjectSwitchOn{};
+	bool m_CartEject{};
 
 	Util::Matrix4x4 LFootOfs{};
 	Util::Matrix4x4 RFootOfs{};
@@ -84,7 +88,7 @@ private:
 
 	static constexpr size_t kBaseAnimIndex = 13; // ベースポーズ用アニメーションインデックス
 
-	Gun*							m_pGun;
+	Gun* m_pGun{};
 
 	std::array<Ammo*, 4>			m_pAmmo{};
 	std::array<Util::Matrix4x4, 4>	m_ammoEasingMat;
@@ -110,6 +114,9 @@ private:
 
 	float						m_SendGunReverseFov{ 0.f };
 	float						m_SendGunReverseFovReal{ 0.f };
+
+	BackGround* m_backGround{};
+	int WaterCounter{};
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -129,6 +136,7 @@ public:
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
 	void Calc(const CharaMotion& charaMotion, float frame, bool IsControl) noexcept;
+	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
