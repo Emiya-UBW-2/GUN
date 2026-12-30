@@ -62,6 +62,11 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
 			m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
 
+			Util::Easing(&m_XRadReal, m_XRad, 0.5f);
+			Util::Easing(&m_YRadReal, m_YRad, 0.5f);
+			Util::Easing(&m_XRadGun, m_XRad, 0.9f);
+			Util::Easing(&m_YRadGun, m_YRad, 0.9f);
+			
 			//移動処理
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
 				m_FrontInput += (1.f / 0.25f) / 60.f;
@@ -99,7 +104,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_RunPer = std::clamp(m_RunPer, 0.f, 1.f);
 		}
 
-		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRad);
+		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRadReal);
 
 		auto LocalVec = Util::VECTOR3D::vget(m_SideInput, 0.f, m_FrontInput) * -1.f;
 		if (LocalVec.magnitude() > 1.f) {
@@ -124,7 +129,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
 		}
 
-		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
+		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
 		auto NowPos = m_Pos;
 		auto MoveVec = Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
 		{
@@ -276,12 +281,19 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		m_RFootOnGround = R;
 	}
 
+	if (GetLFootOnGroundSwitchOn()) {
+		SetCamShake(0.25f, 0.05f * Scale3DRate);
+	}
+	if (GetRFootOnGroundSwitchOn()) {
+		SetCamShake(0.25f, 0.05f * Scale3DRate);
+	}
+
 	auto gunBaseMat = m_GunEasingMat * BaseMat;
 	//リコイルを追加
 	auto gunMat =
 		(
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VerticalRecoil * m_AddRecoilPowerReal)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad((m_XRadGun - m_XRadReal) * 5.f + m_VerticalRecoil * m_AddRecoilPowerReal)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad((m_YRadGun - m_YRadReal) * 5.f + m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
 			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
 			) *
 		gunBaseMat;

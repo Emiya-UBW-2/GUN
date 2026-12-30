@@ -50,6 +50,10 @@ private:
 
 	float m_XRad = 0.f, m_YRad = 0.f;
 
+	float m_XRadReal = 0.f, m_YRadReal = 0.f;
+
+	float m_XRadGun = 0.f, m_YRadGun = 0.f;
+
 	float m_FrontInput = 0.f, m_SideInput = 0.f;
 	Util::VECTOR3D m_LocalVec{};
 	Util::VECTOR3D m_BottomVec{};

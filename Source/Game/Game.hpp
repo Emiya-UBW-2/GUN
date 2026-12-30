@@ -595,7 +595,7 @@ public:
 			Util::Matrix4x4 CamMat = chara.GetCamMat();
 			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
 			//m_Camera3D.SetCamPos(CamMat.pos() + Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			m_Camera3D.SetCamInfo(Util::deg2rad((120.f - chara.GetGunReverseFov()) * 90.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
+			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - chara.GetGunReverseFov()) * 90.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
 			auto CamShake = chara.PopCamShake();
 			if (CamShake.first > 0.f) {
 				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
@@ -616,6 +616,7 @@ public:
 		}
 		clsDx();
 		printfDx("fps %5.2f\n", GetFPS());
+		printfDx("ammo %d / %d\n", chara.m_AmmoCount, chara.GetAmmoLimit());
 	}
 	void DrawBG() override {
 		SetFogEnable(FALSE);

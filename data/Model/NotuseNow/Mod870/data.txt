@@ -1,0 +1,36 @@
+Name=Model870 Shotgun
+
+Info=散弾を用いるポンプアクションショットガン。
+Info=銃身の絞りをなくし、広範囲にばらまくように調整されている。
+Info=途中での装弾も可能で至近での戦闘に特化している。
+
+Info_Far=A pump-action shotgun that uses OO buckshot.
+Info_Far=Barrel has no chokes and is adjusted to spread over a wide area.。
+Info_Far=It specialized for close combat.
+
+Weight=3600
+WeaponType=Main
+UnlockScore=2000
+IsCustomize=false
+
+ShotRate=300
+RecoilPower=175
+RecoilReturn=0.95
+RecoilScaleRate=1
+shottype=PUMP
+usehumanAnim=2
+soundsel=0
+reloadType=AMMO
+stockType=curve
+
+Slot0Type=Magazine
+Slot0IsNeed=true
+Slot0Item=Mod870Mag
+
+Slot1Type=Sight
+Slot1IsNeed=true
+Slot1Item=VIPER_DotSight
+
+Open=0
+
+end

@@ -139,7 +139,12 @@ public:
 	}
 	void OnWatchButton(Chara* pChara) override {
 		pChara->m_CanShot = false;
-		pChara->ChangeCharaMotion(CharaAnim::Watch);
+		if (pChara->m_AmmoCount > 0) {
+			pChara->ChangeCharaMotion(CharaAnim::Watch);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::WatchEmpry);
+		}
 	}
 	void OnTriggerReloadButton(Chara* pChara) override {
 		pChara->StartReload();
@@ -381,6 +386,19 @@ public:
 	}
 };
 
+class EventWatchEmpry : public EventBase<CharaAnim::WatchEmpry> {
+public:
+	using EventBase<CharaAnim::WatchEmpry>::EventBase;
+	virtual ~EventWatchEmpry() = default;
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+
 EventManager::EventManager(const Chara* pChara) {
 	// datのモーションデータのロード
 	m_CharaMotionList.clear();
@@ -401,6 +419,7 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventWaitRun>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventCock>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventWatchEmpry>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventGunRun>(pChara));
 }
 
