@@ -33,6 +33,14 @@ public:
 	float m_AddRecoilPowerBuffer{ 0.f };
 private:
 	MotionList m_walkOfs;
+	BooleanList m_walkBoolean;
+
+	bool m_LFootOnGroundSwitchOn{};
+	bool m_RFootOnGroundSwitchOn{};
+
+	bool m_LFootOnGround{};
+	bool m_RFootOnGround{};
+
 	float m_walkAnimFrame{};
 	float m_runAnimFrame{};
 
@@ -42,6 +50,8 @@ private:
 	Util::VECTOR3D m_LocalVec{};
 	Util::VECTOR3D m_BottomVec{};
 	Util::VECTOR3D m_Pos{};
+	Util::VECTOR3D m_MoveVector{};
+	Util::VECTOR3D m_MoveVectorReal{};
 
 	float m_WalkPer{};
 
@@ -105,6 +115,9 @@ public:
 	const auto GetCamMat() const noexcept { return m_CamMat; }
 	void ChangeCharaMotion(CharaAnim);
 	void Calc(const CharaMotion& charaMotion, float frame, bool IsControl) noexcept;
+
+	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
+	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 public:
 	bool StartReload() {
 		if (m_AmmoCount < GetAmmoLimit()) {

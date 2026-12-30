@@ -12,6 +12,7 @@ void Chara::Init() noexcept {
 	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
 
 	m_walkOfs.Load("data/anim/move.dat");
+	m_walkBoolean.Load("data/anim/moveboolean.dat");
 	m_walkAnimFrame = 0.f;
 }
 
@@ -125,7 +126,41 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		m_WalkPer = m_LocalVec.magnitude();
 
 		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRad);
-		m_Pos += Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		auto NowPos = m_Pos;
+		auto MoveVec = Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		{
+			this->m_MoveVector.x = MoveVec.x;
+			this->m_MoveVector.z = MoveVec.z;
+			//地面判定
+			{
+				bool IsHitGround = false;
+				for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+					auto NextPos = NowPos + m_MoveVector;
+					auto Ret = cols->CollCheck_Line(NextPos + Util::VECTOR3D::up() * (1.5f * Scale3DRate), NextPos + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+					if (Ret.HitFlag == TRUE) {
+						IsHitGround = true;
+						NextPos = Ret.HitPosition;
+						this->m_MoveVector = NextPos - NowPos;
+						this->m_MoveVector.y = std::clamp(this->m_MoveVector.y,-GravAccel * 60.f / 10.f, GravAccel * 60.f / 10.f);//段差を上がった時にはねる点の修正
+					}
+				}
+				if (!IsHitGround) {
+					//落下
+					this->m_MoveVector.y -= GravAccel;
+				}
+			}
+			//壁判定
+			{
+				auto NextPos = NowPos + m_MoveVector;
+				if (Util::col_wall(NowPos,&NextPos, Util::CollisionStack::Instance()->GetList())) {
+					this->m_MoveVector = NextPos - NowPos;
+				}
+			}
+		}
+
+		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
+		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
+		m_Pos = NowPos + m_MoveVectorReal;
 		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
 
 		model.SetMatrix(Mat);
@@ -212,6 +247,22 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		);
 	Util::Easing(&m_GunEasingMat, baseGunLocalMat, 0.75f);
 
+	{
+		bool L = true;
+		bool R = true;
+		if (m_WalkPer > 0.5f) {
+			L = m_walkBoolean.Get("WalkLFootOnGround")->Evaluate(m_walkAnimFrame).GetisActive();
+			R = m_walkBoolean.Get("WalkRFootOnGround")->Evaluate(m_walkAnimFrame).GetisActive();
+		}
+		if (m_RunPer > 0.5f) {
+			L = m_walkBoolean.Get("RunLFootOnGround")->Evaluate(m_runAnimFrame).GetisActive();
+			R = m_walkBoolean.Get("RunRFootOnGround")->Evaluate(m_runAnimFrame).GetisActive();
+		}
+		m_LFootOnGroundSwitchOn = L && (m_LFootOnGround != L);
+		m_RFootOnGroundSwitchOn = R && (m_RFootOnGround != R);
+		m_LFootOnGround = L;
+		m_RFootOnGround = R;
+	}
 
 	auto gunBaseMat = m_GunEasingMat * BaseMat;
 	//リコイルを追加

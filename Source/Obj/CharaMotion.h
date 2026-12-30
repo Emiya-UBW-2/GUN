@@ -249,7 +249,7 @@ struct VmdMorphRecord {
 	uint32_t frameNo;
 	float weight;
 };
-struct VmdWatchRecord {
+struct VmdBooleanRecord {
 	char name[15];
 	uint32_t frameNo;
 	bool isActive;
@@ -396,15 +396,15 @@ public:
 	}
 };
 // モーフ（表情・カスタムウェイトトラック）用キーフレームデータ
-class WatchKey : public KeyframeBase<WatchKey, VmdWatchRecord> {
-	friend class KeyframeBase<WatchKey, VmdWatchRecord>;
+class BooleanKey : public KeyframeBase<BooleanKey, VmdBooleanRecord> {
+	friend class KeyframeBase<BooleanKey, VmdBooleanRecord>;
 public:
 	bool isActive{ true };
 protected:
-	void LerpSub(const WatchKey* pStart, const WatchKey* pEnd, float ratio) override {
+	void LerpSub(const BooleanKey* pStart, const BooleanKey* pEnd, float ratio) override {
 		isActive = pStart->isActive;
 	}
-	void GetSub(const VmdWatchRecord& data) override { isActive = data.isActive; }
+	void GetSub(const VmdBooleanRecord& data) override { isActive = data.isActive; }
 public:
 	std::string SerializePayload() const override { return isActive ? "true" : "false"; }
 	bool DeserializePayload(const std::vector<std::string>& parts) override {
@@ -421,7 +421,7 @@ public:
 	const auto& GetisActive() const noexcept { return isActive; }
 
 	// SimplifyByRDP法によるキーフレーム削減用の正規化誤差計算
-	static float CalcNormalizedError(const WatchKey& p, const WatchKey& p1, const WatchKey& p2, float epsilon, float /*unused*/) {
+	static float CalcNormalizedError(const BooleanKey& p, const BooleanKey& p1, const BooleanKey& p2, float epsilon, float /*unused*/) {
 		return 0.f;
 	}
 };
@@ -718,7 +718,7 @@ public:
 };
 
 // モーフ・カスタムウェイトトラックリスト（スリング・手持ち・弾薬補間ウェイト等もここで管理）
-class WatchList : public TrackListBase<WatchKey, VmdWatchRecord> {
+class BooleanList : public TrackListBase<BooleanKey, VmdBooleanRecord> {
 public:
 	void OnAfterSetup() override {
 		for (auto& track : m_tracks) track.Sort();
@@ -735,7 +735,7 @@ public:
 	MorphList m_animList;   // 指アニメや各種ブレンドウェイト（Sling, RightGun, LeftGun, Ammo等）
 	MotionList m_motionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
 	MotionList m_gunMotionList; // 上半身ボーンや手首IKターゲット軌道のキーフレームリスト
-	WatchList m_booleanList;
+	BooleanList m_booleanList;
 public:
 	void LoadDat(const std::string& Path, const Chara*);
 	void Save(const std::string& Path) {
@@ -761,8 +761,8 @@ public:
 			tmp.Save((Path + "/motion.dat").c_str());
 		}
 		{
-			WatchList tmp;
-			WatchList::ExtractRange(m_booleanList, &tmp, startFrame, endFrame);
+			BooleanList tmp;
+			BooleanList::ExtractRange(m_booleanList, &tmp, startFrame, endFrame);
 			tmp.Save((Path + "/boolean.dat").c_str());
 		}
 	}

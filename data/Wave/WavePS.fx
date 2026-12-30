@@ -46,7 +46,7 @@ Texture2D g_Prev1Texture : register(t1);
 float CalcWave(float2 TexCoords0)
 {
     float s2 = 0.2;
-    float damping = 0.998; // 減衰率の定数（1.0に近いほど減衰が弱く、波が長く残る）
+    float damping = 1.0; // 減衰率の定数（1.0に近いほど減衰が弱く、波が長く残る）
 
     float Prev1Center = 2 * g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0).r;
 

@@ -63,6 +63,9 @@ enum class CharaBone {
 	RightRing0, RightRing1, RightRing2, RightRing3,
 	RightLittle0, RightLittle1, RightLittle2, RightLittle3,
 	Dummy, // 腕IKダミー（リグ側での銃の基準位置）
+
+	LeftLeg, RightLeg,
+
 	Max,
 };
 // CharaBoneに対応するPMXモデル上の日本語ボーン名
@@ -88,4 +91,6 @@ static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] 
 	"右薬指０", "右薬指１", "右薬指２", "右薬指３",
 	"右小指０", "右小指１", "右小指２", "右小指３",
 	"腕IKダミー",
+
+	"左足首","右足首",
 };

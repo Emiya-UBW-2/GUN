@@ -19,6 +19,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::GraphPool::Create();
 	Util::PostPassEffect::Create();
 
+	Util::CollisionStack::Create();
+
 	auto* PostPassParts = Util::PostPassEffect::Instance();
 
 	std::unique_ptr<SceneBase> scene = std::make_unique<Game>();
@@ -108,7 +110,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	}
 	scene->Dispose();
 
-
+	Util::CollisionStack::Release();
 	Util::KeyParam::Release();
 	Util::GraphPool::Release();
 	Util::PostPassEffect::Release();

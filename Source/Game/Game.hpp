@@ -251,8 +251,8 @@ public:
 
 class WaveTex {
 public:
-	int xsize = 2048;
-	int ysize = 2048;
+	int xsize = 1024;
+	int ysize = 1024;
 
 	Util::Shader2DController m_Shader;
 	Util::Shader2DController m_Shader2;
@@ -267,7 +267,7 @@ public:
 	const auto& GetWaveMormalTex() const { return m_WaveNormalHandle; }
 public:
 	void Init() {
-		m_Shader.Init("data/Wave/TestPS.pso");
+		m_Shader.Init("data/Wave/WavePS.pso");
 		m_Shader2.Init("data/Wave/NormalMapPS.pso");
 		for (auto& g : m_PrevBufferHandle) {
 			g.Make(xsize, ysize, true);
@@ -393,6 +393,7 @@ class Game :public SceneBase {
 	WaveTex waveTex;
 	Util::MV1 m_SkyBox;
 	Util::MV1 m_Map;
+	Util::MV1 m_FootCol;
 
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
@@ -408,6 +409,9 @@ public:
 		//マップロード
 		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
 		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
+		Util::MV1::Load("data/Model/Map/footcol.mv1", &m_FootCol);
+		m_FootCol.SetupCollInfo();
+		Util::CollisionStack::Instance()->Add(&m_FootCol);
 		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
 
 		grass.Load();
@@ -449,11 +453,17 @@ public:
 		// キャラクター更新
 		chara.Update();
 
-		waveTex.AddWave(chara.model.GetMatrix().pos(), 2.f, 1.f);
+		if (chara.GetLFootOnGroundSwitchOn()) {
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::LeftLeg).pos() + chara.GetBoneWorldMat(CharaBone::LeftLeg).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::LeftLeg).pos(), 1.f, 1.f);
+		}
+		if (chara.GetRFootOnGroundSwitchOn()) {
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::RightLeg).pos() + chara.GetBoneWorldMat(CharaBone::RightLeg).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			waveTex.AddWave(chara.GetBoneWorldMat(CharaBone::RightLeg).pos(), 1.f, 1.f);
+		}
 
-		for (int loop = 0; loop < 64; ++loop) {
-			if (GetRand(100) < 50) { continue; }
-			waveTex.AddWave(Util::VECTOR3D::vget(Util::GetRandf(400.f), 0.f, Util::GetRandf(400.f)), 2.f, 1.f);
+		if (GetRand(100) > 50) {
+			waveTex.AddWave(Util::VECTOR3D::vget(Util::GetRandf(400.f), 0.f, -(300.f + Util::GetRandf(100.f))), 10.f, 0.25f);
 		}
 		//カメラ更新
 		{

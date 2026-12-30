@@ -508,3 +508,29 @@ public:
 	}
 };
 
+namespace Util {
+	class MV1;
+	class CollisionStack : public Util::SingletonBase<CollisionStack> {
+	private:
+		friend class Util::SingletonBase<CollisionStack>;
+	public:
+	private:
+		std::vector<const Util::MV1*>	m_Pools;
+	private:
+		CollisionStack(void) noexcept { Reset(); }
+		CollisionStack(const CollisionStack&) = delete;
+		CollisionStack(CollisionStack&&) = delete;
+		CollisionStack& operator=(const CollisionStack&) = delete;
+		CollisionStack& operator=(CollisionStack&&) = delete;
+	public:
+		const auto& GetList() const { return this->m_Pools; }
+	public:
+		void Reset() noexcept {
+			m_Pools.clear();
+		}
+		void Add(const Util::MV1* pCol) noexcept {
+			this->m_Pools.emplace_back();
+			this->m_Pools.back() = pCol;
+		}
+	};
+}
