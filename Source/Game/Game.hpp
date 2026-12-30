@@ -156,9 +156,9 @@ public:
 
 			m_GrassList.clear();
 			m_GrassList.reserve(refMesh.PolygonNum);
-			m_GrassVertices.resize(refMesh.PolygonNum * 4);
+			m_GrassVertices.resize(static_cast<size_t>(refMesh.PolygonNum) * 4);
 			m_GrassIndices.clear();
-			m_GrassIndices.reserve(refMesh.PolygonNum * 6);
+			m_GrassIndices.reserve(static_cast<size_t>(refMesh.PolygonNum) * 6);
 
 			for (int i = 0; i < refMesh.PolygonNum; ++i) {
 				const auto& poly = refMesh.Polygons[i];
@@ -178,7 +178,7 @@ public:
 				const float cu[4] = { inst.u0, inst.u1, inst.u0, inst.u1 };
 				const float cv[4] = { 1.0f,    1.0f,    0.0f,    0.0f };
 				for (int v = 0; v < 4; ++v) {
-					auto& vert = m_GrassVertices[i * 4 + v];
+					auto& vert = m_GrassVertices[static_cast<size_t>(i) * 4 + static_cast<size_t>(v)];
 					vert.norm = Util::VECTOR3D::up().get();
 					vert.dif = (v < 2) ? GetColorU8(190, 200, 190, 255) : GetColorU8(255, 255, 255, 255);
 					vert.spc = GetColorU8(0, 0, 0, 0);
@@ -311,7 +311,8 @@ public:
 			SetUseLighting(TRUE);
 		}
 	}
-	void AddWave(Util::VECTOR3D Point, float radius, float power01) {
+	void AddWave(Util::VECTOR3D Point, float radius, float power01) const {
+		Point.y = 0.f;
 		int Power = static_cast<int>(255.f * std::clamp(power01, 0.f, 1.f));
 		m_WaveObjHandle.SetDraw_Screen(false);
 		SetupCamera_Ortho(800.f);
@@ -333,7 +334,7 @@ public:
 			for (int i = 0; i < 2; i++) {
 				m_PrevBufferHandle[i].SetDraw_Screen();
 				{
-					m_PrevBufferHandle[i + 1].DrawGraph(0, 0, true);
+					m_PrevBufferHandle[static_cast<size_t>(i) + 1].DrawGraph(0, 0, true);
 				}
 			}
 			m_PrevBufferHandle[1].SetDraw_Screen(false);
@@ -389,7 +390,7 @@ public:
 };
 
 struct FlareElement {
-	int graphHandle;   // 画像ハンドル
+	Util::GraphHandle* graphHandle;   // 画像ハンドル
 	float posRatio;    // 配置位置（1.0 = 太陽の位置, 0.0 = 画面中央, -0.5 = 中央を挟んで反対側）
 	float scale;       // 拡大率
 	int r, g, b;       // 色調
@@ -405,13 +406,14 @@ class Game :public SceneBase {
 	Util::MV1 m_FootCol;
 	Util::MV1 m_detailCol;
 
+	int WaterCounter{};
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
 	float m_XRad = 0.f, m_YRad = 0.f;
 
-	int sunCoreGraph{ -1 };      // 太陽本体＋放射状の光芒テクスチャ
-	int ringGraph{ -1 };
-	int hexGraph{ -1 };
+	Util::GraphHandle sunCoreGraph{};      // 太陽本体＋放射状の光芒テクスチャ
+	Util::GraphHandle ringGraph{};
+	Util::GraphHandle hexGraph{};
 	std::vector<FlareElement> flareElements;
 	float currentFlareAlpha = 0.0f; // フェードイン・アウト用の現在値
 private:
@@ -431,8 +433,6 @@ private:
 
 		// --- 1. 太陽本体（3Dビルボード）の描画 ---
 		float glareFactor = powf(dot, 6.0f); // 正面を向くほど急激に強くなる
-		static float sunAngle = 0.0f;
-		sunAngle += 0.0015f; // 光芒をゆっくり回転させる
 
 		SetUseZBuffer3D(TRUE);
 		SetWriteZBuffer3D(FALSE); // 空の奥に描画するためZ書き込みオフ
@@ -442,8 +442,8 @@ private:
 			sunWorldPos.get(),
 			0.5f, 0.5f,
 			2500.0f + 1500.0f * glareFactor, // 正面を向くと巨大化
-			sunAngle,
-			sunCoreGraph,
+			0.f,
+			sunCoreGraph.get(),
 			TRUE
 		);
 
@@ -489,7 +489,7 @@ private:
 				flarePos.y,
 				elem.scale * (0.8f + 0.4f * glareFactor) * 0.25f, // 太陽を直視すると少し大きくなる
 				0.0f,
-				elem.graphHandle,
+				elem.graphHandle->get(),
 				TRUE
 			);
 		}
@@ -510,11 +510,11 @@ public:
 		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
 		Util::MV1::Load("data/Model/Map/footcol.mv1", &m_FootCol);
 		m_FootCol.SetupCollInfo();
-		Util::CollisionStack::Instance()->Add(&m_FootCol);
+		Util::CollisionStack::Instance()->Add(&m_FootCol, 0);
 
 		Util::MV1::Load("data/Model/Map/detailcol.mv1", &m_detailCol);
 		m_detailCol.SetupCollInfo();
-		
+		Util::CollisionStack::Instance()->Add(&m_detailCol, 1);
 
 		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
 
@@ -527,17 +527,17 @@ public:
 			MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
 		}
 
-		sunCoreGraph = LoadGraph("data/sun_glare.png");
-		ringGraph = LoadGraph("data/flare_ring.png");
-		hexGraph = LoadGraph("data/flare_hex.png");
+		sunCoreGraph.Load("data/sun_glare.png");
+		ringGraph.Load("data/flare_ring.png");
+		hexGraph.Load("data/flare_hex.png");
 
 		// 太陽から画面中央を通って反対側へ並ぶように設定
 		flareElements = {
-			{ ringGraph,  0.6f, 0.8f, 255, 220, 180, 120 },
-			{ hexGraph,   0.3f, 0.4f, 180, 255, 200, 100 },
-			{ hexGraph,  -0.2f, 0.6f, 150, 200, 255, 130 },
-			{ ringGraph, -0.5f, 1.2f, 255, 180, 150, 90  },
-			{ hexGraph,  -0.9f, 0.5f, 200, 220, 255, 150 }
+			{ &ringGraph,  0.6f, 0.8f, 255, 220, 180, 120 },
+			{ &hexGraph,   0.3f, 0.4f, 180, 255, 200, 100 },
+			{ &hexGraph,  -0.2f, 0.6f, 150, 200, 255, 130 },
+			{ &ringGraph, -0.5f, 1.2f, 255, 180, 150, 90  },
+			{ &hexGraph,  -0.9f, 0.5f, 200, 220, 255, 150 }
 		};
 	}
 	void StartUpdate() override {
@@ -569,6 +569,13 @@ public:
 		waveTex.Update();
 		// キャラクター更新
 		chara.Update();
+
+		++WaterCounter;
+		if (chara.model.GetMatrix().pos().y < 0.58f) {
+			if ((WaterCounter % 30) == 0) {
+				waveTex.AddWave(chara.model.GetMatrix().pos(), 2.f, 1.f);
+			}
+		}
 
 		//脚の位置の水面効果
 		if (chara.GetLFootOnGroundSwitchOn()) {

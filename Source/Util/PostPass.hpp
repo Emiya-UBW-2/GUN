@@ -362,7 +362,7 @@ namespace Util {
 			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_GEOMETRY, Slot);		// 影用深度記録画像を描画したときのカメラのビュー行列と射影行列を定数に設定する
 		}
 
-		void SetGeometryParam(int Slot, const Util::VECTOR3D& camPos, float time, float windDirX, float windDirZ, float windPower, float width, float height) noexcept {
+		void SetGeometryParam(int Slot, const Util::VECTOR3D& camPos, float time, float windDirX, float windDirZ, float windPower, float width, float height) const noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			if (this->m_GeometryShaderhandle == InvalidID) { return; }
 			float* f = (float*)DxLib::GetBufferShaderConstantBuffer(this->m_GeometryShaderParamHandle);

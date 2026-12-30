@@ -515,7 +515,7 @@ namespace Util {
 		friend class Util::SingletonBase<CollisionStack>;
 	public:
 	private:
-		std::vector<const Util::MV1*>	m_Pools;
+		std::vector<std::pair<const Util::MV1*,int>>	m_Pools;
 	private:
 		CollisionStack(void) noexcept { Reset(); }
 		CollisionStack(const CollisionStack&) = delete;
@@ -528,9 +528,10 @@ namespace Util {
 		void Reset() noexcept {
 			m_Pools.clear();
 		}
-		void Add(const Util::MV1* pCol) noexcept {
+		void Add(const Util::MV1* pCol, int Level) noexcept {
 			this->m_Pools.emplace_back();
-			this->m_Pools.back() = pCol;
+			this->m_Pools.back().first = pCol;
+			this->m_Pools.back().second = Level;
 		}
 	};
 }

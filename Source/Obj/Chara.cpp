@@ -134,8 +134,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			{
 				bool IsHitGround = false;
 				for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+					if (cols.second != 0) { continue; }
 					auto NextPos = NowPos + m_MoveVector;
-					auto Ret = cols->CollCheck_Line(NextPos + Util::VECTOR3D::up() * (1.5f * Scale3DRate), NextPos + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+					auto Ret = cols.first->CollCheck_Line(NextPos + Util::VECTOR3D::up() * (1.5f * Scale3DRate), NextPos + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
 					if (Ret.HitFlag == TRUE) {
 						IsHitGround = true;
 						NextPos = Ret.HitPosition;
@@ -340,9 +341,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		if (m_LFootOnGround) {
 			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
 			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				if (cols.second != 0) { continue; }
 				Util::VECTOR3D PosBuffer = PosBase;
 				PosBuffer.y += Rot.pos().y;
-				auto Ret = cols->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+				auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
 				if (Ret.HitFlag == TRUE) {
 					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
 						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
@@ -363,9 +365,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		if (m_RFootOnGround) {
 			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
 			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				if (cols.second != 0) { continue; }
 				Util::VECTOR3D PosBuffer = PosBase;
 				PosBuffer.y += Rot.pos().y;
-				auto Ret = cols->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+				auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
 				if (Ret.HitFlag == TRUE) {
 					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
 						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));

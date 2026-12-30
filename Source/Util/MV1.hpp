@@ -381,27 +381,28 @@ namespace Util {
 	}
 
 	// プレイヤー関係の定義
-#define PLAYER_ENUM_MIN_SIZE		(0.1f * Scale3DRate)		// 周囲のポリゴン検出に使用する球の初期サイズ
-#define PLAYER_ENUM_DEFAULT_SIZE	(1.6f * Scale3DRate)		// 周囲のポリゴン検出に使用する球の初期サイズ
-#define PLAYER_HIT_WIDTH			(0.6f * Scale3DRate)		// 当たり判定カプセルの半径
-#define PLAYER_HIT_HEIGHT			(1.6f * Scale3DRate)		// 当たり判定カプセルの高さ
-#define PLAYER_HIT_TRYNUM			(16)					// 壁押し出し処理の最大試行回数
-#define PLAYER_HIT_SLIDE_LENGTH		(0.005f * Scale3DRate)	// 一度の壁押し出し処理でスライドさせる距離
+	constexpr auto PLAYER_HIT_TRYNUM = (16);					// 壁押し出し処理の最大試行回数;
+	constexpr auto PLAYER_ENUM_MIN_SIZE		 = (0.1f * Scale3DRate);		// 周囲のポリゴン検出に使用する球の初期サイズ
+	constexpr auto PLAYER_ENUM_DEFAULT_SIZE	 = (1.6f * Scale3DRate);		// 周囲のポリゴン検出に使用する球の初期サイズ
+	constexpr auto PLAYER_HIT_WIDTH			 = (0.6f * Scale3DRate);		// 当たり判定カプセルの半径
+	constexpr auto PLAYER_HIT_HEIGHT			 = (1.6f * Scale3DRate);		// 当たり判定カプセルの高さ
+	constexpr auto PLAYER_HIT_SLIDE_LENGTH		 = (0.005f * Scale3DRate);	// 一度の壁押し出し処理でスライドさせる距離
 	//壁判定ユニバーサル
-	static bool col_wall(const Util::VECTOR3D& OldPos, Util::VECTOR3D* NowPos, const std::vector<const MV1*>& col_obj_t) noexcept {
+	static bool col_wall(const Util::VECTOR3D& OldPos, Util::VECTOR3D* NowPos, const std::vector<std::pair<const MV1*,int>>& col_obj_t) noexcept {
 		if (col_obj_t.size() == 0) { return false; }
 		auto MoveVector = *NowPos - OldPos;
 		//MoveVector.y = (0);
 		// プレイヤーの周囲にあるステージポリゴンを取得する( 検出する範囲は移動距離も考慮する )
 		std::vector<MV1_COLL_RESULT_POLY> kabe_;// 壁ポリゴンと判断されたポリゴンの構造体のアドレスを保存しておく
 		for (const auto& objs : col_obj_t) {
+			if (objs.second != 0) { continue; }
 			if ((&objs - &col_obj_t.front()) != 0) {
-				if (GetMinLenSegmentToPoint(OldPos, OldPos + Util::VECTOR3D::up(), objs->GetMatrix().pos()) >=
+				if (GetMinLenSegmentToPoint(OldPos, OldPos + Util::VECTOR3D::up(), objs.first->GetMatrix().pos()) >=
 					(20.f * Scale3DRate + PLAYER_ENUM_DEFAULT_SIZE + MoveVector.magnitude())) {
 					continue;
 				}
 			}
-			auto HitDim = objs->CollCheck_Sphere(OldPos, PLAYER_ENUM_DEFAULT_SIZE + MoveVector.magnitude());
+			auto HitDim = objs.first->CollCheck_Sphere(OldPos, PLAYER_ENUM_DEFAULT_SIZE + MoveVector.magnitude());
 			// 検出されたポリゴンが壁ポリゴン( ＸＺ平面に垂直なポリゴン )か床ポリゴン( ＸＺ平面に垂直ではないポリゴン )かを判断する
 			for (int i = 0; i < HitDim.HitNum; ++i) {
 				auto& h_d = HitDim.Dim[i];
