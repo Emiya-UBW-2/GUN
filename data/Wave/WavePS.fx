@@ -46,21 +46,24 @@ Texture2D g_Prev1Texture : register(t1);
 float CalcWave(float2 TexCoords0)
 {
     float s2 = 0.2;
+    float damping = 0.998; // 減衰率の定数（1.0に近いほど減衰が弱く、波が長く残る）
 
     float Prev1Center = 2 * g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0).r;
 
     float p =
         Prev1Center - g_Prev2Texture.Sample(g_Prev2Sampler, TexCoords0).r +
         s2 * (
-            g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, float2(-1, 0)).r
+            g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, int2(-1, 0)).r
             - Prev1Center
-            + g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, float2(1, 0)).r
-            + g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, float2(0, -1)).r
+            + g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, int2(1, 0)).r
+            + g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, int2(0, -1)).r
             - Prev1Center
-            + g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, float2(0, 1)).r
+            + g_Prev1Texture.Sample(g_Prev1Sampler, TexCoords0, int2(0, 1)).r
         );
-    return p;
+
+    return p * damping;
 }
+
 // main関数
 PS_OUTPUT main(PS_INPUT PSInput)
 {
