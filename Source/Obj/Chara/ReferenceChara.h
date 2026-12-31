@@ -35,6 +35,7 @@ public:
 
 	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
 public:
+	void LoadSub() noexcept override {}
 	void Update() noexcept override {}
 };
 

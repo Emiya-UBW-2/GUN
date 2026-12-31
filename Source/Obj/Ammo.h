@@ -40,6 +40,7 @@ public:
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
 public:
+	void LoadSub() noexcept override {}
 	void Update() noexcept override {
 		auto Mat = model.GetMatrix();
 		{
@@ -80,6 +81,7 @@ private:
 public:
 	ObjectType GetObjectType() const noexcept override { return ObjectType::AnimAmmo; }
 public:
+	void LoadSub() noexcept override {}
 	void Update() noexcept override {}
 };
 class Bullet : public ModelBase <size_t> {
@@ -106,36 +108,11 @@ public:
 	}
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
+private:
+	void End() noexcept;
 public:
-	void Update() noexcept override {
-		m_PrevPoint = m_Point;
-		{
-			m_Vec.y -= GravAccel;
-			Util::VECTOR3D PosBase = m_Point;
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 1) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				auto Ret = cols.first->CollCheck_Line(PosBase, PosBase + m_Vec);
-				if (Ret.HitFlag == TRUE) {
-					PosBase = Ret.HitPosition;
-					m_Timer = 0.f;//終わらせる
-					if (m_backGround && PosBase.y <= 0.58f) {
-						m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
-					}
-					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, m_Point, Ret.Normal, 0.1f * Scale3DRate);
-				}
-			}
-			m_Point = PosBase;
-			m_Point += m_Vec;
-		}
-		m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_bulletline, m_Point);
-
-		m_Timer -= 1.f / 60.f;
-
-		if (m_Timer <= 0.f) {
-			ObjectPool::Instance()->Sub(this);
-		}
-	}
+	void LoadSub() noexcept override {}
+	void Update() noexcept override;
 	void Draw() const noexcept override {
 		if (m_IsActive) {
 		}

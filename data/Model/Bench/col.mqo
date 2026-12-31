@@ -1,0 +1,59 @@
+Metasequoia Document
+Format Text Ver 1.1
+
+IncludeXml "col.mqx"
+
+Scene {
+	pos 0.636743069 1.57801151 108.319565
+	lookat -0.0439834595 3.41816807 -0.103536129
+	head -0.6100
+	pich 0.4100
+	bank 0.0000
+	ortho 1
+	zoom2 69.2395
+	amb 1.000 1.000 1.000
+	frontclip 16.2479362
+	backclip 3249.58691
+	dirlights 1 {
+		light {
+			dir 0.408 0.408 0.816
+			color 1.000 1.000 1.000
+		}
+	}
+}
+Material 1 {
+	"mat1" shader(3) col(1.000 1.000 1.000 1.000) dif(1.000) amb(0.500) emi(0.000) spc(0.000) power(1.00) tex("bench.dds") bump("nrm.png")
+}
+Object "obj2" {
+	depth 0
+	folding 0
+	scale 1 1 1
+	rotation 0 0 0
+	translation 0 0 0
+	visible 15
+	locking 0
+	shading 1
+	facet 59.5
+	normal_weight 1
+	color 0.898 0.498 0.698
+	color_type 0
+	vertex 8 {
+		-8.97675896 5.26378345 3.24194741
+		-8.97675896 0 3.24194741
+		8.97675896 5.26378345 3.24194741
+		8.97675896 0 3.24194741
+		8.97675896 5.26378345 -3.4123528
+		8.97675896 0 -3.4123528
+		-8.97675896 5.26378345 -3.4123528
+		-8.97675896 0 -3.4123528
+	}
+	face 6 {
+		4 V(0 2 3 1) M(0) UV(0 0 1 0 1 1 0 1)
+		4 V(2 4 5 3) M(0) UV(0 0 1 0 1 1 0 1)
+		4 V(4 6 7 5) M(0) UV(0 0 1 0 1 1 0 1)
+		4 V(6 0 1 7) M(0) UV(0 0 1 0 1 1 0 1)
+		4 V(6 4 2 0) M(0) UV(0 0 1 0 1 1 0 1)
+		4 V(1 3 5 7) M(0) UV(0 0 1 0 1 1 0 1)
+	}
+}
+Eof

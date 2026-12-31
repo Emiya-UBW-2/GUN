@@ -166,6 +166,7 @@
     <ClCompile Include="Source\Editor\EditorUI.cpp" />
     <ClCompile Include="Source\Game\GameBackGround.cpp" />
     <ClCompile Include="Source\main.cpp" />
+    <ClCompile Include="Source\Obj\Ammo.cpp" />
     <ClCompile Include="Source\Obj\Chara\Chara.cpp" />
     <ClCompile Include="Source\Obj\Chara\CharaMotion.cpp" />
     <ClCompile Include="Source\Obj\Chara\Event.cpp" />
@@ -196,7 +197,7 @@
     <ClInclude Include="Source\Obj\Chara\ReferenceChara.h" />
     <ClInclude Include="Source\Obj\Gun.h" />
     <ClInclude Include="Source\Obj\ObjBase.h" />
-    <ClInclude Include="Source\Obj\Object.h" />
+    <ClInclude Include="Source\Obj\BreakableObject.h" />
     <ClInclude Include="Source\Obj\ObjectPool.hpp" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Camera.hpp" />

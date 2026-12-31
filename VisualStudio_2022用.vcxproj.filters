@@ -84,6 +84,9 @@
     <ClCompile Include="Source\Game\GameBackGround.cpp">
       <Filter>ソース ファイル\Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Obj\Ammo.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">
@@ -164,7 +167,7 @@
     <ClInclude Include="Source\Obj\Chara\CharaEnum.h">
       <Filter>ソース ファイル\Obj\Chara</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Obj\Object.h">
+    <ClInclude Include="Source\Obj\BreakableObject.h">
       <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
   </ItemGroup>

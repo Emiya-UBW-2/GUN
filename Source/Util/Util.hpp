@@ -516,6 +516,8 @@ public:
 	}
 };
 
+class BreakableObject;
+
 namespace Util {
 	class MV1;
 	class CollisionStack : public Util::SingletonBase<CollisionStack> {
@@ -541,5 +543,30 @@ namespace Util {
 			this->m_Pools.back().first = pCol;
 			this->m_Pools.back().second = Level;
 		}
+	};
+	class BreakableObjectStack : public Util::SingletonBase<BreakableObjectStack> {
+	private:
+		friend class Util::SingletonBase<BreakableObjectStack>;
+	public:
+	private:
+		std::vector<BreakableObject*>	m_Pools;
+	private:
+		BreakableObjectStack(void) noexcept { Reset(); }
+		BreakableObjectStack(const BreakableObjectStack&) = delete;
+		BreakableObjectStack(BreakableObjectStack&&) = delete;
+		BreakableObjectStack& operator=(const BreakableObjectStack&) = delete;
+		BreakableObjectStack& operator=(BreakableObjectStack&&) = delete;
+	public:
+		auto& GetList() { return this->m_Pools; }
+	public:
+		void Reset() noexcept {
+			m_Pools.clear();
+		}
+		void Add(BreakableObject* pCol) noexcept {
+			this->m_Pools.emplace_back();
+			this->m_Pools.back() = pCol;
+		}
+	public:
+		void Update() noexcept;
 	};
 }

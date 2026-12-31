@@ -171,8 +171,7 @@ public:
 		this->m_SendShakePower = power;
 	}
 public:
-	void OnSpawn() noexcept override {
-	}
+	void OnSpawn() noexcept override {}
 	void OnRelease() noexcept override {
 		ObjectPool::Instance()->Sub(m_pGun);
 		m_pGun = nullptr;
@@ -180,6 +179,7 @@ public:
 public:
 	void InitEditor() noexcept;
 	void Init() noexcept;
+	void LoadSub() noexcept override {}
 	void Update() noexcept override;
 
 	void Draw() const noexcept override {

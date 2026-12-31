@@ -7,7 +7,7 @@ enum class ObjectType {
 	AnimAmmo,
 	EmptyAmmo,
 	Bullet,
-	Object,
+	BreakableObject,
 	Max,
 };
 
@@ -26,6 +26,7 @@ public:
 	virtual void OnSpawn() noexcept {}
 	virtual void OnRelease() noexcept {}
 
+	virtual void LoadSub() noexcept = 0;
 	virtual void Update() noexcept = 0;
 	virtual void Draw() const noexcept = 0;
 public:
@@ -61,7 +62,10 @@ public:
 	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
 	void Load(const char* filePath) {
 		m_FilePath = filePath;
-		if(m_FilePath=="") { return; }
+		if (m_FilePath == "") {
+			LoadSub();
+			return;
+		}
 		Util::MV1::Load(m_FilePath, &model);
 		if (!model.IsActive()) { return; }
 		Util::MV1::SetAnime(&model, model);
@@ -78,6 +82,7 @@ public:
 				}
 			}
 		}
+		LoadSub();
 	}
 
 	// 標準的な描画処理（必要に応じて派生クラスで上書き可能）

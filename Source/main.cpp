@@ -24,6 +24,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::GraphPool::Create();
 	Util::PostPassEffect::Create();
 	Util::CollisionStack::Create();
+	Util::BreakableObjectStack::Create();
 	ObjectPool::Create();
 
 	Util::EffectResource::Create();						// エフェクト
@@ -45,6 +46,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		manager.UpdateStart();
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
 			Util::KeyParam::Instance()->Update();
+			Util::BreakableObjectStack::Instance()->Update();
 			scene->Update();
 			UpdateEffekseer3D();
 		}
@@ -132,6 +134,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	scene->Dispose();
 
 	ObjectPool::Release();
+	Util::BreakableObjectStack::Release();
 	Util::CollisionStack::Release();
 	Util::KeyParam::Release();
 	Util::GraphPool::Release();

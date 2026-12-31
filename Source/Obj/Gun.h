@@ -65,5 +65,6 @@ public:
 	void AddCart() noexcept;
 	void AddBullet() noexcept;
 public:
+	void LoadSub() noexcept override {}
 	void Update() noexcept override {}
 };
