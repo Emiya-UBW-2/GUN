@@ -419,7 +419,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			DirMat);
 	}
 	//
-	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 10.f, 0.f, 1.f));
+	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 20.f, 0.f, 1.f));
 	//FPSカメラ座標更新
 	auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();

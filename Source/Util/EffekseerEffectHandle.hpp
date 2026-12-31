@@ -12,13 +12,11 @@ enum class Effect {
 	ef_gndsmoke,		// 地面ヒット
 	ef_fire2,			// 発砲炎
 	ef_hitblood,		// 血しぶき
-	ef_greexp,			// グレ爆発
-	ef_dust,			// まわりの埃
-	ef_break,			// ブロック破壊
-	ef_shotdust,		// 発砲時の煙
-	ef_rocket,
-	ef_bulletline,
 	ef_smokeline,
+	ef_dust,			// まわりの埃
+	ef_bulletline,
+	ef_shotdust,		// 発砲時に漏れる煙
+	ef_watersmoke,
 };
 
 namespace Util {

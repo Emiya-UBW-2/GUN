@@ -119,7 +119,9 @@ public:
 	void DrawShadow() override {
 		ObjectPool::Instance()->Draw();
 		m_backGround->DrawShadow();
+		DxLib::SetDrawAlphaTest(DX_CMP_GREATER, 254);
 		ObjectPool::Instance()->DrawFront();
+		DxLib::SetDrawAlphaTest(-1, 0);
 	}
 	void DrawShadowRigid() override {
 		m_backGround->DrawShadowRigid();

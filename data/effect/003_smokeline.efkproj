@@ -82,16 +82,19 @@
               <PVA>
                 <Scale>
                   <X>
-                    <Center>2</Center>
-                    <Max>3</Max>
+                    <Center>0.5</Center>
+                    <Max>0.75</Max>
+                    <Min>0.25</Min>
                   </X>
                   <Y>
-                    <Center>2</Center>
-                    <Max>3</Max>
+                    <Center>0.5</Center>
+                    <Max>0.75</Max>
+                    <Min>0.25</Min>
                   </Y>
                   <Z>
-                    <Center>2</Center>
-                    <Max>3</Max>
+                    <Center>0.5</Center>
+                    <Max>0.75</Max>
+                    <Min>0.25</Min>
                   </Z>
                 </Scale>
                 <Velocity>

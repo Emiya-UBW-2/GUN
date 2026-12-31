@@ -20,8 +20,11 @@ void Bullet::Update() noexcept {
 				End();
 				if (m_backGround && PosBase.y <= 0.58f) {
 					m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
+					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_watersmoke, PosBase, Ret.Normal, 0.25f * Scale3DRate);
 				}
-				m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
+				else {
+					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
+				}
 			}
 		}
 		for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
@@ -34,7 +37,6 @@ void Bullet::Update() noexcept {
 				if (m_backGround && PosBase.y <= 0.58f) {
 					m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
 				}
-				m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
 			}
 		}
 		//
