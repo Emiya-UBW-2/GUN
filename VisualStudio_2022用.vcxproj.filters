@@ -81,6 +81,9 @@
     <ClCompile Include="Source\Obj\Chara\CharaMotion.cpp">
       <Filter>ソース ファイル\Obj\Chara</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\GameBackGround.cpp">
+      <Filter>ソース ファイル\Game</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">

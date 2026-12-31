@@ -1,10 +1,12 @@
 ﻿#pragma once
 
 #include "../Util/PostPass.hpp"
+#include "../Util/MV1.hpp"
 
 #include <random>
 #include <fstream>
 #include <format>
+
 class Grass {
 	struct GrassInstance {
 		Util::VECTOR3D rootPos;
@@ -508,30 +510,7 @@ private:
 	Util::MV1 m_FootCol;
 	Util::MV1 m_detailCol;
 public:
-	void Load() {
-		//マップロード
-		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
-		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
-		Util::MV1::Load("data/Model/Map/footcol.mv1", &m_FootCol);
-		m_FootCol.SetupCollInfo();
-		Util::CollisionStack::Instance()->Add(&m_FootCol, 0);
-
-		Util::MV1::Load("data/Model/Map/detailcol.mv1", &m_detailCol);
-		m_detailCol.SetupCollInfo();
-		Util::CollisionStack::Instance()->Add(&m_detailCol, 1);
-
-		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
-
-		grass.Load();
-
-		waveTex.Init();
-		{
-			int TexIndex = MV1GetTextureNum(m_Map.get());
-			MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
-			MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
-		}
-		flare.Load();
-	}
+	void Load();
 	void Update(const Util::VECTOR3D& camPos) {
 		waveTex.Update();
 		grass.Update(camPos);
