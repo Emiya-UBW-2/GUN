@@ -3,7 +3,7 @@
 #include "../Util/SceneBase.hpp"
 
 #include "../Obj/Obj.h"
-#include "../Obj/Chara.h"
+#include "../Obj/Chara/Chara.h"
 
 #include "../Util/PostPass.hpp"
 #include "../Util/EffekseerEffectHandle.hpp"

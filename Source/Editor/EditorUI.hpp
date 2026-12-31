@@ -1,9 +1,5 @@
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <cstdint>
-#include "../Obj/Chara.h"
+#include "../Obj/Chara/Chara.h"
 
 // モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
 class MorphUndoHistory {

@@ -1,29 +1,17 @@
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
+#include "../../Util/EffekseerEffectHandle.hpp"
+#include "../../Util/MV1.hpp"
+#include "../../Util/Key.hpp"
+#include "../../Game/GameBackGround.hpp"
 
-#include "DxLib.h"
+#include "../Obj.h"
+#include "../ObjectPool.hpp"
 
-#include "../Util/MV1.hpp"
-#include "../Util/Key.hpp"
+#include "../Gun.h"
 
-#include "Obj.h"
-#include "Gun.h"
 #include "CharaMotion.h"
-
 #include "CharaEnum.h"
 #include "Event.hpp"
-#include "ObjectPool.hpp"
-#include "../Game/GameBackGround.hpp"
-#include "../Util/EffekseerEffectHandle.hpp"
 
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）

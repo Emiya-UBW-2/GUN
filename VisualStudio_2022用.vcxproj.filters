@@ -25,6 +25,9 @@
     <Filter Include="ソース ファイル\Obj">
       <UniqueIdentifier>{3777f7ec-43f9-423e-9546-b404ded11af3}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\Obj\Chara">
+      <UniqueIdentifier>{a8d320ed-acb2-49eb-b25a-2d292ec5d389}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\main.cpp">
@@ -45,19 +48,7 @@
     <ClCompile Include="Source\Editor\EditorUI.cpp">
       <Filter>ソース ファイル\Editor</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Obj\CharaMotion.cpp">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Obj\Event.cpp">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Obj\Chara.cpp">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Obj\Obj.cpp">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Obj\ReferenceChara.cpp">
       <Filter>ソース ファイル\Obj</Filter>
     </ClCompile>
     <ClCompile Include="Source\Util\Camera.cpp">
@@ -77,6 +68,18 @@
     </ClCompile>
     <ClCompile Include="Source\Util\EffekseerEffectHandle.cpp">
       <Filter>ソース ファイル\Util</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Chara\Event.cpp">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Chara\ReferenceChara.cpp">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Chara\Chara.cpp">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Obj\Chara\CharaMotion.cpp">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -116,22 +119,7 @@
     <ClInclude Include="Source\Game\Game.hpp">
       <Filter>ソース ファイル\Game</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Obj\CharaMotion.h">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Obj\Event.hpp">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Obj\Chara.h">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Obj\Obj.h">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Obj\ReferenceChara.h">
-      <Filter>ソース ファイル\Obj</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Obj\CharaEnum.h">
       <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
     <ClInclude Include="Source\Util\Camera.hpp">
@@ -154,6 +142,24 @@
     </ClInclude>
     <ClInclude Include="Source\Util\EffekseerEffectHandle.hpp">
       <Filter>ソース ファイル\Util</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Ammo.h">
+      <Filter>ソース ファイル\Obj</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Chara\CharaMotion.h">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Chara\Event.hpp">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Chara\ReferenceChara.h">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Chara\Chara.h">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Chara\CharaEnum.h">
+      <Filter>ソース ファイル\Obj\Chara</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

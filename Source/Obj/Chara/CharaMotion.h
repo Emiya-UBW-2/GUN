@@ -1,17 +1,5 @@
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
-
-#include "DxLib.h"
-#include "../Util/MV1.hpp"
+#include "../../Util/MV1.hpp"
 
 //ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
 //ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd", "ローディングカ", "ローディングカ");

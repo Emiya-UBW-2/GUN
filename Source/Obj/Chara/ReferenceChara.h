@@ -1,23 +1,5 @@
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
-
-#include "DxLib.h"
-
-#include "../Util/MV1.hpp"
-#include "../Util/Key.hpp"
-
-#include "Obj.h"
-#include "CharaMotion.h"
-
+#include "../Obj.h"
 #include "Chara.h"
 
 // 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）

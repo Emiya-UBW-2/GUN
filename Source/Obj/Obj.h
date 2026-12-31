@@ -1,19 +1,5 @@
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
-
-#include "DxLib.h"
 #include "../Util/MV1.hpp"
-
-#include "CharaMotion.h"
 
 enum class ObjectType {
 	Chara,
