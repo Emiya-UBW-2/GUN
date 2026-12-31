@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "Obj.h"
+#include "ObjBase.h"
 #include "../Game/GameBackGround.hpp"
 #include "ObjectPool.hpp"
 #include "../Util/EffekseerEffectHandle.hpp"

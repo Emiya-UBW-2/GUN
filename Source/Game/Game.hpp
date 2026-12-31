@@ -2,7 +2,7 @@
 
 #include "../Util/SceneBase.hpp"
 
-#include "../Obj/Obj.h"
+#include "../Obj/ObjBase.h"
 #include "../Obj/Chara/Chara.h"
 
 #include "../Util/PostPass.hpp"

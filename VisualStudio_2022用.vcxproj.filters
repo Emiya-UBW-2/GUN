@@ -48,7 +48,7 @@
     <ClCompile Include="Source\Editor\EditorUI.cpp">
       <Filter>ソース ファイル\Editor</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Obj\Obj.cpp">
+    <ClCompile Include="Source\Obj\ObjBase.cpp">
       <Filter>ソース ファイル\Obj</Filter>
     </ClCompile>
     <ClCompile Include="Source\Util\Camera.cpp">
@@ -119,7 +119,7 @@
     <ClInclude Include="Source\Game\Game.hpp">
       <Filter>ソース ファイル\Game</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Obj\Obj.h">
+    <ClInclude Include="Source\Obj\ObjBase.h">
       <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
     <ClInclude Include="Source\Util\Camera.hpp">
@@ -160,6 +160,9 @@
     </ClInclude>
     <ClInclude Include="Source\Obj\Chara\CharaEnum.h">
       <Filter>ソース ファイル\Obj\Chara</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Obj\Object.h">
+      <Filter>ソース ファイル\Obj</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

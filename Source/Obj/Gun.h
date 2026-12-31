@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "Obj.h"
+#include "ObjBase.h"
 #include "ObjectPool.hpp"
 #include "Ammo.h"
 

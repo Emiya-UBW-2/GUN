@@ -7,6 +7,7 @@ enum class ObjectType {
 	AnimAmmo,
 	EmptyAmmo,
 	Bullet,
+	Object,
 	Max,
 };
 

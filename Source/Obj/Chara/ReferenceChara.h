@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "../Obj.h"
+#include "../ObjBase.h"
 #include "Chara.h"
 
 // 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）

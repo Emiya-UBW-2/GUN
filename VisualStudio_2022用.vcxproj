@@ -170,7 +170,7 @@
     <ClCompile Include="Source\Obj\Chara\Event.cpp" />
     <ClCompile Include="Source\Obj\Chara\ReferenceChara.cpp" />
     <ClCompile Include="Source\Obj\Gun.cpp" />
-    <ClCompile Include="Source\Obj\Obj.cpp" />
+    <ClCompile Include="Source\Obj\ObjBase.cpp" />
     <ClCompile Include="Source\Obj\ObjectPool.cpp" />
     <ClCompile Include="Source\Util\Algorithm.cpp" />
     <ClCompile Include="Source\Util\Camera.cpp" />
@@ -194,7 +194,8 @@
     <ClInclude Include="Source\Obj\Chara\Event.hpp" />
     <ClInclude Include="Source\Obj\Chara\ReferenceChara.h" />
     <ClInclude Include="Source\Obj\Gun.h" />
-    <ClInclude Include="Source\Obj\Obj.h" />
+    <ClInclude Include="Source\Obj\ObjBase.h" />
+    <ClInclude Include="Source\Obj\Object.h" />
     <ClInclude Include="Source\Obj\ObjectPool.hpp" />
     <ClInclude Include="Source\Util\Algorithm.hpp" />
     <ClInclude Include="Source\Util\Camera.hpp" />

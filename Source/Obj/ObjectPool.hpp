@@ -12,7 +12,7 @@
 #include <string>
 #include <type_traits>
 #include "../Util/Util.hpp"
-#include "Obj.h"
+#include "ObjBase.h"
 
 class ObjectPool : public Util::SingletonBase<ObjectPool> {
 private:
