@@ -29,6 +29,7 @@ public:
 	virtual void LoadSub() noexcept = 0;
 	virtual void Update() noexcept = 0;
 	virtual void Draw() const noexcept = 0;
+	virtual void DrawFront() const noexcept = 0;
 public:
 	void SetActive(bool value) noexcept { m_IsActive = value; }
 public:
@@ -88,7 +89,20 @@ public:
 	// 標準的な描画処理（必要に応じて派生クラスで上書き可能）
 	void Draw() const noexcept override {
 		if (m_IsActive) {
-			model.DrawModel();
+			for (int loop = 0; loop < model.GetMeshNum(); ++loop) {
+				if (!model.GetMeshSemiTransState(loop)) {
+					model.DrawMesh(loop);
+				}
+			}
+		}
+	}
+	void DrawFront() const noexcept override {
+		if (m_IsActive) {
+			for (int loop = 0; loop < model.GetMeshNum(); ++loop) {
+				if (model.GetMeshSemiTransState(loop)) {
+					model.DrawMesh(loop);
+				}
+			}
 		}
 	}
 };

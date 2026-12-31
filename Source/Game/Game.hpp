@@ -114,10 +114,12 @@ public:
 	void Draw() override {
 		ObjectPool::Instance()->Draw();
 		m_backGround->Draw();
+		ObjectPool::Instance()->DrawFront();
 	}
 	void DrawShadow() override {
 		ObjectPool::Instance()->Draw();
 		m_backGround->DrawShadow();
+		ObjectPool::Instance()->DrawFront();
 	}
 	void DrawShadowRigid() override {
 		m_backGround->DrawShadowRigid();

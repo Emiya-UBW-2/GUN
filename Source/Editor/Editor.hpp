@@ -106,6 +106,7 @@ public:
 	}
 	void Draw() override {
 		ObjectPool::Instance()->Draw();
+		ObjectPool::Instance()->DrawFront();
 		// UI描画
 		editorUi.Draw(m_CharaMotion, *m_pChara, GetCurrentFrame());
 	}
