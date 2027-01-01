@@ -421,7 +421,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 		}
 		Util::Easing(&LFootPointReal, DirMat, 0.75f);
-		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
+		CalcIK(&model, GetBoneLocalMat(CharaBone::LeftLeg1).zvec2(),
 			GetBoneInfo(CharaBone::LeftLeg1),
 			GetBoneInfo(CharaBone::LeftLeg2),
 			GetBoneInfo(CharaBone::LeftLeg3),
@@ -475,7 +475,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 		}
 		Util::Easing(&RFootPointReal, DirMat, 0.75f);
-		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
+		CalcIK(&model, GetBoneLocalMat(CharaBone::RightLeg1).zvec2(),
 			GetBoneInfo(CharaBone::RightLeg1),
 			GetBoneInfo(CharaBone::RightLeg2),
 			GetBoneInfo(CharaBone::RightLeg3),

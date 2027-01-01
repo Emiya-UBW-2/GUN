@@ -120,12 +120,20 @@ namespace Util {
 			DxLib::MATRIX ViewMatrix;
 			DxLib::MATRIX ProjectionMatrix;
 		};
+		//
+		struct DecalCB {
+			MATRIX InvViewProj;
+			MATRIX DecalInvWorld;
+			FLOAT4 CameraPos;
+			FLOAT4 DecalColor;
+		};
 	private:
 		// シェーダーハンドル
 		int					m_Shaderhandle{ InvalidID };
 		// シェーダーに渡す追加パラメーターを配するハンドル
 		std::array<int, 3>	m_LightCameraMatrixHandle{};	// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファ
 		int					m_ShaderSendDispSizeHandle{ InvalidID };
+		int					m_ShaderSendDecalCBHandle{ InvalidID };
 		std::array<int, 3>	m_Shadercbhandle{};
 		ScreenVertex		m_ScreenVertex;					// 頂点データ
 	public:
@@ -134,6 +142,7 @@ namespace Util {
 			this->m_Shaderhandle = InvalidID;
 			// シェーダーに渡す追加パラメーターを配するハンドル
 			this->m_ShaderSendDispSizeHandle = InvalidID;
+			this->m_ShaderSendDecalCBHandle = InvalidID;
 			for (auto& h : this->m_Shadercbhandle) {
 				h = InvalidID;
 			}
@@ -147,6 +156,7 @@ namespace Util {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			// ピクセルシェーダ―周り
 			this->m_ShaderSendDispSizeHandle = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			this->m_ShaderSendDecalCBHandle = DxLib::CreateShaderConstantBuffer(sizeof(DecalCB));
 			for (auto& h : this->m_Shadercbhandle) {
 				h = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
 			}
@@ -161,6 +171,7 @@ namespace Util {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			// ピクセルシェーダ―周り
 			DxLib::DeleteShaderConstantBuffer(this->m_ShaderSendDispSizeHandle);
+			DxLib::DeleteShaderConstantBuffer(this->m_ShaderSendDecalCBHandle);
 			for (auto& h : this->m_Shadercbhandle) {
 				DxLib::DeleteShaderConstantBuffer(h);
 			}
@@ -190,6 +201,17 @@ namespace Util {
 			DxLib::UpdateShaderConstantBuffer(BufferHandle);									// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
 			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, 2);				// ピクセルシェーダー用の定数バッファを定数バッファレジスタ2にセット
 			this->m_ScreenVertex.SetScreenVertex(dispx, dispy);
+		}
+		void			SetPixelDecalCB(Util::Matrix4x4 invViewProj, Util::Matrix4x4 decalInvWorld, Util::VECTOR3D camPos, COLOR_F color) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_ShaderSendDecalCBHandle;
+			DecalCB* cb = (DecalCB*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
+			cb->InvViewProj = invViewProj.get();
+			cb->DecalInvWorld = decalInvWorld.get();
+			cb->CameraPos = F4Get(camPos.x, camPos.y, camPos.z, 1.0f);
+			cb->DecalColor = F4Get(color.r, color.g, color.b, color.a);
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);									// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, 3);				// ピクセルシェーダー用の定数バッファを定数バッファレジスタ2にセット
 		}
 		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=3)
 		void			SetParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
@@ -887,8 +909,15 @@ namespace Util {
 			int							m_InColorPerMax = 255;
 			float						m_InColorGamma = 1.1f;
 		};
+	public:
+		struct DecalParam {
+			Util::GraphHandle*	pDecal{};
+			Util::Matrix4x4		WorldMat;
+			COLOR_F				color;
+		};
 	private:
 		std::array<std::unique_ptr<PostPassBase>, 16>	m_PostPass;
+		std::vector<std::unique_ptr<DecalParam>>	m_DecalParamList;
 		//
 		std::unique_ptr<ShadowDraw>	m_ShadowDraw;
 		float						m_ShadowScale{ 1.f };
@@ -902,8 +931,7 @@ namespace Util {
 		Util::ScreenHandle			m_DepthBufferScreen;	// 描画スクリーン
 		Util::ScreenHandle			m_DepthBufferScreen2;	// 描画スクリーン
 		Gbuffer						m_Gbuffer;
-		Util::Matrix4x4				m_CamViewMat{};
-		Util::Matrix4x4				m_CamProjectionMat{};
+		Camera::Camera3DInfo		m_Camera{};
 		ColorParam					m_ColorParam{};
 		DoFParam					m_DoFParam{};
 		ScopeParam					m_ScopeParam{};
@@ -917,8 +945,8 @@ namespace Util {
 	public:
 		const auto&		GetBufferScreen(void) const noexcept { return this->m_BufferScreen; }
 		const auto&		GetAmbientLightVec(void) const noexcept { return this->m_AmbientLightVec; }
-		const auto&		GetCamViewMat(void) const noexcept { return this->m_CamViewMat; }
-		const auto&		GetCamProjectionMat(void) const noexcept { return this->m_CamProjectionMat; }
+		const auto&		GetCameraInfo(void) const noexcept { return this->m_Camera; }
+		const auto&		GetDecalParamList(void) const noexcept { return this->m_DecalParamList; }
 		const auto&		GetShadowDraw(void) const noexcept { return this->m_ShadowDraw; }
 		const auto&		GetDoFParam(void) const noexcept { return this->m_DoFParam; }
 		const auto&		GetScopeParam(void) const noexcept { return this->m_ScopeParam; }
@@ -927,6 +955,12 @@ namespace Util {
 		const auto&		GetAberrationPower(void) const noexcept { return this->m_AberrationPower; }
 		const auto&		GetDistortionPer(void) const noexcept { return this->m_DistortionPer; }
 	public:
+		void			AddDecalParam(const DecalParam& value) noexcept {
+			this->m_DecalParamList.emplace_back(std::make_unique<DecalParam>());
+			this->m_DecalParamList.back()->pDecal = value.pDecal;
+			this->m_DecalParamList.back()->WorldMat = value.WorldMat;
+			this->m_DecalParamList.back()->color = value.color;
+		}
 		auto&			SetScopeParam(void) noexcept { return this->m_ScopeParam; }
 		void			SetAberrationPower(float value) noexcept { this->m_AberrationPower = value; }
 		void			SetDistortionPer(float value) noexcept { this->m_DistortionPer = value; }
@@ -1074,8 +1108,7 @@ namespace Util {
 				this->m_Gbuffer.Reset();
 			}
 			// カメラ
-			this->m_CamViewMat = CameraForDraw.GetViewMatrix();
-			this->m_CamProjectionMat = CameraForDraw.GetProjectionMatrix();
+			this->m_Camera = CameraForDraw;
 		}
 		void		DrawGBuffer(float near_len, float far_len, std::function<void()> done, const Camera::Camera3DInfo& CameraForDraw) noexcept {
 			// カラーバッファを描画対象0に、法線バッファを描画対象1に設定
@@ -1099,6 +1132,13 @@ namespace Util {
 		void		EndDraw(const Camera::Camera3DInfo& CameraForDraw) noexcept {
 			this->m_BufferScreen.SetDraw_Screen(false);
 			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+
+			// 影を落とす前にデカールを表面カラーへ合成する
+			if (this->m_IsActiveGBuffer && this->m_PostPass[0] && this->m_PostPass[0]->IsActive()) {
+				this->m_Gbuffer.GetColorBuffer().GraphFilterBlt(this->m_BufferScreen, DX_GRAPH_FILTER_DOWN_SCALE, 1);
+				this->m_PostPass[0]->SetEffect(&this->m_BufferScreen, &this->m_Gbuffer, CameraForDraw);
+			}
+
 			// 影
 			if (kShadowLevel > 0) {
 				this->m_ShadowDraw->Draw();
@@ -1108,7 +1148,8 @@ namespace Util {
 			// ポストプロセス
 			ScreenBufferPool->FirstUpdate();
 			if (this->m_IsActiveGBuffer) {
-				for (auto& P : this->m_PostPass) {
+				for (size_t loop = 1; loop < this->m_PostPass.size(); ++loop) {
+					auto& P = this->m_PostPass[loop];
 					if (!P) { continue; }
 					if (!P->IsActive()) { continue; }
 					this->m_Gbuffer.GetColorBuffer().GraphFilterBlt(this->m_BufferScreen, DX_GRAPH_FILTER_DOWN_SCALE, 1);

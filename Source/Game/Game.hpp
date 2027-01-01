@@ -21,6 +21,8 @@ class Game :public SceneBase {
 	float m_XRad = 0.f, m_YRad = 0.f;
 
 	Util::VECTOR3D m_EffectPos;
+
+	Util::GraphHandle decal;
 public:
 	Game() {}
 	virtual ~Game() {}
@@ -33,6 +35,8 @@ public:
 
 		m_pChara->SetBackGround(m_backGround.get());
 		m_pChara->SetEffectControl(&m_Effect);
+
+		decal.Load("data/HitGround.png");
 	}
 	void StartUpdate() override {
 		m_Effect.Init();				//
@@ -61,6 +65,15 @@ public:
 
 		chara.pos = m_pChara->model.GetMatrix().pos();
 		chara.prevPos = chara.pos;
+
+		Util::PostPassEffect::DecalParam param;
+		param.pDecal = &decal;
+		param.WorldMat = 
+			Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(0.1f, 0.1f, 1.0f) * Scale3DRate) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(90.0f)) *
+			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.0f, 0.0f, 0.0f));
+		param.color = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
+		PostPassParts->AddDecalParam(param);
 	}
 	void UpdateSub() override;
 	void DrawBG() override {

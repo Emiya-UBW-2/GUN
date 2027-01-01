@@ -6,11 +6,57 @@ const Util::PostPassScreenBufferPool* Util::SingletonBase<Util::PostPassScreenBu
 const Util::PostPassEffect* Util::SingletonBase<Util::PostPassEffect>::s_Singleton = nullptr;
 
 namespace Util {
-	// 
 	// --------------------------------------------------------------------------------------------------
 	// ポストプロセスエフェクト
 	// --------------------------------------------------------------------------------------------------
 	// 継承クラス
+	class PostPassDecal : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader;			// シェーダー
+	public:
+		PostPassDecal(void) noexcept {}
+		PostPassDecal(const PostPassDecal&) = delete;
+		PostPassDecal(PostPassDecal&&) = delete;
+		PostPassDecal& operator=(const PostPassDecal&) = delete;
+		PostPassDecal& operator=(PostPassDecal&&) = delete;
+
+		virtual ~PostPassDecal(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_Decal.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			return PostPassParts->GetDecalParamList().size() > 0;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+			for (auto& d : PostPassParts->GetDecalParamList()) {
+				TargetGraph->SetDraw_Screen(false);
+				{
+					DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+					d->pDecal->SetUseTextureToShader(0);
+					pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
+					this->m_Shader.SetDispSize(xsize, ysize);
+					this->m_Shader.SetPixelDecalCB(
+						PostPassParts->GetCameraInfo().GetViewMatrix().inverse(),
+						d->WorldMat.inverse(),
+						PostPassParts->GetCameraInfo().GetCamPos(),
+						d->color);
+					this->m_Shader.SetParam(4, std::tan(CameraForDraw.GetCamFov() / 2.0f), 0.0f, 0.0f, 0.0f);
+					this->m_Shader.Draw();
+					SetUseTextureToShader(0, InvalidID);
+					SetUseTextureToShader(1, InvalidID);
+					DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+				}
+			}
+		}
+	};
 	class PostPassBloom : public PostPassEffect::PostPassBase {
 		static const int EXTEND = 4;
 	public:
@@ -173,13 +219,13 @@ namespace Util {
 					if (ReflectionLevel == 1) {
 						this->m_Shader1.SetDispSize(xsizeEx, ysizeEx);
 						this->m_Shader1.SetParam(3, 70.f, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
-						this->m_Shader1.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+						this->m_Shader1.SetCameraMatrix(4, PostPassParts->GetCameraInfo().GetViewMatrix().inverse(), PostPassParts->GetCameraInfo().GetProjectionMatrix().inverse());
 						this->m_Shader1.Draw();
 					}
 					else {
 						this->m_Shader2.SetDispSize(xsizeEx, ysizeEx);
 						this->m_Shader2.SetParam(3, 70.f, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
-						this->m_Shader2.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+						this->m_Shader2.SetCameraMatrix(4, PostPassParts->GetCameraInfo().GetViewMatrix().inverse(), PostPassParts->GetCameraInfo().GetProjectionMatrix().inverse());
 						this->m_Shader2.Draw();
 					}
 					SetUseTextureToShader(0, InvalidID);
@@ -342,7 +388,7 @@ namespace Util {
 					}
 					this->m_Shader.SetDispSize(xsizeEx, ysizeEx);
 					this->m_Shader.SetParam(3, Power, 0.f, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
-					this->m_Shader.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+					this->m_Shader.SetCameraMatrix(4, PostPassParts->GetCameraInfo().GetViewMatrix().inverse(), PostPassParts->GetCameraInfo().GetProjectionMatrix().inverse());
 					this->m_Shader.SetCameraMatrix(5, PostPassParts->GetShadowDraw()->GetCamViewMatrix(false), PostPassParts->GetShadowDraw()->GetCamProjectionMatrix(false));
 					this->m_Shader.SetCameraMatrix(6, PostPassParts->GetShadowDraw()->GetCamViewMatrix(true), PostPassParts->GetShadowDraw()->GetCamProjectionMatrix(true));
 					this->m_Shader.Draw();
@@ -924,6 +970,7 @@ namespace Util {
 		Init();
 		// ポストプロセスの追加
 		size_t now = 0;
+		this->m_PostPass[now] = std::make_unique<PostPassDecal>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBloom>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassDoF>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;

@@ -1804,6 +1804,14 @@ void BackGround::Load() {
 		MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
 		MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
 	}
+	{
+		// 床マテリアル番号（例：水底の地形マテリアル）にサブテクスチャとして加算合成で貼り付け
+		// ※床マテリアルのインデックスはモデルの構成に合わせて変更してください
+		int TexIndex = MV1GetTextureNum(m_Map.get());
+		MV1AddTextureGraphHandle(m_Map.get(), "Caustic", waveTex.GetWaveCausticsTex().get(), FALSE);
+		MV1SetMaterialDifMapTexture(m_Map.get(), 3, TexIndex);
+		MV1SetMaterialDrawBlendMode(m_Map.get(), 3, DX_MATERIAL_BLENDTYPE_ADDITIVE);
+	}
 	flare.Load();
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
@@ -1882,6 +1890,8 @@ class Game :public SceneBase {
 	float m_XRad = 0.f, m_YRad = 0.f;
 
 	Util::VECTOR3D m_EffectPos;
+
+	Util::GraphHandle decal;
 public:
 	Game() {}
 	virtual ~Game() {}
@@ -1894,6 +1904,8 @@ public:
 
 		m_pChara->SetBackGround(m_backGround.get());
 		m_pChara->SetEffectControl(&m_Effect);
+
+		decal.Load("data/sun_glare.png");
 	}
 	void StartUpdate() override {
 		m_Effect.Init();				//
@@ -1922,6 +1934,12 @@ public:
 
 		chara.pos = m_pChara->model.GetMatrix().pos();
 		chara.prevPos = chara.pos;
+
+		Util::PostPassEffect::DecalParam param;
+		param.pDecal = &decal;
+		param.WorldMat = Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(1.f, 1.f, 1.f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 0.f));
+		param.color = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
+		PostPassParts->AddDecalParam(param);
 	}
 	void UpdateSub() override;
 	void DrawBG() override {
@@ -2212,12 +2230,14 @@ public:
 
 	std::array<Util::ScreenHandle, 3> m_PrevBufferHandle{};
 	Util::ScreenHandle m_WaveNormalHandle;
+	Util::ScreenHandle m_WaveCausticsHandle; 
 	Util::ScreenHandle m_WaveWallHandle;
 	Util::ScreenHandle m_WaveObjHandle;
 
 	Util::MV1 m_Map;
 public:
 	const auto& GetWaveMormalTex() const { return m_WaveNormalHandle; }
+	const auto& GetWaveCausticsTex() const { return m_WaveCausticsHandle; }
 public:
 	void Init() {
 		m_Shader.Init("data/Wave/WavePS.pso");
@@ -2249,6 +2269,7 @@ public:
 			PresetHandle.Dispose();
 		}
 		m_WaveNormalHandle.Make(xsize, ysize, false);
+		m_WaveCausticsHandle.Make(xsize, ysize, true);
 		m_WaveWallHandle.Make(xsize, ysize, true);
 		m_WaveObjHandle.Make(xsize, ysize, true);
 
@@ -2314,14 +2335,21 @@ public:
 			m_WaveObjHandle.SetDraw_Screen();
 		}
 		m_PrevBufferHandle[2].GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 16);
-		//法線マップへの変換
+		//法線マップ & コースティクスマップへの同時変換
 		m_WaveNormalHandle.SetDraw_Screen();
+		m_WaveNormalHandle.SetRenderTargetToShader(0);
+		m_WaveCausticsHandle.SetRenderTargetToShader(1);
 		{
 			m_Shader2.SetDispSize(xsize, ysize);
 			m_PrevBufferHandle[2].SetUseTextureToShader(0);
 			m_Shader2.Draw();
 			SetUseTextureToShader(0, -1);
 		}
+		SetRenderTargetToShader(0, -1);
+		SetRenderTargetToShader(1, -1);
+
+		// コースティクスに軽くブラーをかけて光の滲みを滑らかにする（任意）
+		m_WaveCausticsHandle.GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 50);
 		//現段階の波形の保存
 		/*
 		if (CheckHitKey(KEY_INPUT_SPACE) != 0) {
@@ -2337,6 +2365,7 @@ public:
 			g.Dispose();
 		}
 		m_WaveNormalHandle.Dispose();
+		m_WaveCausticsHandle.Dispose();
 		m_WaveWallHandle.Dispose();
 		m_WaveObjHandle.Dispose();
 	}
@@ -3364,7 +3393,10 @@ void Chara::Init() noexcept {
 }
 
 void Chara::Update() noexcept {
-	if (eventManager->GetNowEvent()) {
+	if (eventManager && eventManager->GetNowEvent()) {
+		if (eventManager->GetNowEvent()->GetAnimType() == CharaAnim::GunRun || eventManager->GetNowEvent()->GetAnimType() == CharaAnim::WaitRun) {
+			eventManager->SetMotionSpeed(m_WalkPer * m_RunSpeed * 0.75f);
+		}
 		eventManager->Update(this);
 		// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
 		Calc(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame(), true);
@@ -3408,6 +3440,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
 			m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
 			m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
+			if (m_Run) {
+				Util::Easing(&m_XRad, 0.f, 0.9f);
+			}
 
 			Util::Easing(&m_XRadReal, m_XRad, 0.5f);
 			Util::Easing(&m_YRadReal, m_YRad, 0.5f);
@@ -3533,7 +3568,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		model.SetAnim(3).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
-		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 1.f);
+		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 0.75f);
 		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
 		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
 		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
@@ -3591,7 +3626,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (m_walkAnimFrame > m_walkOfs.Get("WalkHandOffset")->GetTotalTime()) {
 		m_walkAnimFrame -= m_walkOfs.Get("WalkHandOffset")->GetTotalTime();
 	}
-	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 1.f);
+	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 0.75f);
 	if (m_runAnimFrame > m_walkOfs.Get("RunHandOffset")->GetTotalTime()) {
 		m_runAnimFrame -= m_walkOfs.Get("RunHandOffset")->GetTotalTime();
 	}
@@ -3703,51 +3738,111 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	//脚IK反映
 	{
 		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::LeftLeg3);
-		Util::Matrix4x4 Rot{};
-		if (m_LFootOnGround) {
-			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 0) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				PosBuffer.y += Rot.pos().y;
-				auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
-				if (Ret.HitFlag == TRUE) {
-					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
-						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+		if (!(m_WalkPer > 0.5f) || true) {
+			Util::Matrix4x4 Rot{};
+			if (m_LFootOnGround) {
+				Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+				for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+					if (cols.second != 0) { continue; }
+					Util::VECTOR3D PosBuffer = PosBase;
+					PosBuffer.y += Rot.pos().y;
+					auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+					if (Ret.HitFlag == TRUE) {
+						Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+							Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+					}
 				}
 			}
+			Util::Easing(&LFootOfs, Rot, 0.6f);
+			DirMat = DirMat.rotation() * LFootOfs * DirMat.translate();
+
+			m_LFootMovingSwitch = true;
 		}
-		Util::Easing(&LFootOfs, Rot, 0.6f);
-		DirMat = DirMat.rotation() * LFootOfs * DirMat.translate();
-		CalcIK(&model, GetBoneLocalMat(CharaBone::LeftLeg1).zvec2(),
+		else {
+			//todo 脚位置を完全にそろえるがアニメーションが破綻するので一旦ふさぐ
+			if (m_LFootOnGround) {
+				if (m_LFootMovingSwitch || GetLFootOnGroundSwitchOn()) {
+					m_LFootMovingSwitch = false;
+					Util::Matrix4x4 Rot{};
+					Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+					for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+						if (cols.second != 0) { continue; }
+						Util::VECTOR3D PosBuffer = PosBase;
+						PosBuffer.y += Rot.pos().y;
+						auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+						if (Ret.HitFlag == TRUE) {
+							Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+								Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+						}
+					}
+					LFootPoint = DirMat.rotation() * Rot * DirMat.translate();
+				}
+				DirMat = LFootPoint;
+			}
+			else {
+				m_LFootMovingSwitch = true;
+			}
+		}
+		Util::Easing(&LFootPointReal, DirMat, 0.75f);
+		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
 			GetBoneInfo(CharaBone::LeftLeg1),
 			GetBoneInfo(CharaBone::LeftLeg2),
 			GetBoneInfo(CharaBone::LeftLeg3),
-			DirMat);
+			LFootPointReal);
 	}
 	{
 		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::RightLeg3);
-		Util::Matrix4x4 Rot{};
-		if (m_RFootOnGround) {
-			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 0) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				PosBuffer.y += Rot.pos().y;
-				auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
-				if (Ret.HitFlag == TRUE) {
-					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
-						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+		if (!(m_WalkPer > 0.5f) || true) {
+			Util::Matrix4x4 Rot{};
+			if (m_RFootOnGround) {
+				Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+				for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+					if (cols.second != 0) { continue; }
+					Util::VECTOR3D PosBuffer = PosBase;
+					PosBuffer.y += Rot.pos().y;
+					auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+					if (Ret.HitFlag == TRUE) {
+						Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+							Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+					}
 				}
 			}
+			Util::Easing(&RFootOfs, Rot, 0.6f);
+			DirMat = DirMat.rotation() * RFootOfs * DirMat.translate();
+
+			m_RFootMovingSwitch = true;
 		}
-		Util::Easing(&RFootOfs, Rot, 0.6f);
-		DirMat = DirMat.rotation() * RFootOfs * DirMat.translate();
-		CalcIK(&model, GetBoneLocalMat(CharaBone::RightLeg1).zvec2(),
+		else {
+			//todo 脚位置を完全にそろえるがアニメーションが破綻するので一旦ふさぐ
+			if (m_RFootOnGround) {
+				if (m_RFootMovingSwitch || GetRFootOnGroundSwitchOn()) {
+					m_RFootMovingSwitch = false;
+					Util::Matrix4x4 Rot{};
+					Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+					for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+						if (cols.second != 0) { continue; }
+						Util::VECTOR3D PosBuffer = PosBase;
+						PosBuffer.y += Rot.pos().y;
+						auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+						if (Ret.HitFlag == TRUE) {
+							Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+								Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+						}
+					}
+					RFootPoint = DirMat.rotation() * Rot * DirMat.translate();
+				}
+				DirMat = RFootPoint;
+			}
+			else {
+				m_RFootMovingSwitch = true;
+			}
+		}
+		Util::Easing(&RFootPointReal, DirMat, 0.75f);
+		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
 			GetBoneInfo(CharaBone::RightLeg1),
 			GetBoneInfo(CharaBone::RightLeg2),
 			GetBoneInfo(CharaBone::RightLeg3),
-			DirMat);
+			RFootPointReal);
 	}
 	//FPSカメラ座標更新
 	FlipEyeMatrix();
@@ -4305,7 +4400,7 @@ void EventManager::Update(Chara* pChara) {
 		m_pNowEvent->OnEndRun(pChara);
 	}
 	// フレーム進行
-	m_CurrentFrame += 30.f / 60.f;
+	m_CurrentFrame += 30.f / 60.f * m_MotionSpeed;
 	const float totalTime = static_cast<float>(m_pNowEvent->GetCharaMotion().GetAnimTotalTime());
 
 	// 終了判定
@@ -4569,6 +4664,13 @@ private:
 	Util::Matrix4x4 LFootOfs{};
 	Util::Matrix4x4 RFootOfs{};
 
+	Util::Matrix4x4 LFootPoint{};
+	Util::Matrix4x4 RFootPoint{};
+	bool m_LFootMovingSwitch{ false };
+	bool m_RFootMovingSwitch{ false };
+	Util::Matrix4x4 LFootPointReal{};
+	Util::Matrix4x4 RFootPointReal{};
+
 	float m_walkAnimFrame{};
 	float m_runAnimFrame{};
 
@@ -4591,7 +4693,7 @@ private:
 	float m_RunPer{};
 
 	const float m_BaseSpeed = 0.35f;
-	const float m_RunSpeed = 0.8f;
+	const float m_RunSpeed = 0.9f;
 
 	const float m_VisualRecoil{ 10.f };
 	const float m_VerticalRecoil{ 90.f };
@@ -5720,6 +5822,7 @@ class EventManager {
 	std::vector<std::unique_ptr<IEventBase>> m_CharaMotionList;
 	IEventBase* m_pNowEvent{ nullptr };
 	float m_CurrentFrame = 0.f;
+	float m_MotionSpeed = 1.f;
 public:
 	EventManager(const Chara* pChara);
 	virtual ~EventManager() = default;
@@ -5727,8 +5830,11 @@ public:
 	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
 public:
+	void SetMotionSpeed(float value) noexcept { m_MotionSpeed = value; }
+public:
 	void ChangeMotion(CharaAnim charaAnim, Chara* pChara) {
 		m_CurrentFrame = 0.f;
+		SetMotionSpeed(1.f);
 		m_pNowEvent = nullptr;
 		for (auto& motion : m_CharaMotionList) {
 			if (motion && motion->GetAnimType() == charaAnim) {
@@ -5930,11 +6036,57 @@ const Util::PostPassScreenBufferPool* Util::SingletonBase<Util::PostPassScreenBu
 const Util::PostPassEffect* Util::SingletonBase<Util::PostPassEffect>::s_Singleton = nullptr;
 
 namespace Util {
-	// 
 	// --------------------------------------------------------------------------------------------------
 	// ポストプロセスエフェクト
 	// --------------------------------------------------------------------------------------------------
 	// 継承クラス
+	class PostPassDecal : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController				m_Shader;			// シェーダー
+	public:
+		PostPassDecal(void) noexcept {}
+		PostPassDecal(const PostPassDecal&) = delete;
+		PostPassDecal(PostPassDecal&&) = delete;
+		PostPassDecal& operator=(const PostPassDecal&) = delete;
+		PostPassDecal& operator=(PostPassDecal&&) = delete;
+
+		virtual ~PostPassDecal(void) noexcept {}
+	protected:
+		void		Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_Decal.pso");
+		}
+		void		Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+		}
+		bool		IsActive_Sub(void) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			return PostPassParts->GetDecalParamList().size() > 0;
+		}
+		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+			auto* PostPassParts = PostPassEffect::Instance();
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+			for (auto& d : PostPassParts->GetDecalParamList()) {
+				// 4. 描画先をカラー画面にし、アルファブレンドで上書き合成
+				TargetGraph->SetDraw_Screen(false);
+				{
+					d->pDecal->SetUseTextureToShader(0);
+					pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
+
+					this->m_Shader.SetDispSize(xsize, ysize);
+					this->m_Shader.SetPixelDecalCB(
+						(PostPassParts->GetCameraInfo().GetViewMatrix() * PostPassParts->GetCameraInfo().GetProjectionMatrix()).inverse(),
+						d->WorldMat.inverse(),
+						PostPassParts->GetCameraInfo().GetCamPos(),
+						d->color);
+					this->m_Shader.Draw();
+
+					SetUseTextureToShader(0, InvalidID);
+					SetUseTextureToShader(1, InvalidID);
+				}
+			}
+		}
+	};
 	class PostPassBloom : public PostPassEffect::PostPassBase {
 		static const int EXTEND = 4;
 	public:
@@ -6097,13 +6249,13 @@ namespace Util {
 					if (ReflectionLevel == 1) {
 						this->m_Shader1.SetDispSize(xsizeEx, ysizeEx);
 						this->m_Shader1.SetParam(3, 70.f, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
-						this->m_Shader1.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+						this->m_Shader1.SetCameraMatrix(4, PostPassParts->GetCameraInfo().GetViewMatrix().inverse(), PostPassParts->GetCameraInfo().GetProjectionMatrix().inverse());
 						this->m_Shader1.Draw();
 					}
 					else {
 						this->m_Shader2.SetDispSize(xsizeEx, ysizeEx);
 						this->m_Shader2.SetParam(3, 70.f, Scale3DRate, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
-						this->m_Shader2.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+						this->m_Shader2.SetCameraMatrix(4, PostPassParts->GetCameraInfo().GetViewMatrix().inverse(), PostPassParts->GetCameraInfo().GetProjectionMatrix().inverse());
 						this->m_Shader2.Draw();
 					}
 					SetUseTextureToShader(0, InvalidID);
@@ -6266,7 +6418,7 @@ namespace Util {
 					}
 					this->m_Shader.SetDispSize(xsizeEx, ysizeEx);
 					this->m_Shader.SetParam(3, Power, 0.f, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
-					this->m_Shader.SetCameraMatrix(4, PostPassParts->GetCamViewMat().inverse(), PostPassParts->GetCamProjectionMat().inverse());
+					this->m_Shader.SetCameraMatrix(4, PostPassParts->GetCameraInfo().GetViewMatrix().inverse(), PostPassParts->GetCameraInfo().GetProjectionMatrix().inverse());
 					this->m_Shader.SetCameraMatrix(5, PostPassParts->GetShadowDraw()->GetCamViewMatrix(false), PostPassParts->GetShadowDraw()->GetCamProjectionMatrix(false));
 					this->m_Shader.SetCameraMatrix(6, PostPassParts->GetShadowDraw()->GetCamViewMatrix(true), PostPassParts->GetShadowDraw()->GetCamProjectionMatrix(true));
 					this->m_Shader.Draw();
@@ -6848,6 +7000,7 @@ namespace Util {
 		Init();
 		// ポストプロセスの追加
 		size_t now = 0;
+		this->m_PostPass[now] = std::make_unique<PostPassDecal>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBloom>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassDoF>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;
@@ -11066,12 +11219,20 @@ namespace Util {
 			DxLib::MATRIX ViewMatrix;
 			DxLib::MATRIX ProjectionMatrix;
 		};
+		//
+		struct DecalCB {
+			MATRIX InvViewProj;
+			MATRIX DecalInvWorld;
+			FLOAT4 CameraPos;
+			FLOAT4 DecalColor;
+		};
 	private:
 		// シェーダーハンドル
 		int					m_Shaderhandle{ InvalidID };
 		// シェーダーに渡す追加パラメーターを配するハンドル
 		std::array<int, 3>	m_LightCameraMatrixHandle{};	// 影用の深度記録画像を作成した際のカメラのビュー行列と射影行列を設定するための定数バッファ
 		int					m_ShaderSendDispSizeHandle{ InvalidID };
+		int					m_ShaderSendDecalCBHandle{ InvalidID };
 		std::array<int, 3>	m_Shadercbhandle{};
 		ScreenVertex		m_ScreenVertex;					// 頂点データ
 	public:
@@ -11080,6 +11241,7 @@ namespace Util {
 			this->m_Shaderhandle = InvalidID;
 			// シェーダーに渡す追加パラメーターを配するハンドル
 			this->m_ShaderSendDispSizeHandle = InvalidID;
+			this->m_ShaderSendDecalCBHandle = InvalidID;
 			for (auto& h : this->m_Shadercbhandle) {
 				h = InvalidID;
 			}
@@ -11093,6 +11255,7 @@ namespace Util {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			// ピクセルシェーダ―周り
 			this->m_ShaderSendDispSizeHandle = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
+			this->m_ShaderSendDecalCBHandle = DxLib::CreateShaderConstantBuffer(sizeof(DecalCB));
 			for (auto& h : this->m_Shadercbhandle) {
 				h = DxLib::CreateShaderConstantBuffer(sizeof(float) * 4);
 			}
@@ -11107,6 +11270,7 @@ namespace Util {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			// ピクセルシェーダ―周り
 			DxLib::DeleteShaderConstantBuffer(this->m_ShaderSendDispSizeHandle);
+			DxLib::DeleteShaderConstantBuffer(this->m_ShaderSendDecalCBHandle);
 			for (auto& h : this->m_Shadercbhandle) {
 				DxLib::DeleteShaderConstantBuffer(h);
 			}
@@ -11136,6 +11300,17 @@ namespace Util {
 			DxLib::UpdateShaderConstantBuffer(BufferHandle);									// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
 			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, 2);				// ピクセルシェーダー用の定数バッファを定数バッファレジスタ2にセット
 			this->m_ScreenVertex.SetScreenVertex(dispx, dispy);
+		}
+		void			SetPixelDecalCB(Util::Matrix4x4 invViewProj, Util::Matrix4x4 decalInvWorld, Util::VECTOR3D camPos, COLOR_F color) noexcept {
+			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
+			auto& BufferHandle = this->m_ShaderSendDecalCBHandle;
+			DecalCB* cb = (DecalCB*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
+			cb->InvViewProj = invViewProj.get();
+			cb->DecalInvWorld = decalInvWorld.get();
+			cb->CameraPos = F4Get(camPos.x, camPos.y, camPos.z, 1.0f);
+			cb->DecalColor = F4Get(color.r, color.g, color.b, color.a);
+			DxLib::UpdateShaderConstantBuffer(BufferHandle);									// ピクセルシェーダー用の定数バッファを更新して書き込んだ内容を反映する
+			DxLib::SetShaderConstantBuffer(BufferHandle, DX_SHADERTYPE_PIXEL, 3);				// ピクセルシェーダー用の定数バッファを定数バッファレジスタ2にセット
 		}
 		// ピクセルシェーダ―のSlot番目のレジスタに情報をセット(Slot>=3)
 		void			SetParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
@@ -11833,8 +12008,15 @@ namespace Util {
 			int							m_InColorPerMax = 255;
 			float						m_InColorGamma = 1.1f;
 		};
+	public:
+		struct DecalParam {
+			Util::GraphHandle*	pDecal{};
+			Util::Matrix4x4		WorldMat;
+			COLOR_F				color;
+		};
 	private:
 		std::array<std::unique_ptr<PostPassBase>, 16>	m_PostPass;
+		std::vector<std::unique_ptr<DecalParam>>	m_DecalParamList;
 		//
 		std::unique_ptr<ShadowDraw>	m_ShadowDraw;
 		float						m_ShadowScale{ 1.f };
@@ -11848,8 +12030,7 @@ namespace Util {
 		Util::ScreenHandle			m_DepthBufferScreen;	// 描画スクリーン
 		Util::ScreenHandle			m_DepthBufferScreen2;	// 描画スクリーン
 		Gbuffer						m_Gbuffer;
-		Util::Matrix4x4				m_CamViewMat{};
-		Util::Matrix4x4				m_CamProjectionMat{};
+		Camera::Camera3DInfo		m_Camera{};
 		ColorParam					m_ColorParam{};
 		DoFParam					m_DoFParam{};
 		ScopeParam					m_ScopeParam{};
@@ -11863,8 +12044,8 @@ namespace Util {
 	public:
 		const auto&		GetBufferScreen(void) const noexcept { return this->m_BufferScreen; }
 		const auto&		GetAmbientLightVec(void) const noexcept { return this->m_AmbientLightVec; }
-		const auto&		GetCamViewMat(void) const noexcept { return this->m_CamViewMat; }
-		const auto&		GetCamProjectionMat(void) const noexcept { return this->m_CamProjectionMat; }
+		const auto&		GetCameraInfo(void) const noexcept { return this->m_Camera; }
+		const auto&		GetDecalParamList(void) const noexcept { return this->m_DecalParamList; }
 		const auto&		GetShadowDraw(void) const noexcept { return this->m_ShadowDraw; }
 		const auto&		GetDoFParam(void) const noexcept { return this->m_DoFParam; }
 		const auto&		GetScopeParam(void) const noexcept { return this->m_ScopeParam; }
@@ -11873,6 +12054,12 @@ namespace Util {
 		const auto&		GetAberrationPower(void) const noexcept { return this->m_AberrationPower; }
 		const auto&		GetDistortionPer(void) const noexcept { return this->m_DistortionPer; }
 	public:
+		void			AddDecalParam(const DecalParam& value) noexcept {
+			this->m_DecalParamList.emplace_back(std::make_unique<DecalParam>());
+			this->m_DecalParamList.back()->pDecal = value.pDecal;
+			this->m_DecalParamList.back()->WorldMat = value.WorldMat;
+			this->m_DecalParamList.back()->color = value.color;
+		}
 		auto&			SetScopeParam(void) noexcept { return this->m_ScopeParam; }
 		void			SetAberrationPower(float value) noexcept { this->m_AberrationPower = value; }
 		void			SetDistortionPer(float value) noexcept { this->m_DistortionPer = value; }
@@ -12020,8 +12207,7 @@ namespace Util {
 				this->m_Gbuffer.Reset();
 			}
 			// カメラ
-			this->m_CamViewMat = CameraForDraw.GetViewMatrix();
-			this->m_CamProjectionMat = CameraForDraw.GetProjectionMatrix();
+			this->m_Camera = CameraForDraw;
 		}
 		void		DrawGBuffer(float near_len, float far_len, std::function<void()> done, const Camera::Camera3DInfo& CameraForDraw) noexcept {
 			// カラーバッファを描画対象0に、法線バッファを描画対象1に設定
