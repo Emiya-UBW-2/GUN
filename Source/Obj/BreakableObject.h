@@ -11,6 +11,8 @@ class BreakableObject : public ModelBase <size_t> {
 	float	m_Timer{};
 	Util::VECTOR3D	m_RotAxis;
 	Util::VECTOR3D	m_Vec;
+	Util::VECTOR3D	m_Vel{};       // 押し出しによる並進速度（ワールドXZ）
+	float			m_AngVelY{};   // 押し出しによるY軸角速度（ラジアン/フレーム）
 	BackGround* m_backGround{};
 	Util::EffectControl* m_EffectControl{};
 	int m_AnimSelect{};
@@ -25,14 +27,39 @@ public:
 	const auto GetIsBreaking() const noexcept { return m_IsBreak; }
 public:
 	void SetMatrix(const Util::Matrix4x4& CartMat) {
-		model.SetMatrix(CartMat);
-		col.SetMatrix(CartMat);
+		//地面判定
+		auto NowPos = CartMat.pos();
+		{
+			bool IsHitGround = false;
+			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				if (cols.second != 0) { continue; }
+				auto Ret = cols.first->CollCheck_Line(NowPos + Util::VECTOR3D::up() * (1.5f * Scale3DRate), NowPos + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+				if (Ret.HitFlag == TRUE) {
+					IsHitGround = true;
+					NowPos = Ret.HitPosition;
+				}
+			}
+			if (!IsHitGround) {
+				//落下
+				//this->m_MoveVector.y -= GravAccel;
+			}
+		}
+		Util::Matrix4x4 Mat = CartMat.rotation() * Util::Matrix4x4::Mtrans(NowPos);
+		model.SetMatrix(Mat);
+		col.SetMatrix(Mat);
 		col.RefreshCollInfo();
 	}
 	void Set(const Util::Matrix4x4& CartMat) {
 		SetMatrix(CartMat);
+		m_Vel = Util::VECTOR3D::zero();
+		m_AngVelY = 0.0f;
 		m_Timer = 3.f;
 		m_IsBreak = false;
+	}
+	// 押し出しによるインパルス（速度・角速度）を加算
+	void AddPushImpulse(const Util::VECTOR3D& deltaPos, float deltaRotY) noexcept {
+		m_Vel += deltaPos * 0.6f; // 押し出し量に応じた滑り初速係数（0.4〜0.8で調整）
+		m_AngVelY = std::clamp(m_AngVelY + deltaRotY * 0.6f, -Util::deg2rad(12.0f), Util::deg2rad(12.0f));
 	}
 	void Hit(const Util::VECTOR3D& ShotVector) {
 		if (m_IsBreak) { return; }
@@ -67,6 +94,8 @@ public:
 		}
 		model.FlipAnimAll();
 		model.SetOpacityRate(1.f);
+		m_Vel = Util::VECTOR3D::zero();
+		m_AngVelY = 0.0f;
 	}
 	void LoadSub() noexcept override {
 		std::filesystem::path path = m_FilePath;
@@ -75,6 +104,29 @@ public:
 		col.SetupCollInfo();
 	}
 	void Update() noexcept override {
+		if (!m_IsBreak) {
+			// 慣性による並進移動・Y軸回転と摩擦減衰（60FPS基準）
+			if (m_Vel.sqrMagnitude() > 1e-6f || std::abs(m_AngVelY) > 1e-5f) {
+				auto mat = model.GetMatrix();
+				auto minP = col.GetMeshMinPosition(0);
+				auto maxP = col.GetMeshMaxPosition(0);
+				Util::VECTOR3D localCenter = (maxP + minP) * 0.5f;
+
+				// OBBのワールド重心を軸に回転＆並進移動
+				Util::VECTOR3D worldCenter = Util::Matrix4x4::Vtrans(localCenter, mat) + m_Vel;
+				Util::Matrix4x4 newRot = mat.rotation() * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_AngVelY);
+				Util::VECTOR3D worldOffset = Util::Matrix4x4::Vtrans(localCenter, newRot);
+				SetMatrix(newRot * Util::Matrix4x4::Mtrans(worldCenter - worldOffset));
+
+				// 床との摩擦による減衰（毎フレーム85%に減速）
+				m_Vel *= 0.85f;
+				m_AngVelY *= 0.85f;
+
+				// 微小になったら完全停止
+				if (m_Vel.sqrMagnitude() < 1e-5f) { m_Vel = Util::VECTOR3D::zero(); }
+				if (std::abs(m_AngVelY) < 1e-4f) { m_AngVelY = 0.0f; }
+			}
+		}
 		//*
 		if (m_IsBreak) {
 			model.SetAnim(m_AnimSelect).Update(false, 1.f);

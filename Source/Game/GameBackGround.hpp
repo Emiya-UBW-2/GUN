@@ -539,6 +539,9 @@ public:
 	}
 	void Draw() {
 		m_Map.DrawModel();
+
+		//m_FootCol.DrawModel();
+
 		grass.Draw();
 		auto* PostPassParts = Util::PostPassEffect::Instance();
 		flare.DrawSunAndLensFlare((PostPassParts->GetAmbientLightVec() * -1.f).get(), m_detailCol);

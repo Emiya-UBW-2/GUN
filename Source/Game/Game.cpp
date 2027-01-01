@@ -10,7 +10,7 @@ void Game::UpdateSub() {
 	chara.pos = m_pChara->model.GetMatrix().pos();
 	chara.radius = Util::PLAYER_HIT_WIDTH;
 	chara.height = Util::PLAYER_HIT_HEIGHT;
-	chara.mass = 1.f;
+	chara.mass = 100.0f; // キャラを十分に重くして移動を妨げないようにする
 
 	// ヘルパー：BreakableObject から ChairOBB を構築
 	auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
@@ -18,8 +18,20 @@ void Game::UpdateSub() {
 		obb.mat = obj->model.GetMatrix();
 		obb.minPos = obj->col.GetMeshMinPosition(0); // ローカル最小座標
 		obb.maxPos = obj->col.GetMeshMaxPosition(0); // ローカル最大座標
-		obb.mass = 0.1f;
+		obb.mass = 0.1f; // 椅子は軽くする（ベンチ等重いものだけ 2.0f 等に変えてもOK）
 		return obb;
+		};
+
+	// ヘルパー：OBBの適用と同時に変化量を速度・角速度（慣性）へ加算
+	auto applyChairOBBWithImpulse = [](BreakableObject* obj, const Util::ChairOBB& oldObb, const Util::ChairOBB& newObb) {
+		Util::VECTOR3D deltaPos = newObb.GetWorldCenter() - oldObb.GetWorldCenter();
+		float oldY = 0.0f, newY = 0.0f;
+		oldObb.mat.rotation().GetRadian(nullptr, &oldY, nullptr);
+		newObb.mat.rotation().GetRadian(nullptr, &newY, nullptr);
+		float deltaRotY = Util::AngleRange180(newY - oldY);
+
+		obj->SetMatrix(newObb.mat);
+		obj->AddPushImpulse(deltaPos, deltaRotY);
 		};
 
 	auto& breakableList = Util::BreakableObjectStack::Instance()->GetList();
@@ -29,28 +41,31 @@ void Game::UpdateSub() {
 		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
 			auto& obj = breakableList[loop];
 			if (!obj || obj->GetIsBreaking()) { continue; }
-			Util::ChairOBB tmp = makeChairOBB(obj);
+			Util::ChairOBB oldObb = makeChairOBB(obj);
+			Util::ChairOBB tmp = oldObb;
 			if (Util::ResolveCharChairSweptCollision(chara, tmp)) {
-				obj->SetMatrix(tmp.mat);
+				applyChairOBBWithImpulse(obj, oldObb, tmp);
 			}
 		}
 		// 2. 椅子 vs 椅子（総当たり）
 		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
 			auto& obj = breakableList[loop];
 			if (!obj || obj->GetIsBreaking()) { continue; }
-			Util::ChairOBB tmp = makeChairOBB(obj);
+			Util::ChairOBB oldA = makeChairOBB(obj);
+			Util::ChairOBB tmp = oldA;
 			bool movedA = false;
 			for (size_t loop2 = loop + 1; loop2 < breakableList.size(); ++loop2) {
 				auto& obj2 = breakableList[loop2];
 				if (!obj2 || obj2->GetIsBreaking()) { continue; }
-				Util::ChairOBB tmp2 = makeChairOBB(obj2);
+				Util::ChairOBB oldB = makeChairOBB(obj2);
+				Util::ChairOBB tmp2 = oldB;
 				if (Util::ResolveOBBCollision(tmp, tmp2)) {
 					movedA = true;
-					obj2->SetMatrix(tmp2.mat);
+					applyChairOBBWithImpulse(obj2, oldB, tmp2);
 				}
 			}
 			if (movedA) {
-				obj->SetMatrix(tmp.mat);
+				applyChairOBBWithImpulse(obj, oldA, tmp);
 			}
 		}
 		// 3. 椅子 vs マップ壁
@@ -60,9 +75,13 @@ void Game::UpdateSub() {
 			Util::ChairOBB tmp = makeChairOBB(obj);
 			if (Util::col_wall_obb(tmp, Util::CollisionStack::Instance()->GetList())) {
 				obj->SetMatrix(tmp.mat);
+				// 壁に当たってこれ以上動けない椅子からはキャラ側を押し戻す
+				tmp.mass = 0.0f;
+				Util::ResolveCharChairSweptCollision(chara, tmp);
 			}
 		}
 	}
+
 
 	// 押し戻しでキャラ座標が変わった場合、モデル行列を更新
 	if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {

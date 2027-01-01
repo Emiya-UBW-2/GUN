@@ -409,7 +409,7 @@ namespace Util {
 				auto& h_d = HitDim.Dim[i];
 				//壁ポリゴンと判断された場合でも、プレイヤーのＹ座標＋PLAYER_ENUM_MIN_SIZEより高いポリゴンのみ当たり判定を行う
 				if (
-					(abs(atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(30))
+					(abs(atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(60))
 					&& (h_d.Position[0].y > OldPos.y + PLAYER_ENUM_MIN_SIZE || h_d.Position[1].y > OldPos.y + PLAYER_ENUM_MIN_SIZE || h_d.Position[2].y > OldPos.y + PLAYER_ENUM_MIN_SIZE)
 					&& (h_d.Position[0].y < OldPos.y + PLAYER_ENUM_DEFAULT_SIZE || h_d.Position[1].y < OldPos.y + PLAYER_ENUM_DEFAULT_SIZE || h_d.Position[2].y < OldPos.y + PLAYER_ENUM_DEFAULT_SIZE)
 					) {
@@ -537,13 +537,13 @@ namespace Util {
 			auto HitDim = objs.first->CollCheck_Sphere(centerWorld, boundRadius + 0.5f * Scale3DRate);
 			for (int i = 0; i < HitDim.HitNum; ++i) {
 				auto& h_d = HitDim.Dim[i];
-				// 壁ポリゴン（法線の仰角が30度以下）かつ、OBBの高さ範囲と重なるものを抽出
+				// 壁ポリゴン（法線の仰角が60度以下）かつ、OBBの高さ範囲と重なるものを抽出
 				float minTriY = std::min({ h_d.Position[0].y, h_d.Position[1].y, h_d.Position[2].y });
 				float maxTriY = std::max({ h_d.Position[0].y, h_d.Position[1].y, h_d.Position[2].y });
 				float obbMinY = centerWorld.y - halfSize.y + PLAYER_ENUM_MIN_SIZE;
 				float obbMaxY = centerWorld.y + halfSize.y;
 
-				if ((std::abs(std::atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(30)) &&
+				if ((std::abs(std::atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(60)) &&
 					(maxTriY > obbMinY) && (minTriY < obbMaxY)) {
 					kabe_.emplace_back(h_d);
 				}
