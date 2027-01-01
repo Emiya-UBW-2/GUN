@@ -1635,6 +1635,146 @@ public:
  
  
 ================================================== 
+FILE: Game\Game.cpp 
+================================================== 
+#include "Game.hpp"
+#include "../Util/MV1.hpp"
+
+void Game::UpdateSub() {
+	Util::KeyParam::Instance()->SetFixedMouse(DxLib::GetWindowActiveFlag());
+
+	m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
+	ObjectPool::Instance()->Update();
+	//�����ړ����܂Ƃ߂Ĕ��f
+	chara.pos = m_pChara->model.GetMatrix().pos();
+	chara.radius = Util::PLAYER_HIT_WIDTH;
+	chara.height = Util::PLAYER_HIT_HEIGHT;
+	chara.mass = 100.0f; // �L�������\���ɏd�����Ĉړ���W���Ȃ��悤�ɂ���
+
+	// �w���p�[�FBreakableObject ���� ChairOBB ���\�z
+	auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
+		Util::ChairOBB obb;
+		obb.mat = obj->model.GetMatrix();
+		obb.minPos = obj->col.GetMeshMinPosition(0); // ���[�J���ŏ����W
+		obb.maxPos = obj->col.GetMeshMaxPosition(0); // ���[�J���ő���W
+		obb.mass = 0.1f; // �֎q�͌y������i�x���`���d�����̂��� 2.0f ���ɕς��Ă�OK�j
+		return obb;
+		};
+
+	// �w���p�[�FOBB�̓K�p�Ɠ����ɕω��ʂ𑬓x�E�p���x�i�����j�։��Z
+	auto applyChairOBBWithImpulse = [](BreakableObject* obj, const Util::ChairOBB& oldObb, const Util::ChairOBB& newObb) {
+		Util::VECTOR3D deltaPos = newObb.GetWorldCenter() - oldObb.GetWorldCenter();
+		float oldY = 0.0f, newY = 0.0f;
+		oldObb.mat.rotation().GetRadian(nullptr, &oldY, nullptr);
+		newObb.mat.rotation().GetRadian(nullptr, &newY, nullptr);
+		float deltaRotY = Util::AngleRange180(newY - oldY);
+
+		obj->SetMatrix(newObb.mat);
+		obj->AddPushImpulse(deltaPos, deltaRotY);
+		};
+
+	auto& breakableList = Util::BreakableObjectStack::Instance()->GetList();
+	const int ITERATIONS = 3;
+	for (int iter = 0; iter < ITERATIONS; ++iter) {
+		// 1. �L���� vs �֎q
+		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+			auto& obj = breakableList[loop];
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			Util::ChairOBB oldObb = makeChairOBB(obj);
+			Util::ChairOBB tmp = oldObb;
+			if (Util::ResolveCharChairSweptCollision(chara, tmp)) {
+				applyChairOBBWithImpulse(obj, oldObb, tmp);
+			}
+		}
+		// 2. �֎q vs �֎q�i��������j
+		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+			auto& obj = breakableList[loop];
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			Util::ChairOBB oldA = makeChairOBB(obj);
+			Util::ChairOBB tmp = oldA;
+			bool movedA = false;
+			for (size_t loop2 = loop + 1; loop2 < breakableList.size(); ++loop2) {
+				auto& obj2 = breakableList[loop2];
+				if (!obj2 || obj2->GetIsBreaking()) { continue; }
+				Util::ChairOBB oldB = makeChairOBB(obj2);
+				Util::ChairOBB tmp2 = oldB;
+				if (Util::ResolveOBBCollision(tmp, tmp2)) {
+					movedA = true;
+					applyChairOBBWithImpulse(obj2, oldB, tmp2);
+				}
+			}
+			if (movedA) {
+				applyChairOBBWithImpulse(obj, oldA, tmp);
+			}
+		}
+		// 3. �֎q vs �}�b�v��
+		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+			auto& obj = breakableList[loop];
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			Util::ChairOBB tmp = makeChairOBB(obj);
+			if (Util::col_wall_obb(tmp, Util::CollisionStack::Instance()->GetList())) {
+				obj->SetMatrix(tmp.mat);
+				// �ǂɓ������Ă���ȏ㓮���Ȃ��֎q����̓L�������������߂�
+				tmp.mass = 0.0f;
+				Util::ResolveCharChairSweptCollision(chara, tmp);
+			}
+		}
+	}
+
+
+	// �����߂��ŃL�������W���ς�����ꍇ�A���f���s����X�V
+	if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {
+		m_pChara->model.SetMatrix(m_pChara->model.GetMatrix().rotation() * Util::Matrix4x4::Mtrans(chara.pos));
+	}
+	chara.prevPos = chara.pos;
+	//�J�����X�V
+	{
+		Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
+		m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+		//m_Camera3D.SetCamPos(CamMat.pos() - Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+		m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 120.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
+		auto CamShake = m_pChara->PopCamShake();
+		if (CamShake.first > 0.f) {
+			m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
+		}
+	}
+	{
+		if (true) {
+			if (!m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
+				this->m_EffectPos = m_Camera3D.GetCameraForDraw().GetCamPos();
+				m_Effect.SetLoop((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos);
+			}
+			else {
+				Util::Easing(&this->m_EffectPos, m_Camera3D.GetCameraForDraw().GetCamPos(), 0.95f);
+				m_Effect.Update_LoopEffect((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos, Util::VECTOR3D::forward(), 0.5f);
+				m_Effect.SetEffectColor((Util::EffectControl::EffectID)Effect::ef_dust, 255, 255, 255, 255);
+			}
+		}
+		else {
+			if (m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
+				m_Effect.StopEffect((Util::EffectControl::EffectID)Effect::ef_dust);
+			}
+		}
+	}
+	// �e���Z�b�g
+	auto* PostPassParts = Util::PostPassEffect::Instance();
+	//PostPassParts->SetShadowFarChange();
+	//
+	{
+		PostPassParts->SetScopeParam().m_IsActive = false;
+		PostPassParts->SetScopeParam().m_Radius = false;
+		PostPassParts->SetScopeParam().m_Zoom = 4.f;
+		PostPassParts->SetScopeParam().m_Xpos = 0.f;
+		PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
+	}
+	m_Effect.Update();				//
+
+	clsDx();
+	printfDx("fps %5.2f\n", GetFPS());
+	printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
+} 
+ 
+================================================== 
 FILE: Game\GameBackGround.cpp 
 ================================================== 
 ﻿#include "GameBackGround.hpp"
@@ -1774,111 +1914,7 @@ public:
 		chara.pos = m_pChara->model.GetMatrix().pos();
 		chara.prevPos = chara.pos;
 	}
-	void UpdateSub() override {
-		Util::KeyParam::Instance()->SetFixedMouse(DxLib::GetWindowActiveFlag());
-
-		m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
-		ObjectPool::Instance()->Update();
-		//物理移動をまとめて反映
-		chara.pos = m_pChara->model.GetMatrix().pos();
-		chara.radius = Util::PLAYER_HIT_WIDTH;
-		chara.height = Util::PLAYER_HIT_HEIGHT;
-		chara.mass = 1.f;
-
-		// ヘルパー：BreakableObject から ChairOBB を構築
-		auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
-			Util::ChairOBB obb;
-			obb.mat = obj->model.GetMatrix();
-			obb.minPos = obj->col.GetMeshMinPosition(0); // ローカル最小座標
-			obb.maxPos = obj->col.GetMeshMaxPosition(0); // ローカル最大座標
-			obb.mass = 0.1f;
-			return obb;
-			};
-
-		auto& breakableList = Util::BreakableObjectStack::Instance()->GetList();
-		const int ITERATIONS = 3;
-		for (int iter = 0; iter < ITERATIONS; ++iter) {
-			// 1. キャラ vs 椅子
-			for (size_t loop = 0; loop < breakableList.size(); ++loop) {
-				auto& obj = breakableList[loop];
-				if (!obj || obj->GetIsBreaking()) { continue; }
-				Util::ChairOBB tmp = makeChairOBB(obj);
-				if (Util::ResolveCharChairSweptCollision(chara, tmp)) {
-					obj->SetMatrix(tmp.mat);
-				}
-			}
-			// 2. 椅子 vs 椅子（総当たり）
-			for (size_t loop = 0; loop < breakableList.size(); ++loop) {
-				auto& obj = breakableList[loop];
-				if (!obj || obj->GetIsBreaking()) { continue; }
-				Util::ChairOBB tmp = makeChairOBB(obj);
-				bool movedA = false;
-				for (size_t loop2 = loop + 1; loop2 < breakableList.size(); ++loop2) {
-					auto& obj2 = breakableList[loop2];
-					if (!obj2 || obj2->GetIsBreaking()) { continue; }
-					Util::ChairOBB tmp2 = makeChairOBB(obj2);
-					if (Util::ResolveOBBCollision(tmp, tmp2)) {
-						movedA = true;
-						obj2->SetMatrix(tmp2.mat);
-					}
-				}
-				if (movedA) {
-					obj->SetMatrix(tmp.mat);
-				}
-			}
-		}
-
-		// 押し戻しでキャラ座標が変わった場合、モデル行列を更新
-		if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {
-			m_pChara->model.SetMatrix(m_pChara->model.GetMatrix().rotation() * Util::Matrix4x4::Mtrans(chara.pos));
-		}
-		chara.prevPos = chara.pos;
-		//カメラ更新
-		{
-			Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
-			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			//m_Camera3D.SetCamPos(CamMat.pos() - Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 120.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
-			auto CamShake = m_pChara->PopCamShake();
-			if (CamShake.first > 0.f) {
-				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
-			}
-		}
-		{
-			if (true) {
-				if (!m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
-					this->m_EffectPos = m_Camera3D.GetCameraForDraw().GetCamPos();
-					m_Effect.SetLoop((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos);
-				}
-				else {
-					Util::Easing(&this->m_EffectPos, m_Camera3D.GetCameraForDraw().GetCamPos(), 0.95f);
-					m_Effect.Update_LoopEffect((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos, Util::VECTOR3D::forward(), 0.5f);
-					m_Effect.SetEffectColor((Util::EffectControl::EffectID)Effect::ef_dust, 255, 255, 255, 255);
-				}
-			}
-			else {
-				if (m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
-					m_Effect.StopEffect((Util::EffectControl::EffectID)Effect::ef_dust);
-				}
-			}
-		}
-		// 影をセット
-		auto* PostPassParts = Util::PostPassEffect::Instance();
-		//PostPassParts->SetShadowFarChange();
-		//
-		{
-			PostPassParts->SetScopeParam().m_IsActive = false;
-			PostPassParts->SetScopeParam().m_Radius = false;
-			PostPassParts->SetScopeParam().m_Zoom = 4.f;
-			PostPassParts->SetScopeParam().m_Xpos = 0.f;
-			PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
-		}
-		m_Effect.Update();				//
-
-		clsDx();
-		printfDx("fps %5.2f\n", GetFPS());
-		printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
-	}
+	void UpdateSub() override;
 	void DrawBG() override {
 		m_backGround->DrawBG();
 	}
@@ -2450,6 +2486,9 @@ public:
 	}
 	void Draw() {
 		m_Map.DrawModel();
+
+		//m_FootCol.DrawModel();
+
 		grass.Draw();
 		auto* PostPassParts = Util::PostPassEffect::Instance();
 		flare.DrawSunAndLensFlare((PostPassParts->GetAmbientLightVec() * -1.f).get(), m_detailCol);
@@ -2700,6 +2739,10 @@ class BreakableObject : public ModelBase <size_t> {
 	float	m_Timer{};
 	Util::VECTOR3D	m_RotAxis;
 	Util::VECTOR3D	m_Vec;
+	Util::VECTOR3D	m_Vel{};          // 押し出しによる並進速度（ワールドXZ + 落下Y）
+	float			m_AngVelY{};      // 押し出しによるY軸角速度（ラジアン/フレーム）
+	Util::VECTOR3D	m_GroundNormal{ Util::VECTOR3D::up() }; // 現在の接地法線（傾斜補間用）
+	bool			m_IsGrounded{ true };
 	BackGround* m_backGround{};
 	Util::EffectControl* m_EffectControl{};
 	int m_AnimSelect{};
@@ -2713,15 +2756,78 @@ public:
 
 	const auto GetIsBreaking() const noexcept { return m_IsBreak; }
 public:
-	void SetMatrix(const Util::Matrix4x4& CartMat) {
-		model.SetMatrix(CartMat);
-		col.SetMatrix(CartMat);
+	void SetMatrix(const Util::Matrix4x4& CartMat, bool snapInstant = false) {
+		// 地面判定
+		auto NowPos = CartMat.pos();
+		Util::VECTOR3D targetNormal = Util::VECTOR3D::up();
+		bool IsHitGround = false;
+
+		// 段差を飛び出した直後など、極端に高い位置へワープしないようレイ開始点を現在位置+0.5mに設定
+		const float rayUp = 0.5f * Scale3DRate;
+		const float rayDown = (m_IsGrounded ? 0.4f : 0.05f) * Scale3DRate;
+
+		for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+			if (cols.second != 0) { continue; }
+			auto Ret = cols.first->CollCheck_Line(NowPos + Util::VECTOR3D::up() * rayUp, NowPos - Util::VECTOR3D::up() * rayDown);
+			if (Ret.HitFlag == TRUE) {
+				// 落下中は地面の高さ以下に達したときだけ着地とみなす
+				if (m_IsGrounded || NowPos.y <= Ret.HitPosition.y + 0.05f) {
+					IsHitGround = true;
+					NowPos.y = Ret.HitPosition.y;
+					targetNormal = Util::VECTOR3D(Ret.Normal).normalized();
+					// 壁に近い急斜面（60度超）は傾斜追従の対象外にする
+					if (targetNormal.y < std::cos(Util::deg2rad(60.0f))) {
+						targetNormal = Util::VECTOR3D::up();
+					}
+				}
+			}
+		}
+
+		m_IsGrounded = IsHitGround;
+		if (IsHitGround) {
+			m_Vel.y = 0.0f;
+		}
+		else {
+			// 空中に飛び出した場合は水平に戻しつつ重力を適用
+			targetNormal = Util::VECTOR3D::up();
+		}
+
+		// 地面の法線（傾斜）へ姿勢を滑らかに追従させる
+		if (snapInstant) {
+			m_GroundNormal = targetNormal;
+		}
+		else {
+			Util::Easing(&m_GroundNormal, targetNormal, 0.75f);
+			m_GroundNormal = m_GroundNormal.normalized();
+		}
+
+		// 現在のY軸回転（水平向き）を保ったまま、上方向ベクトルを m_GroundNormal に合わせる
+		Util::VECTOR3D zDir = CartMat.zvec();
+		zDir = (zDir - m_GroundNormal * Util::VECTOR3D::Dot(zDir, m_GroundNormal));
+		if (zDir.sqrMagnitude() < 1e-6f) {
+			zDir = Util::VECTOR3D::forward();
+		}
+		Util::Matrix4x4 alignedRot = Util::Matrix4x4::Axis1(m_GroundNormal, zDir.normalized());
+
+		Util::Matrix4x4 Mat = alignedRot * Util::Matrix4x4::Mtrans(NowPos);
+		model.SetMatrix(Mat);
+		col.SetMatrix(Mat);
 		col.RefreshCollInfo();
 	}
 	void Set(const Util::Matrix4x4& CartMat) {
-		SetMatrix(CartMat);
+		m_IsGrounded = true;
+		m_GroundNormal = Util::VECTOR3D::up();
+		SetMatrix(CartMat, true); // 初期配置時は即座に地面の傾斜へ合わせる
+		m_Vel = Util::VECTOR3D::zero();
+		m_AngVelY = 0.0f;
 		m_Timer = 3.f;
 		m_IsBreak = false;
+	}
+	// 押し出しによるインパルス（速度・角速度）を加算
+	void AddPushImpulse(const Util::VECTOR3D& deltaPos, float deltaRotY) noexcept {
+		m_Vel.x += deltaPos.x * 0.9f; // 押し出し量に応じた滑り初速係数（0.4〜0.8で調整）
+		m_Vel.z += deltaPos.z * 0.9f;
+		m_AngVelY = std::clamp(m_AngVelY + deltaRotY * 0.9f, -Util::deg2rad(12.0f), Util::deg2rad(12.0f));
 	}
 	void Hit(const Util::VECTOR3D& ShotVector) {
 		if (m_IsBreak) { return; }
@@ -2756,6 +2862,10 @@ public:
 		}
 		model.FlipAnimAll();
 		model.SetOpacityRate(1.f);
+		m_Vel = Util::VECTOR3D::zero();
+		m_AngVelY = 0.0f;
+		m_GroundNormal = Util::VECTOR3D::up();
+		m_IsGrounded = true;
 	}
 	void LoadSub() noexcept override {
 		std::filesystem::path path = m_FilePath;
@@ -2764,6 +2874,47 @@ public:
 		col.SetupCollInfo();
 	}
 	void Update() noexcept override {
+		if (!m_IsBreak) {
+			// 空中にある場合は重力加速度を適用
+			if (!m_IsGrounded) {
+				m_Vel.y -= GravAccel;
+			}
+
+			// 慣性による並進移動・Y軸回転と摩擦減衰（60FPS基準）
+			if (m_Vel.sqrMagnitude() > 1e-6f || std::abs(m_AngVelY) > 1e-5f || !m_IsGrounded) {
+				auto mat = model.GetMatrix();
+				auto minP = col.GetMeshMinPosition(0);
+				auto maxP = col.GetMeshMaxPosition(0);
+				Util::VECTOR3D localCenter = (maxP + minP) * 0.5f;
+
+				// OBBのワールド重心を軸に回転＆並進移動
+				Util::VECTOR3D worldCenter = Util::Matrix4x4::Vtrans(localCenter, mat) + m_Vel;
+				Util::Matrix4x4 newRot = mat.rotation() * Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_AngVelY);
+				Util::VECTOR3D worldOffset = Util::Matrix4x4::Vtrans(localCenter, newRot);
+				SetMatrix(newRot * Util::Matrix4x4::Mtrans(worldCenter - worldOffset));
+
+				// 床との摩擦による減衰（接地時のみ水平速度を減衰）
+				if (m_IsGrounded) {
+					m_Vel.x *= 0.85f;
+					m_Vel.z *= 0.85f;
+					m_AngVelY *= 0.85f;
+				}
+				else {
+					m_Vel.x *= 0.98f;
+					m_Vel.z *= 0.98f;
+					m_AngVelY *= 0.98f;
+				}
+
+				// 微小になったら完全停止
+				if (m_IsGrounded && (m_Vel.x * m_Vel.x + m_Vel.z * m_Vel.z) < 1e-5f) {
+					m_Vel.x = 0.0f;
+					m_Vel.z = 0.0f;
+				}
+				if (std::abs(m_AngVelY) < 1e-4f) {
+					m_AngVelY = 0.0f;
+				}
+			}
+		}
 		//*
 		if (m_IsBreak) {
 			model.SetAnim(m_AnimSelect).Update(false, 1.f);
@@ -7508,6 +7659,14 @@ namespace Util {
 			VECTOR3D worldOffset = Matrix4x4::Vtrans(GetLocalCenter(), mat.rotation());
 			mat = mat.rotation() * Matrix4x4::Mtrans(newWorldCenter - worldOffset);
 		}
+		// OBBのワールド中心を軸にしてY軸回転を適用
+		void RotateWorldY(float radY) noexcept {
+			if (std::abs(radY) < 1e-6f) return;
+			VECTOR3D center = GetWorldCenter();
+			Matrix4x4 newRot = mat.rotation() * Matrix4x4::RotAxis(VECTOR3D::up(), radY);
+			VECTOR3D worldOffset = Matrix4x4::Vtrans(GetLocalCenter(), newRot);
+			mat = newRot * Matrix4x4::Mtrans(center - worldOffset);
+		}
 	};
 
 	struct Character {
@@ -7620,7 +7779,7 @@ namespace Util {
 		if (pushDirWorld.sqrMagnitude() < 0.0001f) return false;
 		pushDirWorld = pushDirWorld.normalized();
 
-		// 3. 質量比で双方を押し戻す
+		// 3. 質量比で双方を押し戻す＆Y軸回転（トルク）を反映
 		if (chair.mass <= 0.0f) {
 			chara.pos = chara.pos + pushDirWorld * penetration;
 		}
@@ -7629,8 +7788,21 @@ namespace Util {
 			float charRatio = chair.mass / totalMass;
 			float chairRatio = chara.mass / totalMass;
 
+			VECTOR3D chairMove = pushDirWorld * (-penetration * chairRatio);
+			VECTOR3D contactWorld = Matrix4x4::Vtrans(closestLocal, matWorld);
+			VECTOR3D centerWorld = chair.GetWorldCenter();
+
+			// 重心から接触点への水平アームベクトル r と力積 F の外積Y成分から角変位を算出
+			VECTOR3D r = contactWorld - centerWorld;
+			r.y = 0.0f;
+			VECTOR3D halfSize = chair.GetHalfSize();
+			float inertia = std::max(halfSize.x * halfSize.x + halfSize.z * halfSize.z, 1e-3f);
+			float torqueY = VECTOR3D::Cross(r, chairMove).y;
+			float rotRadY = std::clamp(torqueY / inertia, -deg2rad(15.0f), deg2rad(15.0f));
+
 			chara.pos = chara.pos + pushDirWorld * (penetration * charRatio);
-			chair.SetWorldCenter(chair.GetWorldCenter() - pushDirWorld * (penetration * chairRatio));
+			chair.SetWorldCenter(centerWorld + chairMove);
+			chair.RotateWorldY(rotRadY);
 		}
 
 		return true;
@@ -7722,20 +7894,47 @@ namespace Util {
 		if (bestAxis.sqrMagnitude() < 1e-6f) return false;
 		bestAxis = bestAxis.normalized();
 
-		// 質量比で双方を押し戻す
+		// 近似接触点（Aの支持点とBの支持点の中点）を算出
+		VECTOR3D supportA = centerA +
+			axisA[0] * (extA[0] * ((VECTOR3D::Dot(axisA[0], bestAxis) >= 0.0f) ? 1.0f : -1.0f)) +
+			axisA[2] * (extA[2] * ((VECTOR3D::Dot(axisA[2], bestAxis) >= 0.0f) ? 1.0f : -1.0f));
+		VECTOR3D supportB = centerB -
+			axisB[0] * (extB[0] * ((VECTOR3D::Dot(axisB[0], bestAxis) >= 0.0f) ? 1.0f : -1.0f)) -
+			axisB[2] * (extB[2] * ((VECTOR3D::Dot(axisB[2], bestAxis) >= 0.0f) ? 1.0f : -1.0f));
+		VECTOR3D contactPoint = (supportA + supportB) * 0.5f;
+
+		auto applyTorqueY = [&](ChairOBB& target, const VECTOR3D& moveDelta, const VECTOR3D& targetCenter) {
+			VECTOR3D r = contactPoint - targetCenter;
+			r.y = 0.0f;
+			VECTOR3D hs = target.GetHalfSize();
+			float inertia = std::max(hs.x * hs.x + hs.z * hs.z, 1e-3f);
+			float torqueY = VECTOR3D::Cross(r, moveDelta).y;
+			float rotRadY = std::clamp(torqueY / inertia, -deg2rad(15.0f), deg2rad(15.0f));
+			target.RotateWorldY(rotRadY);
+			};
+
+		// 質量比で双方を押し戻す＆Y軸回転（トルク）を反映
 		if (a.mass <= 0.0f) {
-			b.SetWorldCenter(centerB + bestAxis * minPenetration);
+			VECTOR3D moveB = bestAxis * minPenetration;
+			b.SetWorldCenter(centerB + moveB);
+			applyTorqueY(b, moveB, centerB);
 		}
 		else if (b.mass <= 0.0f) {
-			a.SetWorldCenter(centerA - bestAxis * minPenetration);
+			VECTOR3D moveA = bestAxis * (-minPenetration);
+			a.SetWorldCenter(centerA + moveA);
+			applyTorqueY(a, moveA, centerA);
 		}
 		else {
 			float totalMass = a.mass + b.mass;
 			float ratioA = b.mass / totalMass;
 			float ratioB = a.mass / totalMass;
 
-			a.SetWorldCenter(centerA - bestAxis * (minPenetration * ratioA));
-			b.SetWorldCenter(centerB + bestAxis * (minPenetration * ratioB));
+			VECTOR3D moveA = bestAxis * (-minPenetration * ratioA);
+			VECTOR3D moveB = bestAxis * (minPenetration * ratioB);
+			a.SetWorldCenter(centerA + moveA);
+			b.SetWorldCenter(centerB + moveB);
+			applyTorqueY(a, moveA, centerA);
+			applyTorqueY(b, moveB, centerB);
 		}
 
 		return true;
@@ -10460,7 +10659,7 @@ namespace Util {
 				auto& h_d = HitDim.Dim[i];
 				//壁ポリゴンと判断された場合でも、プレイヤーのＹ座標＋PLAYER_ENUM_MIN_SIZEより高いポリゴンのみ当たり判定を行う
 				if (
-					(abs(atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(30))
+					(abs(atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(60))
 					&& (h_d.Position[0].y > OldPos.y + PLAYER_ENUM_MIN_SIZE || h_d.Position[1].y > OldPos.y + PLAYER_ENUM_MIN_SIZE || h_d.Position[2].y > OldPos.y + PLAYER_ENUM_MIN_SIZE)
 					&& (h_d.Position[0].y < OldPos.y + PLAYER_ENUM_DEFAULT_SIZE || h_d.Position[1].y < OldPos.y + PLAYER_ENUM_DEFAULT_SIZE || h_d.Position[2].y < OldPos.y + PLAYER_ENUM_DEFAULT_SIZE)
 					) {
@@ -10527,6 +10726,144 @@ namespace Util {
 		return HitFlag;
 	}
 };
+
+namespace Util {
+	// 三角形(p0, p1, p2)上の点qに対する最近接点を求めるヘルパー
+	static VECTOR3D ClosestPointOnTriangle(const VECTOR3D& q, const VECTOR3D& p0, const VECTOR3D& p1, const VECTOR3D& p2) noexcept {
+		VECTOR3D ab = p1 - p0;
+		VECTOR3D ac = p2 - p0;
+		VECTOR3D ap = q - p0;
+
+		float d1 = VECTOR3D::Dot(ab, ap);
+		float d2 = VECTOR3D::Dot(ac, ap);
+		if (d1 <= 0.0f && d2 <= 0.0f) return p0;
+
+		VECTOR3D bp = q - p1;
+		float d3 = VECTOR3D::Dot(ab, bp);
+		float d4 = VECTOR3D::Dot(ac, bp);
+		if (d3 >= 0.0f && d4 <= d3) return p1;
+
+		float vc = d1 * d4 - d3 * d2;
+		if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+			float v = d1 / (d1 - d3);
+			return p0 + ab * v;
+		}
+
+		VECTOR3D cp = q - p2;
+		float d5 = VECTOR3D::Dot(ab, cp);
+		float d6 = VECTOR3D::Dot(ac, cp);
+		if (d6 >= 0.0f && d5 <= d6) return p2;
+
+		float vb = d5 * d2 - d1 * d6;
+		if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+			float w = d2 / (d2 - d6);
+			return p0 + ac * w;
+		}
+
+		float va = d3 * d6 - d5 * d4;
+		if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+			float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+			return p1 + (p2 - p1) * w;
+		}
+
+		float denom = 1.0f / (va + vb + vc);
+		float v = vb * denom;
+		float w = vc * denom;
+		return p0 + ab * v + ac * w;
+	}
+
+	// 壁判定（OBB版）：マップの壁ポリゴンからOBBを押し戻す
+	static bool col_wall_obb(ChairOBB& chair, const std::vector<std::pair<const MV1*, int>>& col_obj_t) noexcept {
+		if (col_obj_t.empty() || chair.mass <= 0.0f) { return false; }
+
+		VECTOR3D centerWorld = chair.GetWorldCenter();
+		VECTOR3D halfSize = chair.GetHalfSize();
+		float boundRadius = halfSize.magnitude();
+
+		// OBBの周囲にある壁ポリゴンを収集
+		std::vector<MV1_COLL_RESULT_POLY> kabe_;
+		for (const auto& objs : col_obj_t) {
+			if (objs.second != 0) { continue; }
+			auto HitDim = objs.first->CollCheck_Sphere(centerWorld, boundRadius + 0.5f * Scale3DRate);
+			for (int i = 0; i < HitDim.HitNum; ++i) {
+				auto& h_d = HitDim.Dim[i];
+				// 壁ポリゴン（法線の仰角が60度以下）かつ、OBBの高さ範囲と重なるものを抽出
+				float minTriY = std::min({ h_d.Position[0].y, h_d.Position[1].y, h_d.Position[2].y });
+				float maxTriY = std::max({ h_d.Position[0].y, h_d.Position[1].y, h_d.Position[2].y });
+				float obbMinY = centerWorld.y - halfSize.y + PLAYER_ENUM_MIN_SIZE;
+				float obbMaxY = centerWorld.y + halfSize.y;
+
+				if ((std::abs(std::atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(60)) &&
+					(maxTriY > obbMinY) && (minTriY < obbMaxY)) {
+					kabe_.emplace_back(h_d);
+				}
+			}
+			MV1CollResultPolyDimTerminate(HitDim);
+		}
+
+		if (kabe_.empty()) { return false; }
+
+		bool hitAny = false;
+		// 壁からの押し出し反復処理
+		for (int tryIdx = 0; tryIdx < PLAYER_HIT_TRYNUM; ++tryIdx) {
+			bool hitInPass = false;
+			Matrix4x4 matWorld = chair.mat;
+			Matrix4x4 matInv = matWorld.inverse();
+			centerWorld = chair.GetWorldCenter();
+
+			for (const auto& h_d : kabe_) {
+				VECTOR3D wallNormal = VECTOR3D(h_d.Normal);
+				wallNormal.y = 0.0f;
+				if (wallNormal.sqrMagnitude() < 1e-6f) { continue; }
+				wallNormal = wallNormal.normalized();
+
+				// 壁の法線と逆向き（壁に最も突き刺さっている方向）のOBBローカル支持点を求める
+				VECTOR3D invNormalLocal = Matrix4x4::Vtrans(wallNormal * -1.0f, matWorld.rotation().inverse());
+				VECTOR3D supportLocal = VECTOR3D::vget(
+					(invNormalLocal.x >= 0.0f) ? chair.maxPos.x : chair.minPos.x,
+					(chair.minPos.y + chair.maxPos.y) * 0.5f,
+					(invNormalLocal.z >= 0.0f) ? chair.maxPos.z : chair.minPos.z
+				);
+				VECTOR3D supportWorld = Matrix4x4::Vtrans(supportLocal, matWorld);
+
+				// 支持点から壁三角形上の最近接点を取得
+				VECTOR3D closestPt = ClosestPointOnTriangle(supportWorld, h_d.Position[0], h_d.Position[1], h_d.Position[2]);
+
+				// 最近接点をOBBローカル空間へ変換し、OBB内部に侵入しているか判定
+				VECTOR3D closestLocal = Matrix4x4::Vtrans(closestPt, matInv);
+				if (closestLocal.x >= chair.minPos.x && closestLocal.x <= chair.maxPos.x &&
+					closestLocal.z >= chair.minPos.z && closestLocal.z <= chair.maxPos.z) {
+
+					// 壁法線方向へのめり込み量を計算して押し戻す
+					VECTOR3D toClosest = closestPt - supportWorld;
+					float penetration = VECTOR3D::Dot(toClosest, wallNormal);
+					if (penetration > 0.0f) {
+						VECTOR3D pushVec = wallNormal * (penetration + 0.001f);
+						chair.SetWorldCenter(centerWorld + pushVec);
+
+						// 壁に角が当たった際のわずかな回転（壁沿いに向きが揃う挙動）
+						VECTOR3D r = closestPt - centerWorld;
+						r.y = 0.0f;
+						float inertia = std::max((halfSize.x * halfSize.x + halfSize.z * halfSize.z) * 2.0f, 1e-3f);
+						float torqueY = VECTOR3D::Cross(r, pushVec).y;
+						float rotRadY = std::clamp(torqueY / inertia, -deg2rad(5.0f), deg2rad(5.0f));
+						chair.RotateWorldY(rotRadY);
+
+						hitAny = true;
+						hitInPass = true;
+						break; // 姿勢が変わったので次のパスで再評価
+					}
+				}
+			}
+
+			if (!hitInPass) {
+				break;
+			}
+		}
+
+		return hitAny;
+	}
+}
  
  
 ================================================== 
