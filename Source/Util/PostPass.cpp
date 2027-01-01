@@ -1011,18 +1011,23 @@ namespace Util {
 		// ポストプロセスの追加
 		size_t now = 0;
 		this->m_PostPass[now] = std::make_unique<PostPassDecal>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassSSAO>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassGodRay>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBloom>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassDoF>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassSSAO>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassGodRay>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassDistortion>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassMotionBlur>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassFXAA>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassScope>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassAberration>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassVignette>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassCornerBlur>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassFXAA>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassAberration>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassScope>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassDistortion>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBlackout>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassMotionBlur>(); ++now;
 	}
 };

@@ -982,8 +982,8 @@ namespace Util {
 				if (existing.pDecal != pDecal) continue; // 別素材（木と地面など）は統合しない
 				if (existing.LifeTime < 3.0f) continue;  // 消えかけの古い弾痕は新規作成に回す
 
-				// 現在のサイズに応じた統合判定距離（半径の0.6倍以内ならまとめる）
-				float mergeDist = existing.CurrentSize * 0.6f;
+				// 現在のサイズに応じた統合判定距離（半径の0.4倍以内ならまとめる）
+				float mergeDist = existing.CurrentSize * 0.4f;
 				if ((existing.CenterPos - hitPos).sqrMagnitude() < mergeDist * mergeDist) {
 					Util::VECTOR3D existingNormal = existing.WorldMat.zvec().normalized();
 					if (Util::VECTOR3D::Dot(existingNormal, n) > 0.8f) {
@@ -1021,7 +1021,7 @@ namespace Util {
 			slot.RotMat = rotMat;
 			slot.CenterPos = hitPos;
 			slot.CurrentSize = size;
-			slot.MaxSize = size * 10.f; // 最大2.2倍まで成長
+			slot.MaxSize = size * 3.f; // 最大2.2倍まで成長
 			slot.Radius = size * 0.8f;
 			slot.WorldMat = scaleMat * rotMat * Util::Matrix4x4::Mtrans(hitPos);
 			slot.color = color;

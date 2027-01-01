@@ -16,15 +16,12 @@
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase <CharaBone> {
-public:
-	bool m_CanShot{ false };
-	bool m_IsADS{ false };
-	bool m_Run{ false };
 	int m_AmmoCount{ 6 };
-	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
-
 	float m_AddRecoilPowerBuffer{ 0.f };
-private:
+
+	bool m_CanShot{ false };
+	bool m_Run{ false };
+	bool m_IsADS{ false };
 	MotionList m_walkOfs;
 	BooleanList m_walkBoolean;
 
@@ -136,10 +133,23 @@ public:
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
 
+	const auto GetAmmoCount() const noexcept { return m_AmmoCount; }
+	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
+
+	const auto& GetCanShot() const noexcept { return m_CanShot; }
+	const auto& GetIsADS() const noexcept { return m_IsADS; }
+	const auto& GetIsRun() const noexcept { return m_Run; }
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 public:
+	void AddAmmoCount(int value) {
+		m_AmmoCount += value;
+		m_AmmoCount = std::clamp(m_AmmoCount, 0, GetAmmoLimit());
+	}
+	void SetCanShot(bool value) { m_CanShot = value; }
+	void SetIsADS(bool value) { m_IsADS = value; }
 	void Shot() {
+		AddAmmoCount(-1);
 		auto Mat = GetGun()->GetBoneWorldMat(GunBone::Muzzle);
 		m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_fire2, Mat.pos(), Mat.zvec2(), 0.1f * Scale3DRate);
 		this->m_pGun->AddBullet();
@@ -148,11 +158,11 @@ public:
 		SetCamShake(0.25f, 0.25f * Scale3DRate);
 	}
 	bool StartReload() {
-		if (m_AmmoCount < GetAmmoLimit()) {
-			m_CanShot = false;
-			bool select = (GetAmmoLimit() - m_AmmoCount) % 2 == 0;
+		if (GetAmmoCount() < GetAmmoLimit()) {
+			SetCanShot(false);
+			bool select = (GetAmmoLimit() - GetAmmoCount()) % 2 == 0;
 
-			if (m_AmmoCount > 0) {
+			if (GetAmmoCount() > 0) {
 				ChangeCharaMotion(select ? CharaAnim::Load2Start : CharaAnim::Load1Start);
 			}
 			else {
@@ -191,7 +201,7 @@ public:
 		auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 		auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
 		auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
-		if (m_CanShot) {
+		if (GetCanShot()) {
 			//銃の方を向く
 			CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();
 		}

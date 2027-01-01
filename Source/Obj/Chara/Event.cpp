@@ -81,25 +81,24 @@ public:
 	virtual ~EventADS() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = true;
+		pChara->SetCanShot(true);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
-		pChara->m_CanShot = false;
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(false);
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnStartRun(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount > 0) {
-			--pChara->m_AmmoCount;
+		if (pChara->GetAmmoCount() > 0) {
 			pChara->Shot();
-			if (pChara->m_AmmoCount > 0) {
+			if (pChara->GetAmmoCount() > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}
 		}
@@ -115,21 +114,20 @@ public:
 	virtual ~EventAim() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
-		pChara->m_CanShot = true;
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(true);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnPressADSButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount > 0) {
-			--pChara->m_AmmoCount;
+		if (pChara->GetAmmoCount() > 0) {
 			pChara->Shot();
-			if (pChara->m_AmmoCount > 0) {
+			if (pChara->GetAmmoCount() > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}
 		}
@@ -141,8 +139,8 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnWatchButton(Chara* pChara) override {
-		pChara->m_CanShot = false;
-		if (pChara->m_AmmoCount > 0) {
+		pChara->SetCanShot(false);
+		if (pChara->GetAmmoCount() > 0) {
 			pChara->ChangeCharaMotion(CharaAnim::Watch);
 		}
 		else {
@@ -153,7 +151,7 @@ public:
 		pChara->StartReload();
 	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
-		pChara->m_CanShot = false;
+		pChara->SetCanShot(false);
 		pChara->ChangeCharaMotion(CharaAnim::Away);
 	}
 };
@@ -164,7 +162,7 @@ public:
 	virtual ~EventGunRun() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = false;
+		pChara->SetCanShot(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
@@ -186,11 +184,11 @@ public:
 	virtual ~EventLoad1Empty() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount++;
-		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+		pChara->AddAmmoCount(1);
+		if (pChara->GetAmmoCount() < pChara->GetAmmoLimit()) {
 			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
 		}
 		else {
@@ -204,7 +202,7 @@ public:
 	virtual ~EventLoad1Start() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Load1ing);
@@ -224,9 +222,8 @@ public:
 		m_IsCancel = true;
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount++;
-		pChara->m_AmmoCount = std::clamp(pChara->m_AmmoCount, 0, pChara->GetAmmoLimit());
-		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
+		pChara->AddAmmoCount(1);
+		if (pChara->GetAmmoCount() == pChara->GetAmmoLimit() || m_IsCancel) {
 			m_IsCancel = false;
 			pChara->ChangeCharaMotion(CharaAnim::Load1End);
 		}
@@ -241,20 +238,20 @@ public:
 	virtual ~EventLoad1End() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = true;
+		pChara->SetCanShot(true);
 	}
 	void OnPressADSButton(Chara* pChara) override {
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnStartRun(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		if (pChara->m_IsADS) {
+		if (pChara->GetIsADS()) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}
 		else {
@@ -269,11 +266,11 @@ public:
 	virtual ~EventLoad2Empty() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount++;
-		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+		pChara->AddAmmoCount(1);
+		if (pChara->GetAmmoCount() < pChara->GetAmmoLimit()) {
 			pChara->ChangeCharaMotion(CharaAnim::Load2ing);
 		}
 		else {
@@ -287,7 +284,7 @@ public:
 	virtual ~EventLoad2Start() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Load2ing);
@@ -307,9 +304,8 @@ public:
 		m_IsCancel = true;
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount += 2;
-		pChara->m_AmmoCount = std::clamp(pChara->m_AmmoCount, 0, pChara->GetAmmoLimit());
-		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
+		pChara->AddAmmoCount(2);
+		if (pChara->GetAmmoCount() == pChara->GetAmmoLimit() || m_IsCancel) {
 			m_IsCancel = false;
 			pChara->ChangeCharaMotion(CharaAnim::Load2End);
 		}
@@ -324,20 +320,20 @@ public:
 	virtual ~EventLoad2End() = default;
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = true;
+		pChara->SetCanShot(true);
 	}
 	void OnPressADSButton(Chara* pChara) override {
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnStartRun(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		if (pChara->m_IsADS) {
+		if (pChara->GetIsADS()) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}
 		else {
@@ -359,21 +355,21 @@ public:
 		m_IsReserveReload = true;
 	}
 	void OnPressADSButton(Chara* pChara) override {
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		if (m_IsReserveReload) {
 			if (pChara->StartReload()) {
-				pChara->m_IsADS = false;
+				pChara->SetIsADS(false);
 				m_IsReserveReload = false;
 				return;
 			}
 		}
 		//
-		if (pChara->m_IsADS) {
+		if (pChara->GetIsADS()) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}
 		else {
@@ -460,7 +456,7 @@ void EventManager::Update(Chara* pChara) {
 		m_pNowEvent->OnTriggerReloadButton(pChara);
 	}
 
-	if (pChara->m_Run) {
+	if (pChara->GetIsRun()) {
 		m_pNowEvent->OnStartRun(pChara);
 	}
 	else {

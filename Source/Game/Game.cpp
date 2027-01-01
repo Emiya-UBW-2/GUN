@@ -133,5 +133,5 @@ void Game::UpdateSub() {
 
 	clsDx();
 	printfDx("fps %5.2f\n", GetFPS());
-	printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
+	printfDx("ammo %d / %d\n", m_pChara->GetAmmoCount(), m_pChara->GetAmmoLimit());
 }

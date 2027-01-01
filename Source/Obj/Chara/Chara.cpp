@@ -47,7 +47,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		BlendPer = 1.f;
 	}
 	//モデルに反映
-	Util::Easing(&m_ADSPer, m_IsADS ? 1.f : 0.f, 0.9f);
+	Util::Easing(&m_ADSPer, GetIsADS() ? 1.f : 0.f, 0.9f);
 	//リコイルを追加
 	{
 		//跳ね上がり
@@ -77,14 +77,14 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
 			m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
 			m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
-			if (m_Run) {
+			if (GetIsRun()) {
 				Util::Easing(&m_XRad, 0.f, 0.9f);
 			}
 
 			Util::Easing(&m_XRadReal, m_XRad, 0.5f);
 			Util::Easing(&m_YRadReal, m_YRad, 0.5f);
-			Util::Easing(&m_XRadGun, m_XRad, 0.9f);
-			Util::Easing(&m_YRadGun, m_YRad, 0.9f);
+			Util::Easing(&m_XRadGun, m_XRad, GetIsADS() ? 0.7f : 0.9f);
+			Util::Easing(&m_YRadGun, m_YRad, GetIsADS() ? 0.7f : 0.9f);
 			
 			//移動処理
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
@@ -255,7 +255,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	Util::Matrix4x4 baseGunLocalMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
 	//撃てる時の回転をこれに寄せる
 	auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
-	if (m_CanShot) {
+	if (GetCanShot()) {
 		baseGunLocalMat = AimLocal * baseGunLocalMat.translate();
 	}
 
