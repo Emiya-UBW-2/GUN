@@ -20,6 +20,7 @@ enum class CharaAnim {
 	WaitGlove,
 	WaitRun,
 	GunRun,
+	GunStack,
 	Max,
 };
 
@@ -43,6 +44,7 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"waitglove",
 	"run",
 	"gunrun",
+	"gunstack",
 };
 
 // キャラクターおよびリグモデルのボーン識別子

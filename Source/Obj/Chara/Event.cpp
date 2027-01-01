@@ -106,6 +106,9 @@ public:
 	void OnTriggerReloadButton(Chara* pChara) override {
 		pChara->StartReload();
 	}
+	void OnStartGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunStack);
+	}
 };
 
 class EventAim : public EventBase<CharaAnim::Aim> {
@@ -153,6 +156,51 @@ public:
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->SetCanShot(false);
 		pChara->ChangeCharaMotion(CharaAnim::Away);
+	}
+	void OnStartGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunStack);
+	}
+	void OnEndGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+
+class EventGunStack : public EventBase<CharaAnim::GunStack> {
+public:
+	using EventBase<CharaAnim::GunStack>::EventBase;
+	virtual ~EventGunStack() = default;
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(false);
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunStack);
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		if (pChara->GetAmmoCount() == 0) {
+			pChara->StartReload();
+		}
+	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
+	}
+	void OnWatchButton(Chara* pChara) override {
+		if (pChara->GetAmmoCount() > 0) {
+			pChara->ChangeCharaMotion(CharaAnim::Watch);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::WatchEmpry);
+		}
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		pChara->StartReload();
+	}
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Away);
+	}
+	void OnEndGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
@@ -426,6 +474,7 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatchEmpry>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventGunRun>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventGunStack>(pChara));
 }
 
 void EventManager::Update(Chara* pChara) {
@@ -461,6 +510,13 @@ void EventManager::Update(Chara* pChara) {
 	}
 	else {
 		m_pNowEvent->OnEndRun(pChara);
+	}
+
+	if (pChara->GetIsGunStack()) {
+		m_pNowEvent->OnStartGunStack(pChara);
+	}
+	else {
+		m_pNowEvent->OnEndGunStack(pChara);
 	}
 	// フレーム進行
 	m_CurrentFrame += 30.f / 60.f * m_MotionSpeed;

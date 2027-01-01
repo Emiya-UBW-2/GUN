@@ -25,6 +25,9 @@ public:
 	virtual void OnStartRun(Chara*) {}
 	virtual void OnEndRun(Chara*) {}
 
+	virtual void OnStartGunStack(Chara*) {}
+	virtual void OnEndGunStack(Chara*) {}
+
 	virtual void OnWatchButton(Chara*) {}
 
 	virtual void OnTriggerReloadButton(Chara*) {}

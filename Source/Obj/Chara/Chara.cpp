@@ -11,8 +11,8 @@ void Chara::InitEditor() noexcept {
 	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, 0)));
 	m_walkAnimFrame = 0.f;
 
-	m_walkOfs.Load("data/anim/move.dat");
-	m_walkBoolean.Load("data/anim/moveboolean.dat");
+	m_AnyMotion.Load("data/anim/any.dat");
+	m_AnyBoolean.Load("data/anim/anyboolean.dat");
 }
 void Chara::Init() noexcept {
 	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
@@ -22,8 +22,8 @@ void Chara::Init() noexcept {
 	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, -40)));
 	m_walkAnimFrame = 0.f;
 
-	m_walkOfs.Load("data/anim/move.dat");
-	m_walkBoolean.Load("data/anim/moveboolean.dat");
+	m_AnyMotion.Load("data/anim/any.dat");
+	m_AnyBoolean.Load("data/anim/anyboolean.dat");
 
 	eventManager = std::make_unique<EventManager>(this);
 	ChangeCharaMotion(CharaAnim::Wait);
@@ -260,20 +260,20 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	}
 
 	m_walkAnimFrame += 30.f / 60.f * (m_WalkPer * m_BaseSpeed * 3.f);
-	if (m_walkAnimFrame > m_walkOfs.Get("WalkHandOffset")->GetTotalTime()) {
-		m_walkAnimFrame -= m_walkOfs.Get("WalkHandOffset")->GetTotalTime();
+	if (m_walkAnimFrame > m_AnyMotion.Get("WalkHandOffset")->GetTotalTime()) {
+		m_walkAnimFrame -= m_AnyMotion.Get("WalkHandOffset")->GetTotalTime();
 	}
 	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 0.75f);
-	if (m_runAnimFrame > m_walkOfs.Get("RunHandOffset")->GetTotalTime()) {
-		m_runAnimFrame -= m_walkOfs.Get("RunHandOffset")->GetTotalTime();
+	if (m_runAnimFrame > m_AnyMotion.Get("RunHandOffset")->GetTotalTime()) {
+		m_runAnimFrame -= m_AnyMotion.Get("RunHandOffset")->GetTotalTime();
 	}
 	
 	baseGunLocalMat = baseGunLocalMat *
 		Util::Lerp(
 			Util::Matrix4x4::identity(),
 			Util::Lerp(
-				m_walkOfs.Get("WalkHandOffset")->Evaluate(m_walkAnimFrame).GetLocalMatrix(),
-				m_walkOfs.Get("RunHandOffset")->Evaluate(m_runAnimFrame).GetLocalMatrix(),
+				m_AnyMotion.GetNow("WalkHandOffset", m_walkAnimFrame).GetLocalMatrix(),
+				m_AnyMotion.GetNow("RunHandOffset", m_runAnimFrame).GetLocalMatrix(),
 				m_RunPer
 			),
 			m_WalkPer
@@ -284,12 +284,12 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		bool L = true;
 		bool R = true;
 		if (m_WalkPer > 0.5f) {
-			L = m_walkBoolean.Get("WalkLFootOnGround")->Evaluate(m_walkAnimFrame).GetisActive();
-			R = m_walkBoolean.Get("WalkRFootOnGround")->Evaluate(m_walkAnimFrame).GetisActive();
+			L = m_AnyBoolean.GetNow("WalkLFootOnGround", m_walkAnimFrame).GetisActive();
+			R = m_AnyBoolean.GetNow("WalkRFootOnGround", m_walkAnimFrame).GetisActive();
 		}
 		if (m_RunPer > 0.5f) {
-			L = m_walkBoolean.Get("RunLFootOnGround")->Evaluate(m_runAnimFrame).GetisActive();
-			R = m_walkBoolean.Get("RunRFootOnGround")->Evaluate(m_runAnimFrame).GetisActive();
+			L = m_AnyBoolean.GetNow("RunLFootOnGround", m_runAnimFrame).GetisActive();
+			R = m_AnyBoolean.GetNow("RunRFootOnGround", m_runAnimFrame).GetisActive();
 		}
 		m_LFootOnGroundSwitchOn = L && (m_LFootOnGround != L);
 		m_RFootOnGroundSwitchOn = R && (m_RFootOnGround != R);
@@ -311,23 +311,58 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (m_CartEjectSwitchOn) {
 		m_pGun->AddCart();
 	}
-
-	auto gunBaseMat = m_GunEasingMat * BaseMat;
-	//リコイルを追加
+	//銃の向きを指定
+	auto SlingPer = charaMotion.m_animList.GetNow("Sling", frame).GetWeight();
 	auto gunMat =
 		(
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad((m_XRadGun - m_XRadReal) * 5.f + m_VerticalRecoil * m_AddRecoilPowerReal)) *
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad((m_YRadGun - m_YRadReal) * 5.f + m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
 			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
 			) *
-		gunBaseMat;
+		(m_GunEasingMat * BaseMat);
+
+	bool StackNow = false;
+	if (SlingPer < 1.f) {
+		//構えた時の座標を基に銃のスタックを行う
+		auto MuzzleMat = m_pGun->GetBoneInfo(GunBone::Muzzle).worldMat * (m_AnyMotion.GetNow("GunBase", 0.f).GetLocalMatrix() * BaseMat);
+		auto BaseVec = MuzzleMat.zvec2();
+		auto BasePos = MuzzleMat.pos();
+		bool IsHit = false;
+		for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+			if (cols.second != 1) { continue; }
+			auto Ret = cols.first->CollCheck_Line(BasePos - BaseVec * (2.f * Scale3DRate), BasePos + BaseVec * (0.1f * Scale3DRate));
+			if (Ret.HitFlag == TRUE) {
+				BasePos = Ret.HitPosition;
+				BasePos = BasePos - BaseVec * (0.1f * Scale3DRate);
+				IsHit = true;
+			}
+		}
+		if (IsHit) {
+			if ((BasePos - MuzzleMat.pos()).magnitude() < (0.4f * Scale3DRate)) {
+				Util::Easing(&m_GunStackPer, (BasePos - MuzzleMat.pos()).magnitude(), 0.9f);
+				m_GunStackTimer = 0.f;
+			}
+			else {
+				//ローレディー
+				m_GunStackTimer = 1.f;
+				StackNow = true;
+			}
+		}
+		else {
+			Util::Easing(&m_GunStackPer, 0.f, 0.9f);
+		}
+	}
+	if (!StackNow && m_GunStackPer > 0.01f * Scale3DRate) {
+		gunMat = Util::Matrix4x4::Mtrans(Util::VECTOR3D::forward() * m_GunStackPer) * gunMat;
+	}
+	m_GunStackTimer = std::max(m_GunStackTimer - 1.f / 60.f, 0.f);
 	// 銃・弾薬の更新
 	{
 		//移動処理
 		m_pGun->model.SetMatrix(Util::Lerp(
 			gunMat,
 			GetSlingMat(),
-			charaMotion.m_animList.GetNow("Sling", frame).GetWeight()
+			SlingPer
 		));
 		//ボーンアニメ
 		if (m_GunBoneEasingMat.size() < m_BoneInfo.size()) {

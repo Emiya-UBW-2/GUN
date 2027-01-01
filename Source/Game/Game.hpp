@@ -12,16 +12,11 @@
 #include "GameBackGround.hpp"
 
 class Game :public SceneBase {
-	Util::EffectControl										m_Effect;
-	Chara* m_pChara{};
-	Util::Character chara;
-	std::unique_ptr<BackGround> m_backGround;
-	// カメラ・マウス・フレーム再生状態
-	bool m_IsCameraRotating = false;
-	float m_XRad = 0.f, m_YRad = 0.f;
-
-	Util::VECTOR3D m_EffectPos;
-
+	Util::EffectControl				m_Effect;
+	Chara*							m_pChara{};
+	Util::Character					chara;
+	std::unique_ptr<BackGround>		m_backGround;
+	Util::VECTOR3D					m_EffectPos;
 public:
 	Game() {}
 	virtual ~Game() {}
@@ -48,10 +43,10 @@ public:
 
 		//DoF
 		PostPassParts->SetDoFNearFar(
-			(Scale3DRate * 0.35f), Scale3DRate * 5.0f,
-			(Scale3DRate * 0.15f), Scale3DRate * 30.0f);
+			Util::Lerp((Scale3DRate * 0.15f), (Scale3DRate * 0.35f), m_pChara->GetADSPer()), Scale3DRate * 25.0f,
+			Util::Lerp((Scale3DRate * 0.05f), (Scale3DRate * 0.25f), m_pChara->GetADSPer()), Scale3DRate * 30.0f);
 
-		PostPassParts->SetGodRayPer(0.5f);
+		PostPassParts->SetGodRayPer(0.25f);
 
 
 		SetLightEnable(true);

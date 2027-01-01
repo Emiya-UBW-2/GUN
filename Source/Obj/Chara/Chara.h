@@ -19,11 +19,13 @@ class Chara : public ModelBase <CharaBone> {
 	int m_AmmoCount{ 6 };
 	float m_AddRecoilPowerBuffer{ 0.f };
 
+	float m_GunStackPer{ 0.f };
+	float m_GunStackTimer{ 0.f };
 	bool m_CanShot{ false };
 	bool m_Run{ false };
 	bool m_IsADS{ false };
-	MotionList m_walkOfs;
-	BooleanList m_walkBoolean;
+	MotionList m_AnyMotion;
+	BooleanList m_AnyBoolean;
 
 	bool m_LFootOnGroundSwitchOn{};
 	bool m_RFootOnGroundSwitchOn{};
@@ -137,7 +139,9 @@ public:
 	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
 
 	const auto& GetCanShot() const noexcept { return m_CanShot; }
+	const auto& GetIsGunStack() const noexcept { return m_GunStackTimer > 0.f; }
 	const auto& GetIsADS() const noexcept { return m_IsADS; }
+	const auto& GetADSPer() const noexcept { return m_ADSPer; }
 	const auto& GetIsRun() const noexcept { return m_Run; }
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
