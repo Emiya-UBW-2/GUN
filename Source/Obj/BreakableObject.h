@@ -18,8 +18,12 @@ class BreakableObject : public ModelBase <size_t> {
 	BackGround* m_backGround{};
 	Util::EffectControl* m_EffectControl{};
 	int m_AnimSelect{};
+	// BreakableObject のメンバ変数に追加
+	bool			m_IsInWater{ false }; // 前フレームで水中にいたか
+	int				m_WaterCounter{ 0 };  // 水中移動時の波紋生成インターバル用
 public:
 	Util::MV1	col;
+	Util::Matrix4x4	m_Mat;
 private:
 	size_t GetBoneNum() const noexcept override { return 0; }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return nullptr; }
@@ -44,12 +48,12 @@ public:
 			if (Ret.HitFlag == TRUE) {
 				// 落下中は地面の高さ以下に達したときだけ着地とみなす
 				if (m_IsGrounded || NowPos.y <= Ret.HitPosition.y + 0.05f) {
-					IsHitGround = true;
-					NowPos.y = Ret.HitPosition.y;
-					targetNormal = Util::VECTOR3D(Ret.Normal).normalized();
-					// 壁に近い急斜面（60度超）は傾斜追従の対象外にする
-					if (targetNormal.y < std::cos(Util::deg2rad(60.0f))) {
-						targetNormal = Util::VECTOR3D::up();
+					Util::VECTOR3D hitNormal = Util::VECTOR3D(Ret.Normal).normalized();
+					// 垂直壁（65度超）は床として乗らないように除外
+					if (hitNormal.y >= std::cos(Util::deg2rad(65.0f))) {
+						IsHitGround = true;
+						NowPos.y = Ret.HitPosition.y;
+						targetNormal = hitNormal;
 					}
 				}
 			}
@@ -82,7 +86,7 @@ public:
 		Util::Matrix4x4 alignedRot = Util::Matrix4x4::Axis1(m_GroundNormal, zDir.normalized());
 
 		Util::Matrix4x4 Mat = alignedRot * Util::Matrix4x4::Mtrans(NowPos);
-		model.SetMatrix(Mat);
+		m_Mat = Mat;
 		col.SetMatrix(Mat);
 		col.RefreshCollInfo();
 	}
@@ -90,6 +94,7 @@ public:
 		m_IsGrounded = true;
 		m_GroundNormal = Util::VECTOR3D::up();
 		SetMatrix(CartMat, true); // 初期配置時は即座に地面の傾斜へ合わせる
+		model.SetMatrix(m_Mat);
 		m_Vel = Util::VECTOR3D::zero();
 		m_AngVelY = 0.0f;
 		m_Timer = 3.f;
@@ -103,23 +108,23 @@ public:
 	}
 	void Hit(const Util::VECTOR3D& ShotVector) {
 		if (m_IsBreak) { return; }
-		auto Vec = model.GetMatrix().zvec(); Vec.y = 0.f; Vec = Vec.normalized();
+		auto Vec = m_Mat.zvec(); Vec.y = 0.f; Vec = Vec.normalized();
 		auto ShotVec = ShotVector; ShotVec.y = 0.f; ShotVec = ShotVec.normalized();
 		auto rad = Util::rad2deg(Util::VECTOR3D::SignedAngle(Vec, ShotVec, Util::VECTOR3D::up()));
 		if (-45.f < rad && rad <= 45.f) {
-			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0))), ShotVec) * model.GetMatrix());
+			m_Mat = Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0))), ShotVec) * m_Mat;
 			m_AnimSelect = 0;
 		}
 		if (45.f < rad && rad <= 135.f) {
-			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))), ShotVec) * model.GetMatrix());
+			m_Mat = Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))), ShotVec) * m_Mat;
 			m_AnimSelect = 2;
 		}
 		if (135.f < rad || rad <= -135.f) {
-			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(180))), ShotVec) * model.GetMatrix());
+			m_Mat = Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(180))), ShotVec) * m_Mat;
 			m_AnimSelect = 1;
 		}
 		if (-135.f < rad && rad <= -45.f) {
-			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))), ShotVec) * model.GetMatrix());
+			m_Mat = Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))), ShotVec) * m_Mat;
 			m_AnimSelect = 3;
 		}
 
@@ -138,6 +143,8 @@ public:
 		m_AngVelY = 0.0f;
 		m_GroundNormal = Util::VECTOR3D::up();
 		m_IsGrounded = true;
+		m_IsInWater = false;
+		m_WaterCounter = 0;
 	}
 	void LoadSub() noexcept override {
 		std::filesystem::path path = m_FilePath;
@@ -146,15 +153,35 @@ public:
 		col.SetupCollInfo();
 	}
 	void Update() noexcept override {
+		{
+			auto Mat = model.GetMatrix();
+			Util::Easing(&Mat, m_Mat, 0.9f);
+			model.SetMatrix(Mat);
+		}
 		if (!m_IsBreak) {
+			// 30度以上の斜面に接地しているか判定
+			bool isSlidingSlope = false;
+			if (m_IsGrounded && m_GroundNormal.y < std::cos(Util::deg2rad(30.0f))) {
+				isSlidingSlope = true;
+				// 重力ベクトルを斜面接平面へ射影して、斜面下向き方向を算出
+				Util::VECTOR3D downVec = Util::VECTOR3D::down();
+				Util::VECTOR3D slopeDir = downVec - m_GroundNormal * Util::VECTOR3D::Dot(downVec, m_GroundNormal);
+				if (slopeDir.sqrMagnitude() > 1e-6f) {
+					slopeDir = slopeDir.normalized();
+					// 斜面角度に応じた滑り加速度（sinθ = sqrt(1 - ny^2)）を加算
+					float sinTheta = std::sqrt(std::max(0.0f, 1.0f - m_GroundNormal.y * m_GroundNormal.y));
+					m_Vel += slopeDir * (GravAccel * sinTheta * 1.5f);
+				}
+			}
+
 			// 空中にある場合は重力加速度を適用
 			if (!m_IsGrounded) {
 				m_Vel.y -= GravAccel;
 			}
 
 			// 慣性による並進移動・Y軸回転と摩擦減衰（60FPS基準）
-			if (m_Vel.sqrMagnitude() > 1e-6f || std::abs(m_AngVelY) > 1e-5f || !m_IsGrounded) {
-				auto mat = model.GetMatrix();
+			if (m_Vel.sqrMagnitude() > 1e-6f || std::abs(m_AngVelY) > 1e-5f || !m_IsGrounded || isSlidingSlope) {
+				auto mat = m_Mat;
 				auto minP = col.GetMeshMinPosition(0);
 				auto maxP = col.GetMeshMaxPosition(0);
 				Util::VECTOR3D localCenter = (maxP + minP) * 0.5f;
@@ -165,8 +192,15 @@ public:
 				Util::VECTOR3D worldOffset = Util::Matrix4x4::Vtrans(localCenter, newRot);
 				SetMatrix(newRot * Util::Matrix4x4::Mtrans(worldCenter - worldOffset));
 
-				// 床との摩擦による減衰（接地時のみ水平速度を減衰）
-				if (m_IsGrounded) {
+				// 床との摩擦による減衰
+				if (isSlidingSlope) {
+					// ずり落ち中は動摩擦のみ（終端速度で安定して滑り落ちる減衰率）
+					m_Vel.x *= 0.94f;
+					m_Vel.z *= 0.94f;
+					m_AngVelY *= 0.90f;
+				}
+				else if (m_IsGrounded) {
+					// 30度未満の平地・緩斜面では静止摩擦でしっかり減速
 					m_Vel.x *= 0.85f;
 					m_Vel.z *= 0.85f;
 					m_AngVelY *= 0.85f;
@@ -177,8 +211,8 @@ public:
 					m_AngVelY *= 0.98f;
 				}
 
-				// 微小になったら完全停止
-				if (m_IsGrounded && (m_Vel.x * m_Vel.x + m_Vel.z * m_Vel.z) < 1e-5f) {
+				// 微小になったら完全停止（急斜面では停止させない）
+				if (m_IsGrounded && !isSlidingSlope && (m_Vel.x * m_Vel.x + m_Vel.z * m_Vel.z) < 1e-5f) {
 					m_Vel.x = 0.0f;
 					m_Vel.z = 0.0f;
 				}
@@ -186,15 +220,35 @@ public:
 					m_AngVelY = 0.0f;
 				}
 			}
+
+			// 水辺（y <= 0.58f）での波紋生成
+			if (m_backGround) {
+				Util::VECTOR3D nowPos = model.GetMatrix().pos();
+				bool inWater = (nowPos.y <= 0.58f);
+
+				if (inWater) {
+					float speed = std::hypot(m_Vel.x, m_Vel.z) + std::abs(m_Vel.y);
+					if (!m_IsInWater) {
+						// 陸地から水面に滑り落ちた（入水した）瞬間に大きめの波紋と水しぶきを生成
+						m_backGround->waveTex.AddWave(nowPos, 2.5f, 1.f);
+					}
+					else if (speed > 0.01f) {
+						// 水中を滑っている間は一定フレーム間隔で航跡の波紋を生成
+						++m_WaterCounter;
+						if ((m_WaterCounter % 6) == 0) {
+							m_backGround->waveTex.AddWave(nowPos, 1.8f, 1.f);
+						}
+					}
+				}
+				m_IsInWater = inWater;
+			}
 		}
-		//*
-		if (m_IsBreak) {
+		else {
 			model.SetAnim(m_AnimSelect).Update(false, 1.f);
 			model.SetAnim(m_AnimSelect).SetPer(1.f);
 			model.FlipAnimAll();
 			m_Timer -= 1.f / 60.f;
 		}
-		//*/
 		if (m_Timer <= 1.f) {
 			model.SetOpacityRate(m_Timer);
 		}

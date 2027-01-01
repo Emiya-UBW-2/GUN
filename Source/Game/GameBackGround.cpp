@@ -28,42 +28,50 @@ void BackGround::Load() {
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-79.2)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(11.4f, 0.78f, -6.17f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-0.23f, 0.78f, -8.13f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(17.3)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-16.35f, 0.78f, -6.66f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-8.7)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-28.59f, 0.78f, -5.23f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(73.1f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-12.91f, -0.31f, 30.48f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Bench/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0.f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(5.50f, 0.79f, 17.78f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Bench/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0.f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-21.89f, 0.79f, 17.78f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Bench/model.mv1");
 		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-85.27f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-101.1f, -0.05f, -3.45f)));
+		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
 }

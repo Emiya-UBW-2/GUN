@@ -10,12 +10,12 @@ void Game::UpdateSub() {
 	chara.pos = m_pChara->model.GetMatrix().pos();
 	chara.radius = Util::PLAYER_HIT_WIDTH;
 	chara.height = Util::PLAYER_HIT_HEIGHT;
-	chara.mass = 100.0f; // キャラを十分に重くして移動を妨げないようにする
+	chara.mass = 1000.0f; // キャラを十分に重くして移動を妨げないようにする
 
 	// ヘルパー：BreakableObject から ChairOBB を構築
 	auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
 		Util::ChairOBB obb;
-		obb.mat = obj->model.GetMatrix();
+		obb.mat = obj->m_Mat;
 		obb.minPos = obj->col.GetMeshMinPosition(0); // ローカル最小座標
 		obb.maxPos = obj->col.GetMeshMaxPosition(0); // ローカル最大座標
 		obb.mass = 0.1f; // 椅子は軽くする（ベンチ等重いものだけ 2.0f 等に変えてもOK）
@@ -76,8 +76,8 @@ void Game::UpdateSub() {
 			if (Util::col_wall_obb(tmp, Util::CollisionStack::Instance()->GetList())) {
 				obj->SetMatrix(tmp.mat);
 				// 壁に当たってこれ以上動けない椅子からはキャラ側を押し戻す
-				tmp.mass = 0.0f;
-				Util::ResolveCharChairSweptCollision(chara, tmp);
+				//tmp.mass = 0.0f;
+				//Util::ResolveCharChairSweptCollision(chara, tmp);
 			}
 		}
 	}
