@@ -87,6 +87,9 @@
     <ClCompile Include="Source\Obj\Ammo.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Game.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">

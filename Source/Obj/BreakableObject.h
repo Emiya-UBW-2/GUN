@@ -24,10 +24,13 @@ public:
 
 	const auto GetIsBreaking() const noexcept { return m_IsBreak; }
 public:
-	void Set(const Util::Matrix4x4& CartMat) {
+	void SetMatrix(const Util::Matrix4x4& CartMat) {
 		model.SetMatrix(CartMat);
 		col.SetMatrix(CartMat);
 		col.RefreshCollInfo();
+	}
+	void Set(const Util::Matrix4x4& CartMat) {
+		SetMatrix(CartMat);
 		m_Timer = 3.f;
 		m_IsBreak = false;
 	}

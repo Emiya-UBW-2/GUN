@@ -476,3 +476,141 @@ namespace Util {
 		return HitFlag;
 	}
 };
+
+namespace Util {
+	// 三角形(p0, p1, p2)上の点qに対する最近接点を求めるヘルパー
+	static VECTOR3D ClosestPointOnTriangle(const VECTOR3D& q, const VECTOR3D& p0, const VECTOR3D& p1, const VECTOR3D& p2) noexcept {
+		VECTOR3D ab = p1 - p0;
+		VECTOR3D ac = p2 - p0;
+		VECTOR3D ap = q - p0;
+
+		float d1 = VECTOR3D::Dot(ab, ap);
+		float d2 = VECTOR3D::Dot(ac, ap);
+		if (d1 <= 0.0f && d2 <= 0.0f) return p0;
+
+		VECTOR3D bp = q - p1;
+		float d3 = VECTOR3D::Dot(ab, bp);
+		float d4 = VECTOR3D::Dot(ac, bp);
+		if (d3 >= 0.0f && d4 <= d3) return p1;
+
+		float vc = d1 * d4 - d3 * d2;
+		if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+			float v = d1 / (d1 - d3);
+			return p0 + ab * v;
+		}
+
+		VECTOR3D cp = q - p2;
+		float d5 = VECTOR3D::Dot(ab, cp);
+		float d6 = VECTOR3D::Dot(ac, cp);
+		if (d6 >= 0.0f && d5 <= d6) return p2;
+
+		float vb = d5 * d2 - d1 * d6;
+		if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+			float w = d2 / (d2 - d6);
+			return p0 + ac * w;
+		}
+
+		float va = d3 * d6 - d5 * d4;
+		if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+			float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+			return p1 + (p2 - p1) * w;
+		}
+
+		float denom = 1.0f / (va + vb + vc);
+		float v = vb * denom;
+		float w = vc * denom;
+		return p0 + ab * v + ac * w;
+	}
+
+	// 壁判定（OBB版）：マップの壁ポリゴンからOBBを押し戻す
+	static bool col_wall_obb(ChairOBB& chair, const std::vector<std::pair<const MV1*, int>>& col_obj_t) noexcept {
+		if (col_obj_t.empty() || chair.mass <= 0.0f) { return false; }
+
+		VECTOR3D centerWorld = chair.GetWorldCenter();
+		VECTOR3D halfSize = chair.GetHalfSize();
+		float boundRadius = halfSize.magnitude();
+
+		// OBBの周囲にある壁ポリゴンを収集
+		std::vector<MV1_COLL_RESULT_POLY> kabe_;
+		for (const auto& objs : col_obj_t) {
+			if (objs.second != 0) { continue; }
+			auto HitDim = objs.first->CollCheck_Sphere(centerWorld, boundRadius + 0.5f * Scale3DRate);
+			for (int i = 0; i < HitDim.HitNum; ++i) {
+				auto& h_d = HitDim.Dim[i];
+				// 壁ポリゴン（法線の仰角が30度以下）かつ、OBBの高さ範囲と重なるものを抽出
+				float minTriY = std::min({ h_d.Position[0].y, h_d.Position[1].y, h_d.Position[2].y });
+				float maxTriY = std::max({ h_d.Position[0].y, h_d.Position[1].y, h_d.Position[2].y });
+				float obbMinY = centerWorld.y - halfSize.y + PLAYER_ENUM_MIN_SIZE;
+				float obbMaxY = centerWorld.y + halfSize.y;
+
+				if ((std::abs(std::atan2f(h_d.Normal.y, std::hypotf(h_d.Normal.x, h_d.Normal.z))) <= deg2rad(30)) &&
+					(maxTriY > obbMinY) && (minTriY < obbMaxY)) {
+					kabe_.emplace_back(h_d);
+				}
+			}
+			MV1CollResultPolyDimTerminate(HitDim);
+		}
+
+		if (kabe_.empty()) { return false; }
+
+		bool hitAny = false;
+		// 壁からの押し出し反復処理
+		for (int tryIdx = 0; tryIdx < PLAYER_HIT_TRYNUM; ++tryIdx) {
+			bool hitInPass = false;
+			Matrix4x4 matWorld = chair.mat;
+			Matrix4x4 matInv = matWorld.inverse();
+			centerWorld = chair.GetWorldCenter();
+
+			for (const auto& h_d : kabe_) {
+				VECTOR3D wallNormal = VECTOR3D(h_d.Normal);
+				wallNormal.y = 0.0f;
+				if (wallNormal.sqrMagnitude() < 1e-6f) { continue; }
+				wallNormal = wallNormal.normalized();
+
+				// 壁の法線と逆向き（壁に最も突き刺さっている方向）のOBBローカル支持点を求める
+				VECTOR3D invNormalLocal = Matrix4x4::Vtrans(wallNormal * -1.0f, matWorld.rotation().inverse());
+				VECTOR3D supportLocal = VECTOR3D::vget(
+					(invNormalLocal.x >= 0.0f) ? chair.maxPos.x : chair.minPos.x,
+					(chair.minPos.y + chair.maxPos.y) * 0.5f,
+					(invNormalLocal.z >= 0.0f) ? chair.maxPos.z : chair.minPos.z
+				);
+				VECTOR3D supportWorld = Matrix4x4::Vtrans(supportLocal, matWorld);
+
+				// 支持点から壁三角形上の最近接点を取得
+				VECTOR3D closestPt = ClosestPointOnTriangle(supportWorld, h_d.Position[0], h_d.Position[1], h_d.Position[2]);
+
+				// 最近接点をOBBローカル空間へ変換し、OBB内部に侵入しているか判定
+				VECTOR3D closestLocal = Matrix4x4::Vtrans(closestPt, matInv);
+				if (closestLocal.x >= chair.minPos.x && closestLocal.x <= chair.maxPos.x &&
+					closestLocal.z >= chair.minPos.z && closestLocal.z <= chair.maxPos.z) {
+
+					// 壁法線方向へのめり込み量を計算して押し戻す
+					VECTOR3D toClosest = closestPt - supportWorld;
+					float penetration = VECTOR3D::Dot(toClosest, wallNormal);
+					if (penetration > 0.0f) {
+						VECTOR3D pushVec = wallNormal * (penetration + 0.001f);
+						chair.SetWorldCenter(centerWorld + pushVec);
+
+						// 壁に角が当たった際のわずかな回転（壁沿いに向きが揃う挙動）
+						VECTOR3D r = closestPt - centerWorld;
+						r.y = 0.0f;
+						float inertia = std::max((halfSize.x * halfSize.x + halfSize.z * halfSize.z) * 2.0f, 1e-3f);
+						float torqueY = VECTOR3D::Cross(r, pushVec).y;
+						float rotRadY = std::clamp(torqueY / inertia, -deg2rad(5.0f), deg2rad(5.0f));
+						chair.RotateWorldY(rotRadY);
+
+						hitAny = true;
+						hitInPass = true;
+						break; // 姿勢が変わったので次のパスで再評価
+					}
+				}
+			}
+
+			if (!hitInPass) {
+				break;
+			}
+		}
+
+		return hitAny;
+	}
+}

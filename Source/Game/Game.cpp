@@ -1,0 +1,117 @@
+#include "Game.hpp"
+#include "../Util/MV1.hpp"
+
+void Game::UpdateSub() {
+	Util::KeyParam::Instance()->SetFixedMouse(DxLib::GetWindowActiveFlag());
+
+	m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
+	ObjectPool::Instance()->Update();
+	//物理移動をまとめて反映
+	chara.pos = m_pChara->model.GetMatrix().pos();
+	chara.radius = Util::PLAYER_HIT_WIDTH;
+	chara.height = Util::PLAYER_HIT_HEIGHT;
+	chara.mass = 1.f;
+
+	// ヘルパー：BreakableObject から ChairOBB を構築
+	auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
+		Util::ChairOBB obb;
+		obb.mat = obj->model.GetMatrix();
+		obb.minPos = obj->col.GetMeshMinPosition(0); // ローカル最小座標
+		obb.maxPos = obj->col.GetMeshMaxPosition(0); // ローカル最大座標
+		obb.mass = 0.1f;
+		return obb;
+		};
+
+	auto& breakableList = Util::BreakableObjectStack::Instance()->GetList();
+	const int ITERATIONS = 3;
+	for (int iter = 0; iter < ITERATIONS; ++iter) {
+		// 1. キャラ vs 椅子
+		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+			auto& obj = breakableList[loop];
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			Util::ChairOBB tmp = makeChairOBB(obj);
+			if (Util::ResolveCharChairSweptCollision(chara, tmp)) {
+				obj->SetMatrix(tmp.mat);
+			}
+		}
+		// 2. 椅子 vs 椅子（総当たり）
+		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+			auto& obj = breakableList[loop];
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			Util::ChairOBB tmp = makeChairOBB(obj);
+			bool movedA = false;
+			for (size_t loop2 = loop + 1; loop2 < breakableList.size(); ++loop2) {
+				auto& obj2 = breakableList[loop2];
+				if (!obj2 || obj2->GetIsBreaking()) { continue; }
+				Util::ChairOBB tmp2 = makeChairOBB(obj2);
+				if (Util::ResolveOBBCollision(tmp, tmp2)) {
+					movedA = true;
+					obj2->SetMatrix(tmp2.mat);
+				}
+			}
+			if (movedA) {
+				obj->SetMatrix(tmp.mat);
+			}
+		}
+		// 3. 椅子 vs マップ壁
+		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+			auto& obj = breakableList[loop];
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			Util::ChairOBB tmp = makeChairOBB(obj);
+			if (Util::col_wall_obb(tmp, Util::CollisionStack::Instance()->GetList())) {
+				obj->SetMatrix(tmp.mat);
+			}
+		}
+	}
+
+	// 押し戻しでキャラ座標が変わった場合、モデル行列を更新
+	if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {
+		m_pChara->model.SetMatrix(m_pChara->model.GetMatrix().rotation() * Util::Matrix4x4::Mtrans(chara.pos));
+	}
+	chara.prevPos = chara.pos;
+	//カメラ更新
+	{
+		Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
+		m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+		//m_Camera3D.SetCamPos(CamMat.pos() - Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
+		m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 120.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
+		auto CamShake = m_pChara->PopCamShake();
+		if (CamShake.first > 0.f) {
+			m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
+		}
+	}
+	{
+		if (true) {
+			if (!m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
+				this->m_EffectPos = m_Camera3D.GetCameraForDraw().GetCamPos();
+				m_Effect.SetLoop((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos);
+			}
+			else {
+				Util::Easing(&this->m_EffectPos, m_Camera3D.GetCameraForDraw().GetCamPos(), 0.95f);
+				m_Effect.Update_LoopEffect((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos, Util::VECTOR3D::forward(), 0.5f);
+				m_Effect.SetEffectColor((Util::EffectControl::EffectID)Effect::ef_dust, 255, 255, 255, 255);
+			}
+		}
+		else {
+			if (m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
+				m_Effect.StopEffect((Util::EffectControl::EffectID)Effect::ef_dust);
+			}
+		}
+	}
+	// 影をセット
+	auto* PostPassParts = Util::PostPassEffect::Instance();
+	//PostPassParts->SetShadowFarChange();
+	//
+	{
+		PostPassParts->SetScopeParam().m_IsActive = false;
+		PostPassParts->SetScopeParam().m_Radius = false;
+		PostPassParts->SetScopeParam().m_Zoom = 4.f;
+		PostPassParts->SetScopeParam().m_Xpos = 0.f;
+		PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
+	}
+	m_Effect.Update();				//
+
+	clsDx();
+	printfDx("fps %5.2f\n", GetFPS());
+	printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
+}

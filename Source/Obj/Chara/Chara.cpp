@@ -8,7 +8,7 @@ void Chara::InitEditor() noexcept {
 	m_pGun->SetBackGround(m_backGround);
 	m_pGun->SetEffectControl(m_EffectControl);
 
-	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, 0)));
 	m_walkAnimFrame = 0.f;
 
 	m_walkOfs.Load("data/anim/move.dat");
@@ -19,7 +19,7 @@ void Chara::Init() noexcept {
 	m_pGun->SetBackGround(m_backGround);
 	m_pGun->SetEffectControl(m_EffectControl);
 
-	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, -40)));
 	m_walkAnimFrame = 0.f;
 
 	m_walkOfs.Load("data/anim/move.dat");
@@ -142,9 +142,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
 		}
 
-		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
-		auto NowPos = m_Pos;
-		auto MoveVec = Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		Util::Matrix3x3 Rot = Util::Matrix3x3::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
+		auto NowPos = model.GetMatrix().pos();
+		auto MoveVec = Util::Matrix3x3::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Rot);//入力ローカルベクトルをワールド変換して反映
 		{
 			this->m_MoveVector.x = MoveVec.x;
 			this->m_MoveVector.z = MoveVec.z;
@@ -190,10 +190,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
-		m_Pos = NowPos + m_MoveVectorReal;
-		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
-
-		model.SetMatrix(Mat);
+		model.SetMatrix(Rot.Get44DX() * Util::Matrix4x4::Mtrans(NowPos + m_MoveVectorReal));
 		//待機
 		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer));
 		//歩行

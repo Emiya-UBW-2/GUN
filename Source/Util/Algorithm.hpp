@@ -816,3 +816,309 @@ namespace Util {
 		return 1.f;
 	}
 }
+
+namespace Util {
+	struct ChairOBB {
+		Matrix4x4 mat{};
+		VECTOR3D minPos{};     // ローカル最小座標
+		VECTOR3D maxPos{};     // ローカル最大座標
+		float  mass{};       // 質量（0.0fで固定）
+
+		// ローカル中心座標を取得
+		VECTOR3D GetLocalCenter() const noexcept {
+			return (maxPos + minPos) * 0.5f;
+		}
+		// 半サイズを取得
+		VECTOR3D GetHalfSize() const noexcept {
+			return (maxPos - minPos) * 0.5f;
+		}
+		// OBBのワールド中心座標を取得
+		VECTOR3D GetWorldCenter() const noexcept {
+			return Matrix4x4::Vtrans(GetLocalCenter(), mat);
+		}
+		// OBBのワールド中心を指定座標へ移動（モデル原点座標を逆算して更新）
+		void SetWorldCenter(const VECTOR3D& newWorldCenter) noexcept {
+			VECTOR3D worldOffset = Matrix4x4::Vtrans(GetLocalCenter(), mat.rotation());
+			mat = mat.rotation() * Matrix4x4::Mtrans(newWorldCenter - worldOffset);
+		}
+		// OBBのワールド中心を軸にしてY軸回転を適用
+		void RotateWorldY(float radY) noexcept {
+			if (std::abs(radY) < 1e-6f) return;
+			VECTOR3D center = GetWorldCenter();
+			Matrix4x4 newRot = mat.rotation() * Matrix4x4::RotAxis(VECTOR3D::up(), radY);
+			VECTOR3D worldOffset = Matrix4x4::Vtrans(GetLocalCenter(), newRot);
+			mat = newRot * Matrix4x4::Mtrans(center - worldOffset);
+		}
+	};
+
+	struct Character {
+		VECTOR3D prevPos{};    // 1フレーム前の座標
+		VECTOR3D pos{};        // 現在の座標
+		float  radius{};     // 半径
+		float  height{};     // 高さ
+		float  mass{};       // 質量
+	};
+
+	// スラブ法：ローカル線分(p0 -> p1)と拡張AABBの交差比率 t (0.0~1.0) を求める
+	static bool IntersectSegmentExpandedAABB(
+		const VECTOR3D& p0, const VECTOR3D& p1,
+		const VECTOR3D& minPos, const VECTOR3D& maxPos, float radius,
+		float& outT)
+	{
+		VECTOR3D d = p1 - p0;
+		// キャラの半径分だけAABBを拡張して擬似的にスイープ判定を行う
+		VECTOR3D minB = minPos - VECTOR3D::vget(radius, radius, radius);
+		VECTOR3D maxB = maxPos + VECTOR3D::vget(radius, radius, radius);
+
+		float tMin = 0.0f;
+		float tMax = 1.0f;
+
+		float p0Arr[3] = { p0.x, p0.y, p0.z };
+		float dArr[3] = { d.x,  d.y,  d.z };
+		float minArr[3] = { minB.x, minB.y, minB.z };
+		float maxArr[3] = { maxB.x, maxB.y, maxB.z };
+
+		for (int i = 0; i < 3; ++i) {
+			if (std::abs(dArr[i]) < 1e-6f) {
+				if (p0Arr[i] < minArr[i] || p0Arr[i] > maxArr[i]) return false;
+			}
+			else {
+				float ood = 1.0f / dArr[i];
+				float t1 = (minArr[i] - p0Arr[i]) * ood;
+				float t2 = (maxArr[i] - p0Arr[i]) * ood;
+				if (t1 > t2) std::swap(t1, t2);
+				tMin = std::max(tMin, t1);
+				tMax = std::min(tMax, t2);
+				if (tMin > tMax) return false;
+			}
+		}
+
+		// すでにボックス内部にいる・接触している状態（tMin == 0.0f）では引き戻しを行わない
+		if (tMin <= 0.0f || tMin > 1.0f) return false;
+
+		outT = tMin;
+		return true;
+	}
+
+	// 1フレーム移動直線を加味したキャラ vs 椅子(OBB) 押し合い関数
+	static bool ResolveCharChairSweptCollision(Character& chara, ChairOBB& chair) {
+		Matrix4x4 matWorld = chair.mat;
+		Matrix4x4 matInv = matWorld.inverse();
+
+		VECTOR3D offset = VECTOR3D::up() * (chara.height * 0.5f);
+		VECTOR3D moveVec = chara.pos - chara.prevPos;
+
+		// 1. 移動線分が拡張AABBを貫通しているかチェック（すり抜け防止）
+		if (moveVec.sqrMagnitude() > 1e-4f) {
+			VECTOR3D localPrev = Matrix4x4::Vtrans(chara.prevPos + offset, matInv);
+			VECTOR3D localCurr = Matrix4x4::Vtrans(chara.pos + offset, matInv);
+			float hitT = 1.0f;
+			if (IntersectSegmentExpandedAABB(localPrev, localCurr, chair.minPos, chair.maxPos, chara.radius, hitT)) {
+				// 貫通していた場合、衝突した瞬間(hitT)の座標へキャラを戻す
+				chara.pos = chara.prevPos + moveVec * hitT;
+			}
+		}
+
+		// 2. 補正後の現在座標で正確な最近接点とめり込み量を計算
+		VECTOR3D localCurr = Matrix4x4::Vtrans(chara.pos + offset, matInv);
+		VECTOR3D closestLocal;
+		closestLocal.x = std::clamp(localCurr.x, chair.minPos.x, chair.maxPos.x);
+		closestLocal.y = std::clamp(localCurr.y, chair.minPos.y, chair.maxPos.y);
+		closestLocal.z = std::clamp(localCurr.z, chair.minPos.z, chair.maxPos.z);
+
+		VECTOR3D diffLocal = localCurr - closestLocal;
+		float distSq = diffLocal.sqrMagnitude();
+
+		if (distSq >= chara.radius * chara.radius) {
+			return false;
+		}
+
+		float dist = std::sqrt(distSq);
+		VECTOR3D pushDirLocal;
+		float penetration = 0.0f;
+
+		if (dist > 0.0001f) {
+			pushDirLocal = diffLocal * (1.0f / dist);
+			penetration = chara.radius - dist;
+		}
+		else {
+			VECTOR3D localCenter = chair.GetLocalCenter();
+			VECTOR3D halfSize = chair.GetHalfSize();
+			float dx = halfSize.x - std::abs(localCurr.x - localCenter.x);
+			float dz = halfSize.z - std::abs(localCurr.z - localCenter.z);
+			if (dx < dz) {
+				pushDirLocal = VECTOR3D::right() * ((localCurr.x >= localCenter.x) ? 1.0f : -1.0f);
+				penetration = dx + chara.radius;
+			}
+			else {
+				pushDirLocal = VECTOR3D::forward() * ((localCurr.z >= localCenter.z) ? 1.0f : -1.0f);
+				penetration = dz + chara.radius;
+			}
+		}
+
+		VECTOR3D pushDirWorld = Matrix4x4::Vtrans(pushDirLocal, matWorld.rotation());
+		pushDirWorld.y = 0.0f;
+		if (pushDirWorld.sqrMagnitude() < 0.0001f) return false;
+		pushDirWorld = pushDirWorld.normalized();
+
+		// 3. 質量比で双方を押し戻す＆Y軸回転（トルク）を反映
+		if (chair.mass <= 0.0f) {
+			chara.pos = chara.pos + pushDirWorld * penetration;
+		}
+		else {
+			float totalMass = chara.mass + chair.mass;
+			float charRatio = chair.mass / totalMass;
+			float chairRatio = chara.mass / totalMass;
+
+			VECTOR3D chairMove = pushDirWorld * (-penetration * chairRatio);
+			VECTOR3D contactWorld = Matrix4x4::Vtrans(closestLocal, matWorld);
+			VECTOR3D centerWorld = chair.GetWorldCenter();
+
+			// 重心から接触点への水平アームベクトル r と力積 F の外積Y成分から角変位を算出
+			VECTOR3D r = contactWorld - centerWorld;
+			r.y = 0.0f;
+			VECTOR3D halfSize = chair.GetHalfSize();
+			float inertia = std::max(halfSize.x * halfSize.x + halfSize.z * halfSize.z, 1e-3f);
+			float torqueY = VECTOR3D::Cross(r, chairMove).y;
+			float rotRadY = std::clamp(torqueY / inertia, -deg2rad(15.0f), deg2rad(15.0f));
+
+			chara.pos = chara.pos + pushDirWorld * (penetration * charRatio);
+			chair.SetWorldCenter(centerWorld + chairMove);
+			chair.RotateWorldY(rotRadY);
+		}
+
+		return true;
+	}
+
+	// OBB同士の衝突判定と押し戻し（最小貫通ベクトル法）
+	static bool ResolveOBBCollision(ChairOBB& a, ChairOBB& b) {
+		// 両方とも固定オブジェクトなら計算不要
+		if (a.mass <= 0.0f && b.mass <= 0.0f) return false;
+
+		Matrix4x4 matA = a.mat;
+		Matrix4x4 matB = b.mat;
+
+		// 各OBBのローカル軸（正規化済み）を取得
+		VECTOR3D axisA[3] = {
+			VECTOR3D::vget(matA.get().m[0][0], matA.get().m[0][1], matA.get().m[0][2]).normalized(),
+			VECTOR3D::vget(matA.get().m[1][0], matA.get().m[1][1], matA.get().m[1][2]).normalized(),
+			VECTOR3D::vget(matA.get().m[2][0], matA.get().m[2][1], matA.get().m[2][2]).normalized()
+		};
+		VECTOR3D axisB[3] = {
+			VECTOR3D::vget(matB.get().m[0][0], matB.get().m[0][1], matB.get().m[0][2]).normalized(),
+			VECTOR3D::vget(matB.get().m[1][0], matB.get().m[1][1], matB.get().m[1][2]).normalized(),
+			VECTOR3D::vget(matB.get().m[2][0], matB.get().m[2][1], matB.get().m[2][2]).normalized()
+		};
+
+		VECTOR3D halfA = a.GetHalfSize();
+		VECTOR3D halfB = b.GetHalfSize();
+		float extA[3] = { halfA.x, halfA.y, halfA.z };
+		float extB[3] = { halfB.x, halfB.y, halfB.z };
+
+		VECTOR3D centerA = a.GetWorldCenter();
+		VECTOR3D centerB = b.GetWorldCenter();
+		VECTOR3D diff = centerB - centerA;
+
+		float minPenetration = FLT_MAX;
+		VECTOR3D bestAxis = VECTOR3D::zero();
+
+		// テストする15本の分離軸リストを作成
+		VECTOR3D testAxes[15];
+		int axisCount = 0;
+		for (int i = 0; i < 3; ++i) testAxes[axisCount++] = axisA[i];
+		for (int i = 0; i < 3; ++i) testAxes[axisCount++] = axisB[i];
+		for (int i = 0; i < 3; ++i) {
+			for (int j = 0; j < 3; ++j) {
+				VECTOR3D cross = VECTOR3D::Cross(axisA[i], axisB[j]);
+				if (cross.sqrMagnitude() > 1e-6f) { // 平行な軸の外積は除外
+					testAxes[axisCount++] = cross.normalized();
+				}
+			}
+		}
+
+		// すべての軸で投影の重なりをチェック
+		for (int i = 0; i < axisCount; ++i) {
+			VECTOR3D axis = testAxes[i];
+
+			// 中心間距離の投影
+			float distance = std::abs(VECTOR3D::Dot(diff, axis));
+
+			// OBB A と OBB B の投影半径
+			float rA = extA[0] * std::abs(VECTOR3D::Dot(axisA[0], axis)) +
+				extA[1] * std::abs(VECTOR3D::Dot(axisA[1], axis)) +
+				extA[2] * std::abs(VECTOR3D::Dot(axisA[2], axis));
+
+			float rB = extB[0] * std::abs(VECTOR3D::Dot(axisB[0], axis)) +
+				extB[1] * std::abs(VECTOR3D::Dot(axisB[1], axis)) +
+				extB[2] * std::abs(VECTOR3D::Dot(axisB[2], axis));
+
+			float penetration = (rA + rB) - distance;
+
+			// 1つでも隙間があれば衝突していない
+			if (penetration <= 0.0f) {
+				return false;
+			}
+
+			// 最もめり込みが浅い軸を記録
+			if (penetration < minPenetration) {
+				minPenetration = penetration;
+				bestAxis = axis;
+			}
+		}
+
+		// 押し出し方向を A -> B の向きに揃える
+		if (VECTOR3D::Dot(diff, bestAxis) < 0.0f) {
+			bestAxis = bestAxis * -1.0f;
+		}
+
+		// 床へのめり込み防止のため水平面（XZ）のみに押し出す場合
+		bestAxis.y = 0.0f;
+		if (bestAxis.sqrMagnitude() < 1e-6f) return false;
+		bestAxis = bestAxis.normalized();
+
+		// 近似接触点（Aの支持点とBの支持点の中点）を算出
+		VECTOR3D supportA = centerA +
+			axisA[0] * (extA[0] * ((VECTOR3D::Dot(axisA[0], bestAxis) >= 0.0f) ? 1.0f : -1.0f)) +
+			axisA[2] * (extA[2] * ((VECTOR3D::Dot(axisA[2], bestAxis) >= 0.0f) ? 1.0f : -1.0f));
+		VECTOR3D supportB = centerB -
+			axisB[0] * (extB[0] * ((VECTOR3D::Dot(axisB[0], bestAxis) >= 0.0f) ? 1.0f : -1.0f)) -
+			axisB[2] * (extB[2] * ((VECTOR3D::Dot(axisB[2], bestAxis) >= 0.0f) ? 1.0f : -1.0f));
+		VECTOR3D contactPoint = (supportA + supportB) * 0.5f;
+
+		auto applyTorqueY = [&](ChairOBB& target, const VECTOR3D& moveDelta, const VECTOR3D& targetCenter) {
+			VECTOR3D r = contactPoint - targetCenter;
+			r.y = 0.0f;
+			VECTOR3D hs = target.GetHalfSize();
+			float inertia = std::max(hs.x * hs.x + hs.z * hs.z, 1e-3f);
+			float torqueY = VECTOR3D::Cross(r, moveDelta).y;
+			float rotRadY = std::clamp(torqueY / inertia, -deg2rad(15.0f), deg2rad(15.0f));
+			target.RotateWorldY(rotRadY);
+			};
+
+		// 質量比で双方を押し戻す＆Y軸回転（トルク）を反映
+		if (a.mass <= 0.0f) {
+			VECTOR3D moveB = bestAxis * minPenetration;
+			b.SetWorldCenter(centerB + moveB);
+			applyTorqueY(b, moveB, centerB);
+		}
+		else if (b.mass <= 0.0f) {
+			VECTOR3D moveA = bestAxis * (-minPenetration);
+			a.SetWorldCenter(centerA + moveA);
+			applyTorqueY(a, moveA, centerA);
+		}
+		else {
+			float totalMass = a.mass + b.mass;
+			float ratioA = b.mass / totalMass;
+			float ratioB = a.mass / totalMass;
+
+			VECTOR3D moveA = bestAxis * (-minPenetration * ratioA);
+			VECTOR3D moveB = bestAxis * (minPenetration * ratioB);
+			a.SetWorldCenter(centerA + moveA);
+			b.SetWorldCenter(centerB + moveB);
+			applyTorqueY(a, moveA, centerA);
+			applyTorqueY(b, moveB, centerB);
+		}
+
+		return true;
+	}
+}

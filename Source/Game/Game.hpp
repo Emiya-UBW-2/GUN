@@ -4,6 +4,7 @@
 
 #include "../Obj/ObjBase.h"
 #include "../Obj/Chara/Chara.h"
+#include "../Obj/BreakableObject.h"
 
 #include "../Util/PostPass.hpp"
 #include "../Util/EffekseerEffectHandle.hpp"
@@ -13,6 +14,7 @@
 class Game :public SceneBase {
 	Util::EffectControl										m_Effect;
 	Chara* m_pChara{};
+	Util::Character chara;
 	std::unique_ptr<BackGround> m_backGround;
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
@@ -56,58 +58,11 @@ public:
 
 		SetLightAmbColor(GetColorF(1.f, 1.f, 1.f, 1.0f));
 		SetLightDifColor(GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
-	}
-	void UpdateSub() override {
-		Util::KeyParam::Instance()->SetFixedMouse(DxLib::GetWindowActiveFlag());
 
-		m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
-		ObjectPool::Instance()->Update();
-		//カメラ更新
-		{
-			Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
-			m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			//m_Camera3D.SetCamPos(CamMat.pos() - Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-			m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 120.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
-			auto CamShake = m_pChara->PopCamShake();
-			if (CamShake.first > 0.f) {
-				m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
-			}
-		}
-		{
-			if (true) {
-				if (!m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
-					this->m_EffectPos = m_Camera3D.GetCameraForDraw().GetCamPos();
-					m_Effect.SetLoop((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos);
-				}
-				else {
-					Util::Easing(&this->m_EffectPos, m_Camera3D.GetCameraForDraw().GetCamPos(), 0.95f);
-					m_Effect.Update_LoopEffect((Util::EffectControl::EffectID)Effect::ef_dust, this->m_EffectPos, Util::VECTOR3D::forward(), 0.5f);
-					m_Effect.SetEffectColor((Util::EffectControl::EffectID)Effect::ef_dust, 255, 255, 255, 255);
-				}
-			}
-			else {
-				if (m_Effect.IsPlayLoopEffect((Util::EffectControl::EffectID)Effect::ef_dust)) {
-					m_Effect.StopEffect((Util::EffectControl::EffectID)Effect::ef_dust);
-				}
-			}
-		}
-		// 影をセット
-		auto* PostPassParts = Util::PostPassEffect::Instance();
-		//PostPassParts->SetShadowFarChange();
-		//
-		{
-			PostPassParts->SetScopeParam().m_IsActive = false;
-			PostPassParts->SetScopeParam().m_Radius = false;
-			PostPassParts->SetScopeParam().m_Zoom = 4.f;
-			PostPassParts->SetScopeParam().m_Xpos = 0.f;
-			PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
-		}
-		m_Effect.Update();				//
-
-		clsDx();
-		printfDx("fps %5.2f\n", GetFPS());
-		printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
+		chara.pos = m_pChara->model.GetMatrix().pos();
+		chara.prevPos = chara.pos;
 	}
+	void UpdateSub() override;
 	void DrawBG() override {
 		m_backGround->DrawBG();
 	}

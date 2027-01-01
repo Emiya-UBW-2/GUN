@@ -27,6 +27,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	Util::GraphPool::Create();
 	Util::PostPassEffect::Create();
 	Util::CollisionStack::Create();
+	Util::BreakableObjectStack::Create();
 	ObjectPool::Create();
 
 	Util::EffectResource::Create();						// エフェクト
@@ -48,6 +49,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		manager.UpdateStart();
 		for (int count = 0; count < manager.UpdateTickCount; ++count) {
 			Util::KeyParam::Instance()->Update();
+			Util::BreakableObjectStack::Instance()->Update();
 			scene->Update();
 			UpdateEffekseer3D();
 		}
@@ -135,6 +137,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	scene->Dispose();
 
 	ObjectPool::Release();
+	Util::BreakableObjectStack::Release();
 	Util::CollisionStack::Release();
 	Util::KeyParam::Release();
 	Util::GraphPool::Release();
@@ -1446,6 +1449,7 @@ public:
 	}
 	void Draw() override {
 		ObjectPool::Instance()->Draw();
+		ObjectPool::Instance()->DrawFront();
 		// UI描画
 		editorUi.Draw(m_CharaMotion, *m_pChara, GetCurrentFrame());
 	}
@@ -1463,11 +1467,7 @@ public:
 FILE: Editor\EditorUI.hpp 
 ================================================== 
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <cstdint>
-#include "../Obj/Chara.h"
+#include "../Obj/Chara/Chara.h"
 
 // モーフ編集用アンドゥ履歴管理（Ctrl+Z専用）
 class MorphUndoHistory {
@@ -1635,14 +1635,88 @@ public:
  
  
 ================================================== 
+FILE: Game\GameBackGround.cpp 
+================================================== 
+﻿#include "GameBackGround.hpp"
+
+#include "../Obj/BreakableObject.h"
+
+void BackGround::Load() {
+	//マップロード
+	Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
+	m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
+	Util::MV1::Load("data/Model/Map/footcol.mv1", &m_FootCol);
+	m_FootCol.SetupCollInfo();
+	Util::CollisionStack::Instance()->Add(&m_FootCol, 0);
+
+	Util::MV1::Load("data/Model/Map/detailcol.mv1", &m_detailCol);
+	m_detailCol.SetupCollInfo();
+	Util::CollisionStack::Instance()->Add(&m_detailCol, 1);
+
+	Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
+
+	grass.Load();
+
+	waveTex.Init();
+	{
+		int TexIndex = MV1GetTextureNum(m_Map.get());
+		MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
+		MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
+	}
+	flare.Load();
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-79.2)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(11.4f, 0.78f, -6.17f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-0.23f, 0.78f, -8.13f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(17.3)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-16.35f, 0.78f, -6.66f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-8.7)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-28.59f, 0.78f, -5.23f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(73.1f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-12.91f, -0.31f, 30.48f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Bench/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0.f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(5.50f, 0.79f, 17.78f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Bench/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0.f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-21.89f, 0.79f, 17.78f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+	{
+		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Bench/model.mv1");
+		chair->Set(Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-85.27f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(-101.1f, -0.05f, -3.45f)));
+		Util::BreakableObjectStack::Instance()->Add(chair);
+	}
+} 
+ 
+================================================== 
 FILE: Game\Game.hpp 
 ================================================== 
 ﻿#pragma once
 
 #include "../Util/SceneBase.hpp"
 
-#include "../Obj/Obj.h"
-#include "../Obj/Chara.h"
+#include "../Obj/ObjBase.h"
+#include "../Obj/Chara/Chara.h"
+#include "../Obj/BreakableObject.h"
 
 #include "../Util/PostPass.hpp"
 #include "../Util/EffekseerEffectHandle.hpp"
@@ -1652,6 +1726,7 @@ FILE: Game\Game.hpp
 class Game :public SceneBase {
 	Util::EffectControl										m_Effect;
 	Chara* m_pChara{};
+	Util::Character chara;
 	std::unique_ptr<BackGround> m_backGround;
 	// カメラ・マウス・フレーム再生状態
 	bool m_IsCameraRotating = false;
@@ -1695,12 +1770,69 @@ public:
 
 		SetLightAmbColor(GetColorF(1.f, 1.f, 1.f, 1.0f));
 		SetLightDifColor(GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
+
+		chara.pos = m_pChara->model.GetMatrix().pos();
+		chara.prevPos = chara.pos;
 	}
 	void UpdateSub() override {
 		Util::KeyParam::Instance()->SetFixedMouse(DxLib::GetWindowActiveFlag());
 
 		m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
 		ObjectPool::Instance()->Update();
+		//物理移動をまとめて反映
+		chara.pos = m_pChara->model.GetMatrix().pos();
+		chara.radius = Util::PLAYER_HIT_WIDTH;
+		chara.height = Util::PLAYER_HIT_HEIGHT;
+		chara.mass = 1.f;
+
+		// ヘルパー：BreakableObject から ChairOBB を構築
+		auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
+			Util::ChairOBB obb;
+			obb.mat = obj->model.GetMatrix();
+			obb.minPos = obj->col.GetMeshMinPosition(0); // ローカル最小座標
+			obb.maxPos = obj->col.GetMeshMaxPosition(0); // ローカル最大座標
+			obb.mass = 0.1f;
+			return obb;
+			};
+
+		auto& breakableList = Util::BreakableObjectStack::Instance()->GetList();
+		const int ITERATIONS = 3;
+		for (int iter = 0; iter < ITERATIONS; ++iter) {
+			// 1. キャラ vs 椅子
+			for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+				auto& obj = breakableList[loop];
+				if (!obj || obj->GetIsBreaking()) { continue; }
+				Util::ChairOBB tmp = makeChairOBB(obj);
+				if (Util::ResolveCharChairSweptCollision(chara, tmp)) {
+					obj->SetMatrix(tmp.mat);
+				}
+			}
+			// 2. 椅子 vs 椅子（総当たり）
+			for (size_t loop = 0; loop < breakableList.size(); ++loop) {
+				auto& obj = breakableList[loop];
+				if (!obj || obj->GetIsBreaking()) { continue; }
+				Util::ChairOBB tmp = makeChairOBB(obj);
+				bool movedA = false;
+				for (size_t loop2 = loop + 1; loop2 < breakableList.size(); ++loop2) {
+					auto& obj2 = breakableList[loop2];
+					if (!obj2 || obj2->GetIsBreaking()) { continue; }
+					Util::ChairOBB tmp2 = makeChairOBB(obj2);
+					if (Util::ResolveOBBCollision(tmp, tmp2)) {
+						movedA = true;
+						obj2->SetMatrix(tmp2.mat);
+					}
+				}
+				if (movedA) {
+					obj->SetMatrix(tmp.mat);
+				}
+			}
+		}
+
+		// 押し戻しでキャラ座標が変わった場合、モデル行列を更新
+		if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {
+			m_pChara->model.SetMatrix(m_pChara->model.GetMatrix().rotation() * Util::Matrix4x4::Mtrans(chara.pos));
+		}
+		chara.prevPos = chara.pos;
 		//カメラ更新
 		{
 			Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
@@ -1753,10 +1885,14 @@ public:
 	void Draw() override {
 		ObjectPool::Instance()->Draw();
 		m_backGround->Draw();
+		ObjectPool::Instance()->DrawFront();
 	}
 	void DrawShadow() override {
 		ObjectPool::Instance()->Draw();
 		m_backGround->DrawShadow();
+		DxLib::SetDrawAlphaTest(DX_CMP_GREATER, 254);
+		ObjectPool::Instance()->DrawFront();
+		DxLib::SetDrawAlphaTest(-1, 0);
 	}
 	void DrawShadowRigid() override {
 		m_backGround->DrawShadowRigid();
@@ -1776,10 +1912,12 @@ FILE: Game\GameBackGround.hpp
 ﻿#pragma once
 
 #include "../Util/PostPass.hpp"
+#include "../Util/MV1.hpp"
 
 #include <random>
 #include <fstream>
 #include <format>
+
 class Grass {
 	struct GrassInstance {
 		Util::VECTOR3D rootPos;
@@ -2283,30 +2421,7 @@ private:
 	Util::MV1 m_FootCol;
 	Util::MV1 m_detailCol;
 public:
-	void Load() {
-		//マップロード
-		Util::MV1::Load("data/Model/Map/model.mv1", &m_Map);
-		m_Map.SetMaterialDrawAlphaTest(1, true, DX_CMP_GREATER, 128);
-		Util::MV1::Load("data/Model/Map/footcol.mv1", &m_FootCol);
-		m_FootCol.SetupCollInfo();
-		Util::CollisionStack::Instance()->Add(&m_FootCol, 0);
-
-		Util::MV1::Load("data/Model/Map/detailcol.mv1", &m_detailCol);
-		m_detailCol.SetupCollInfo();
-		Util::CollisionStack::Instance()->Add(&m_detailCol, 1);
-
-		Util::MV1::Load("data/Model/SkyBox/model.mv1", &m_SkyBox);
-
-		grass.Load();
-
-		waveTex.Init();
-		{
-			int TexIndex = MV1GetTextureNum(m_Map.get());
-			MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
-			MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
-		}
-		flare.Load();
-	}
+	void Load();
 	void Update(const Util::VECTOR3D& camPos) {
 		waveTex.Update();
 		grass.Update(camPos);
@@ -2348,7 +2463,660 @@ public:
 }; 
  
 ================================================== 
-FILE: Obj\Chara.cpp 
+FILE: Obj\Ammo.cpp 
+================================================== 
+#include "Ammo.h"
+
+#include "BreakableObject.h"
+
+void Bullet::End() noexcept {
+	m_Timer = 0.f;//�I��点��
+	m_Vec = Util::VECTOR3D::zero();
+}
+
+void Bullet::Update() noexcept {
+	m_PrevPoint = m_Point;
+	{
+		m_Vec.y -= GravAccel;
+		Util::VECTOR3D PosBase = m_Point + m_Vec;
+		for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+			if (cols.second != 1) { continue; }
+			auto Ret = cols.first->CollCheck_Line(m_Point, PosBase);
+			if (Ret.HitFlag == TRUE) {
+				PosBase = Ret.HitPosition;
+				End();
+				if (m_backGround && PosBase.y <= 0.58f) {
+					m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
+					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_watersmoke, PosBase, Ret.Normal, 0.25f * Scale3DRate);
+				}
+				else {
+					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
+				}
+			}
+		}
+		for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
+			if (!obj || obj->GetIsBreaking()) { continue; }
+			auto Ret = obj->col.CollCheck_Line(m_Point, PosBase);
+			if (Ret.HitFlag == TRUE) {
+				obj->Hit((PosBase - m_Point).normalized());
+				PosBase = Ret.HitPosition;
+				End();
+				if (m_backGround && PosBase.y <= 0.58f) {
+					m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
+				}
+			}
+		}
+		//
+		m_Point = PosBase;
+	}
+	m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_bulletline, m_Point);
+
+	m_Timer -= 1.f / 60.f;
+
+	if (m_Timer <= 0.f) {
+		ObjectPool::Instance()->Sub(this);
+	}
+} 
+ 
+================================================== 
+FILE: Obj\Gun.cpp 
+================================================== 
+﻿#include "Gun.h"
+
+#include "ObjectPool.hpp"
+
+void Gun::AddCart() noexcept {
+	auto* pAmmo = ObjectPool::Instance()->AcquireOrCreate<EmptyAmmo>(ObjectType::EmptyAmmo, "data/Model/Ammo/model.mv1");
+	pAmmo->SetBackGround(m_backGround);
+	pAmmo->SetEffectControl(m_EffectControl);
+	pAmmo->Set(GetBoneWorldMat(GunBone::Case), GetBoneWorldMat(GunBone::CaseVec));
+}
+
+void Gun::AddBullet() noexcept {
+	for (int loop = 0; loop < 8; ++loop) {
+		auto* pBullet = ObjectPool::Instance()->AcquireOrCreate<Bullet>(ObjectType::Bullet, "");
+		pBullet->SetBackGround(m_backGround);
+		pBullet->SetEffectControl(m_EffectControl);
+		Util::Matrix4x4 Random =
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(Util::GetRandf(3.f))) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(Util::GetRandf(3.f)));
+		pBullet->Set(Random * GetBoneWorldMat(GunBone::Muzzle));
+	}
+}
+ 
+ 
+================================================== 
+FILE: Obj\ObjBase.cpp 
+================================================== 
+﻿#include "ObjBase.h"
+ 
+ 
+================================================== 
+FILE: Obj\ObjectPool.cpp 
+================================================== 
+﻿#include "ObjectPool.hpp"
+
+const ObjectPool* Util::SingletonBase<ObjectPool>::s_Singleton = nullptr;
+ 
+ 
+================================================== 
+FILE: Obj\Ammo.h 
+================================================== 
+﻿#pragma once
+
+#include "ObjBase.h"
+#include "../Game/GameBackGround.hpp"
+#include "ObjectPool.hpp"
+#include "../Util/EffekseerEffectHandle.hpp"
+
+// 弾モデルのボーン・アタッチメント識別子
+enum class AmmoBone {
+	Center,
+	nose,
+	Max,
+};
+// AmmoBoneに対応するPMXモデル上のボーン名
+static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = {
+	"センター",
+	"nose",
+};
+
+// 弾薬・空薬莢モデルクラス
+class EmptyAmmo : public ModelBase <AmmoBone> {
+	float	m_Timer{};
+	Util::VECTOR3D	m_RotAxis;
+	Util::VECTOR3D	m_Vec;
+	BackGround* m_backGround{};
+	Util::EffectControl* m_EffectControl{};
+private:
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
+public:
+	ObjectType GetObjectType() const noexcept override { return ObjectType::EmptyAmmo; }
+public:
+	void Set(const Util::Matrix4x4& CartMat, const Util::Matrix4x4& CartVecMat) {
+		model.SetMatrix(CartMat);
+		m_Vec = (CartVecMat.pos() - CartMat.pos()).normalized() * 20.f / 60.f;
+		m_RotAxis = Util::VECTOR3D::Cross(m_Vec, CartMat.zvec()).normalized();
+		m_Timer = 3.f;
+		m_EffectControl->SetOnce((Util::EffectControl::EffectID)Effect::ef_smokeline, GetBoneWorldMat(AmmoBone::nose).pos(), m_Vec.normalized(), 0.1f * Scale3DRate);
+	}
+	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
+	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
+public:
+	void LoadSub() noexcept override {}
+	void Update() noexcept override {
+		auto Mat = model.GetMatrix();
+		{
+			m_Vec.y -= GravAccel;
+			Util::VECTOR3D PosBase = Mat.pos();
+			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				if (cols.second != 1) { continue; }
+				Util::VECTOR3D PosBuffer = PosBase;
+				auto Ret = cols.first->CollCheck_Line(PosBase, PosBase + m_Vec);
+				if (Ret.HitFlag == TRUE) {
+					PosBase = Ret.HitPosition;
+					m_Vec = Util::VECTOR3D::Reflect(m_Vec, Ret.Normal) * 0.5f;
+					if (m_backGround && PosBase.y <= 0.58f) {
+						m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
+					}
+				}
+			}
+			Mat = Mat.rotation() * Util::Matrix4x4::Mtrans(PosBase);
+		}
+		Mat =
+			Util::Matrix4x4::RotAxis(m_RotAxis, Util::deg2rad(300.f / 60.f)) *
+			Mat *
+			Util::Matrix4x4::Mtrans(m_Vec);
+		model.SetMatrix(Mat);
+
+		m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_smokeline, GetBoneWorldMat(AmmoBone::nose).pos());
+
+		m_Timer -= 1.f / 60.f;
+		if (m_Timer <= 0.f) {
+			ObjectPool::Instance()->Sub(this);
+		}
+	}
+};
+class AnimAmmo : public ModelBase <AmmoBone> {
+private:
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
+public:
+	ObjectType GetObjectType() const noexcept override { return ObjectType::AnimAmmo; }
+public:
+	void LoadSub() noexcept override {}
+	void Update() noexcept override {}
+};
+class Bullet : public ModelBase <size_t> {
+	float	m_Timer{};
+	Util::VECTOR3D	m_PrevPoint;
+	Util::VECTOR3D	m_Point;
+	Util::VECTOR3D	m_Vec;
+	BackGround* m_backGround{};
+	Util::EffectControl* m_EffectControl{};
+private:
+	size_t GetBoneNum() const noexcept override { return 0; }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return nullptr; }
+public:
+	ObjectType GetObjectType() const noexcept override { return ObjectType::Bullet; }
+public:
+	void Set(const Util::Matrix4x4& Mat) {
+		m_Vec = Mat.zvec2() * ((340.f * Scale3DRate) / 60.f);
+		m_Timer = 3.f;
+		m_PrevPoint = Mat.pos();
+		m_Point = Mat.pos();
+
+		float Diameter = 0.00762f * Scale3DRate;
+		m_EffectControl->SetOnce((Util::EffectControl::EffectID)Effect::ef_bulletline, m_Point, m_Vec.normalized(), 0.1f * Scale3DRate);
+	}
+	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
+	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
+private:
+	void End() noexcept;
+public:
+	void LoadSub() noexcept override {}
+	void Update() noexcept override;
+	void Draw() const noexcept override {
+		if (m_IsActive) {
+		}
+	}
+};
+ 
+ 
+================================================== 
+FILE: Obj\BreakableObject.h 
+================================================== 
+﻿#pragma once
+
+#include "ObjBase.h"
+#include "ObjectPool.hpp"
+#include "../Game/GameBackGround.hpp"
+#include "../Util/EffekseerEffectHandle.hpp"
+
+// 弾薬・空薬莢モデルクラス
+class BreakableObject : public ModelBase <size_t> {
+	bool m_IsBreak = false;
+	float	m_Timer{};
+	Util::VECTOR3D	m_RotAxis;
+	Util::VECTOR3D	m_Vec;
+	BackGround* m_backGround{};
+	Util::EffectControl* m_EffectControl{};
+	int m_AnimSelect{};
+public:
+	Util::MV1	col;
+private:
+	size_t GetBoneNum() const noexcept override { return 0; }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return nullptr; }
+public:
+	ObjectType GetObjectType() const noexcept override { return ObjectType::BreakableObject; }
+
+	const auto GetIsBreaking() const noexcept { return m_IsBreak; }
+public:
+	void SetMatrix(const Util::Matrix4x4& CartMat) {
+		model.SetMatrix(CartMat);
+		col.SetMatrix(CartMat);
+		col.RefreshCollInfo();
+	}
+	void Set(const Util::Matrix4x4& CartMat) {
+		SetMatrix(CartMat);
+		m_Timer = 3.f;
+		m_IsBreak = false;
+	}
+	void Hit(const Util::VECTOR3D& ShotVector) {
+		if (m_IsBreak) { return; }
+		auto Vec = model.GetMatrix().zvec(); Vec.y = 0.f; Vec = Vec.normalized();
+		auto ShotVec = ShotVector; ShotVec.y = 0.f; ShotVec = ShotVec.normalized();
+		auto rad = Util::rad2deg(Util::VECTOR3D::SignedAngle(Vec, ShotVec, Util::VECTOR3D::up()));
+		if (-45.f < rad && rad <= 45.f) {
+			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(0))), ShotVec) * model.GetMatrix());
+			m_AnimSelect = 0;
+		}
+		if (45.f < rad && rad <= 135.f) {
+			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))), ShotVec) * model.GetMatrix());
+			m_AnimSelect = 2;
+		}
+		if (135.f < rad || rad <= -135.f) {
+			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(180))), ShotVec) * model.GetMatrix());
+			m_AnimSelect = 1;
+		}
+		if (-135.f < rad && rad <= -45.f) {
+			model.SetMatrix(Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))), ShotVec) * model.GetMatrix());
+			m_AnimSelect = 3;
+		}
+
+		m_IsBreak = true;
+	}
+	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
+	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
+public:
+	void OnSpawn() noexcept override {
+		for (int loop = 0; loop < 4; ++loop) {
+			model.SetAnim(loop).SetPer(0.f);
+		}
+		model.FlipAnimAll();
+		model.SetOpacityRate(1.f);
+	}
+	void LoadSub() noexcept override {
+		std::filesystem::path path = m_FilePath;
+		path.replace_filename("col.mv1");
+		Util::MV1::Load(path.string(), &col);
+		col.SetupCollInfo();
+	}
+	void Update() noexcept override {
+		//*
+		if (m_IsBreak) {
+			model.SetAnim(m_AnimSelect).Update(false, 1.f);
+			model.SetAnim(m_AnimSelect).SetPer(1.f);
+			model.FlipAnimAll();
+			m_Timer -= 1.f / 60.f;
+		}
+		//*/
+		if (m_Timer <= 1.f) {
+			model.SetOpacityRate(m_Timer);
+		}
+		if (m_Timer <= 0.f) {
+			ObjectPool::Instance()->Sub(this);
+		}
+	}
+};
+ 
+ 
+================================================== 
+FILE: Obj\Gun.h 
+================================================== 
+﻿#pragma once
+
+#include "ObjBase.h"
+#include "ObjectPool.hpp"
+#include "Ammo.h"
+
+#include "../Util/EffekseerEffectHandle.hpp"
+#include "../Game/GameBackGround.hpp"
+
+// 銃モデルのボーン・アタッチメント識別子
+enum class GunBone {
+	Center,
+	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
+	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
+	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,			// 照準、銃口、排莢口、マガジン位置
+
+	Pomp,
+	Roading,
+
+	Max,
+};
+// GunBoneに対応するPMXモデル上のボーン名
+static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
+	"センター",
+	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
+	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
+	"EyePos", "muzzle", "cart", "cartvec", "magpos", "mag2",
+
+	"ポンプアクショ",
+	"ローディングカ",
+};
+
+// 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
+class Gun : public ModelBase<GunBone> {
+	BackGround* m_backGround{};
+	Util::EffectControl* m_EffectControl{};
+private:
+	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
+	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
+public:
+	ObjectType GetObjectType() const noexcept override { return ObjectType::Gun; }
+public:
+	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
+	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
+public:
+	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
+	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
+		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::LeftHandPos).pos();
+		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::LeftHandYVec).pos() - handPos;
+		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::LeftHandZVec).pos() - handPos;
+		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))) *
+			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
+	}
+	// 銃側の右手グリップ基準点・方向ベクトルから右手首のIK目標行列を算出
+	Util::Matrix4x4 CalcRightHandGripMat() const noexcept {
+		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::RightHandPos).pos();
+		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::RightHandYVec).pos() - handPos;
+		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::RightHandZVec).pos() - handPos;
+		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45)) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))) *
+			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
+	}
+public:
+	void AddCart() noexcept;
+	void AddBullet() noexcept;
+public:
+	void LoadSub() noexcept override {}
+	void Update() noexcept override {}
+};
+ 
+ 
+================================================== 
+FILE: Obj\ObjBase.h 
+================================================== 
+﻿#pragma once
+#include "../Util/MV1.hpp"
+
+enum class ObjectType {
+	Chara,
+	Gun,
+	AnimAmmo,
+	EmptyAmmo,
+	Bullet,
+	BreakableObject,
+	Max,
+};
+
+class IModelBase {
+protected:
+	bool		m_IsActive{ false };
+	std::string	m_FilePath;
+public:
+	virtual ~IModelBase() = default;
+protected:
+	virtual size_t GetBoneNum() const noexcept = 0;
+	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
+public:
+	virtual ObjectType GetObjectType() const noexcept = 0;
+
+	virtual void OnSpawn() noexcept {}
+	virtual void OnRelease() noexcept {}
+
+	virtual void LoadSub() noexcept = 0;
+	virtual void Update() noexcept = 0;
+	virtual void Draw() const noexcept = 0;
+	virtual void DrawFront() const noexcept = 0;
+public:
+	void SetActive(bool value) noexcept { m_IsActive = value; }
+public:
+	const auto& GetIsActive() const noexcept { return m_IsActive; }
+	const auto& GetFilePath() const noexcept { return m_FilePath; }
+};
+
+// MV1モデルとボーン配列を管理する共通基底クラス
+template<class BoneT>
+class ModelBase : public IModelBase {
+public:
+	Util::MV1 model;
+	std::vector<Util::BoneInfo> m_BoneInfo;
+public:
+	// ボーン名からenumインデックス（m_BoneInfoの添字）を逆引き
+	int FindBoneIndexByName(const std::string& name) const noexcept {
+		int frameId = model.FindFrameByName(name);
+		if (frameId == -1) return -1;
+		for (size_t loop = 0; loop < m_BoneInfo.size(); ++loop) {
+			if (m_BoneInfo[loop].boneId == frameId) return static_cast<int>(loop);
+		}
+		return -1;
+	}
+	const Util::BoneInfo& GetBoneInfo(BoneT bone) const noexcept { return m_BoneInfo[static_cast<size_t>(bone)]; }
+	std::string GetBoneName(BoneT bone) const noexcept { return model.GetFrameName(GetBoneInfo(bone).boneId); }
+	Util::Matrix4x4 GetBoneLocalMat(BoneT bone) const noexcept { return model.GetFrameLocalMatrix(GetBoneInfo(bone).boneId); }
+	Util::Matrix4x4 GetBoneWorldMat(BoneT bone) const noexcept { return model.GetFrameLocalWorldMatrix(GetBoneInfo(bone).boneId); }
+	void SetBoneLocalMatrix(BoneT bone, const Util::Matrix4x4& mat) const noexcept { model.SetFrameLocalMatrix(GetBoneInfo(bone).boneId, mat); }
+	void ResetBoneLocalMatrix(BoneT bone) const noexcept { model.ResetFrameUserLocalMatrix(GetBoneInfo(bone).boneId); }
+
+	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
+	void Load(const char* filePath) {
+		m_FilePath = filePath;
+		if (m_FilePath == "") {
+			LoadSub();
+			return;
+		}
+		Util::MV1::Load(m_FilePath, &model);
+		if (!model.IsActive()) { return; }
+		Util::MV1::SetAnime(&model, model);
+
+		size_t num = GetBoneNum();
+		if (num > 0 && GetBoneNameStr(0)) {
+			m_BoneInfo.resize(num);
+			for (size_t loop = 0; loop < num; ++loop) {
+				BoneT bone = static_cast<BoneT>(loop);
+				m_BoneInfo[loop].boneId = model.FindFrameByName(GetBoneNameStr(loop));
+				if (m_BoneInfo[loop].boneId != -1) {
+					m_BoneInfo[loop].localMat = GetBoneLocalMat(bone);
+					m_BoneInfo[loop].worldMat = GetBoneWorldMat(bone);
+				}
+			}
+		}
+		LoadSub();
+	}
+
+	// 標準的な描画処理（必要に応じて派生クラスで上書き可能）
+	void Draw() const noexcept override {
+		if (m_IsActive) {
+			for (int loop = 0; loop < model.GetMeshNum(); ++loop) {
+				if (!model.GetMeshSemiTransState(loop)) {
+					model.DrawMesh(loop);
+				}
+			}
+		}
+	}
+	void DrawFront() const noexcept override {
+		if (m_IsActive) {
+			for (int loop = 0; loop < model.GetMeshNum(); ++loop) {
+				if (model.GetMeshSemiTransState(loop)) {
+					model.DrawMesh(loop);
+				}
+			}
+		}
+	}
+};
+ 
+ 
+================================================== 
+FILE: Obj\ObjectPool.hpp 
+================================================== 
+﻿#pragma once
+
+#pragma warning(disable:4464)
+#pragma warning(disable:4514)
+#pragma warning(disable:4668)
+#pragma warning(disable:4710)
+#pragma warning(disable:4711)
+#pragma warning(disable:5039)
+
+#include <array>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include "../Util/Util.hpp"
+#include "ObjBase.h"
+
+class ObjectPool : public Util::SingletonBase<ObjectPool> {
+private:
+	friend class Util::SingletonBase<ObjectPool>;
+public:
+	static constexpr size_t MaxPoolSize = 64;
+private:
+	std::array<std::unique_ptr<IModelBase>, MaxPoolSize> m_Pool{};
+private:
+	ObjectPool(void) noexcept = default;
+	ObjectPool(const ObjectPool&) = delete;
+	ObjectPool(ObjectPool&&) = delete;
+	ObjectPool& operator=(const ObjectPool&) = delete;
+	ObjectPool& operator=(ObjectPool&&) = delete;
+	virtual ~ObjectPool(void) noexcept {
+		Clear();
+	}
+public:
+	IModelBase* Acquire(ObjectType type, const std::string& filePath) noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (!obj) { continue; }
+			if (obj->GetIsActive()) { continue; }
+			if (obj->GetObjectType() != type) { continue; }
+			if (obj->GetFilePath() != filePath) { continue; }
+
+			obj->SetActive(true);
+			obj->OnSpawn();
+			return obj.get();
+		}
+		return nullptr; // 空きがない
+	}
+
+	// 2. 取得を試み、空きがなければ自動で新規生成・ロードして登録する便利テンプレート関数
+	// ※ ModelT は IModelBase を継承し、Load(const char*) を持つクラスを想定
+	template<class ModelT>
+	ModelT* AcquireOrCreate(ObjectType type, const std::string& filePath) {
+		static_assert(std::is_base_of_v<IModelBase, ModelT>, "ModelT must derive from IModelBase");
+
+		// すでにプールに未使用のものがあればそれを返す
+		if (auto* existing = Acquire(type, filePath)) {
+			return static_cast<ModelT*>(existing);
+		}
+
+		// なければ空きスロットを探して新規作成
+		for (auto& slot : this->m_Pool) {
+			if (slot) { continue; }
+
+			auto newObj = std::make_unique<ModelT>();
+			newObj->Load(filePath.c_str());
+			newObj->SetActive(true);
+			newObj->OnSpawn();
+
+			ModelT* rawPtr = newObj.get();
+			slot = std::move(newObj);
+			return (ModelT*)slot.get();
+		}
+
+		return nullptr; // プールが満杯（MaxPoolSize到達）
+	}
+
+	// 外部で生成済みのインスタンスをプールに登録する場合
+	IModelBase* Add(std::unique_ptr<IModelBase> model, bool activate = true) noexcept {
+		if (!model) { return nullptr; }
+		for (auto& slot : this->m_Pool) {
+			if (slot) { continue; }
+			model->SetActive(activate);
+			if (activate) {
+				model->OnSpawn();
+			}
+			slot = std::move(model);
+			return slot.get();
+		}
+		return nullptr;
+	}
+
+	void Sub(IModelBase* target) noexcept {
+		if (!target || !target->GetIsActive()) { return; }
+		target->OnRelease();
+		target->SetActive(false);
+	}
+
+	void Clear() noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				obj->OnRelease();
+			}
+			obj.reset();
+		}
+	}
+
+public:
+	void Update(void) noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				obj->Update();
+			}
+		}
+	}
+
+	void Draw(void) const noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				obj->Draw();
+			}
+		}
+	}
+	void DrawFront(void) const noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				obj->DrawFront();
+			}
+		}
+	}
+
+	// デバッグ用：現在使用中のオブジェクト数を取得
+	size_t GetActiveCount() const noexcept {
+		size_t count = 0;
+		for (const auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				++count;
+			}
+		}
+		return count;
+	}
+};
+ 
+ 
+================================================== 
+FILE: Obj\Chara\Chara.cpp 
 ================================================== 
 ﻿#include "Chara.h"
 
@@ -2360,7 +3128,7 @@ void Chara::InitEditor() noexcept {
 	m_pGun->SetBackGround(m_backGround);
 	m_pGun->SetEffectControl(m_EffectControl);
 
-	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, 0)));
 	m_walkAnimFrame = 0.f;
 
 	m_walkOfs.Load("data/anim/move.dat");
@@ -2371,7 +3139,7 @@ void Chara::Init() noexcept {
 	m_pGun->SetBackGround(m_backGround);
 	m_pGun->SetEffectControl(m_EffectControl);
 
-	m_Pos = Util::VECTOR3D::vget(0.f, 0.f, 0.f);
+	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, -40)));
 	m_walkAnimFrame = 0.f;
 
 	m_walkOfs.Load("data/anim/move.dat");
@@ -2494,9 +3262,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
 		}
 
-		Util::Matrix4x4 Mat = Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
-		auto NowPos = m_Pos;
-		auto MoveVec = Util::Matrix4x4::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Mat.rotation());//入力ローカルベクトルをワールド変換して反映
+		Util::Matrix3x3 Rot = Util::Matrix3x3::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
+		auto NowPos = model.GetMatrix().pos();
+		auto MoveVec = Util::Matrix3x3::Vtrans(m_LocalVec * Util::Lerp(m_BaseSpeed, m_RunSpeed, m_RunPer), Rot);//入力ローカルベクトルをワールド変換して反映
 		{
 			this->m_MoveVector.x = MoveVec.x;
 			this->m_MoveVector.z = MoveVec.z;
@@ -2542,10 +3310,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
-		m_Pos = NowPos + m_MoveVectorReal;
-		Mat = Mat * Util::Matrix4x4::Mtrans(m_Pos);
-
-		model.SetMatrix(Mat);
+		model.SetMatrix(Rot.Get44DX() * Util::Matrix4x4::Mtrans(NowPos + m_MoveVectorReal));
 		//待機
 		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer));
 		//歩行
@@ -2771,7 +3536,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			DirMat);
 	}
 	//
-	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 10.f, 0.f, 1.f));
+	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 20.f, 0.f, 1.f));
 	//FPSカメラ座標更新
 	auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
@@ -2831,7 +3596,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 } 
  
 ================================================== 
-FILE: Obj\CharaMotion.cpp 
+FILE: Obj\Chara\CharaMotion.cpp 
 ================================================== 
 ﻿#include "CharaMotion.h"
 
@@ -2868,7 +3633,7 @@ void CharaMotion::LoadDat(const std::string& Path, const Chara* pChara) {
 } 
  
 ================================================== 
-FILE: Obj\Event.cpp 
+FILE: Obj\Chara\Event.cpp 
 ================================================== 
 ﻿#include "Event.hpp"
 
@@ -3350,48 +4115,7 @@ void EventManager::Update(Chara* pChara) {
 } 
  
 ================================================== 
-FILE: Obj\Gun.cpp 
-================================================== 
-﻿#include "Gun.h"
-
-#include "ObjectPool.hpp"
-
-void Gun::AddCart() noexcept {
-	auto* pAmmo = ObjectPool::Instance()->AcquireOrCreate<EmptyAmmo>(ObjectType::EmptyAmmo, "data/Model/Ammo/model.mv1");
-	pAmmo->SetBackGround(m_backGround);
-	pAmmo->SetEffectControl(m_EffectControl);
-	pAmmo->Set(GetBoneWorldMat(GunBone::Case), GetBoneWorldMat(GunBone::CaseVec));
-}
-
-void Gun::AddBullet() noexcept {
-	for (int loop = 0; loop < 8; ++loop) {
-		auto* pBullet = ObjectPool::Instance()->AcquireOrCreate<Bullet>(ObjectType::Bullet, "");
-		pBullet->SetBackGround(m_backGround);
-		pBullet->SetEffectControl(m_EffectControl);
-		Util::Matrix4x4 Random =
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(Util::GetRandf(3.f))) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(Util::GetRandf(3.f)));
-		pBullet->Set(Random * GetBoneWorldMat(GunBone::Muzzle));
-	}
-}
- 
- 
-================================================== 
-FILE: Obj\Obj.cpp 
-================================================== 
-﻿#include "Obj.h"
- 
- 
-================================================== 
-FILE: Obj\ObjectPool.cpp 
-================================================== 
-﻿#include "ObjectPool.hpp"
-
-const ObjectPool* Util::SingletonBase<ObjectPool>::s_Singleton = nullptr;
- 
- 
-================================================== 
-FILE: Obj\ReferenceChara.cpp 
+FILE: Obj\Chara\ReferenceChara.cpp 
 ================================================== 
 ﻿#include "ReferenceChara.h"
 
@@ -3600,34 +4324,22 @@ void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceChara* pR
  
  
 ================================================== 
-FILE: Obj\Chara.h 
+FILE: Obj\Chara\Chara.h 
 ================================================== 
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
+#include "../../Util/EffekseerEffectHandle.hpp"
+#include "../../Util/MV1.hpp"
+#include "../../Util/Key.hpp"
+#include "../../Game/GameBackGround.hpp"
 
-#include "DxLib.h"
+#include "../ObjBase.h"
+#include "../ObjectPool.hpp"
 
-#include "../Util/MV1.hpp"
-#include "../Util/Key.hpp"
+#include "../Gun.h"
 
-#include "Obj.h"
-#include "Gun.h"
 #include "CharaMotion.h"
-
 #include "CharaEnum.h"
 #include "Event.hpp"
-#include "ObjectPool.hpp"
-#include "../Game/GameBackGround.hpp"
-#include "../Util/EffekseerEffectHandle.hpp"
 
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
@@ -3668,7 +4380,6 @@ private:
 	float m_FrontInput = 0.f, m_SideInput = 0.f;
 	Util::VECTOR3D m_LocalVec{};
 	Util::VECTOR3D m_BottomVec{};
-	Util::VECTOR3D m_Pos{};
 	Util::VECTOR3D m_MoveVector{};
 	Util::VECTOR3D m_MoveVectorReal{};
 
@@ -3787,8 +4498,7 @@ public:
 		this->m_SendShakePower = power;
 	}
 public:
-	void OnSpawn() noexcept override {
-	}
+	void OnSpawn() noexcept override {}
 	void OnRelease() noexcept override {
 		ObjectPool::Instance()->Sub(m_pGun);
 		m_pGun = nullptr;
@@ -3796,6 +4506,7 @@ public:
 public:
 	void InitEditor() noexcept;
 	void Init() noexcept;
+	void LoadSub() noexcept override {}
 	void Update() noexcept override;
 
 	void Draw() const noexcept override {
@@ -3807,7 +4518,7 @@ public:
  
  
 ================================================== 
-FILE: Obj\CharaEnum.h 
+FILE: Obj\Chara\CharaEnum.h 
 ================================================== 
 ﻿#pragma once
 
@@ -3917,22 +4628,10 @@ static constexpr const char* CharaBoneName[static_cast<size_t>(CharaBone::Max)] 
  
  
 ================================================== 
-FILE: Obj\CharaMotion.h 
+FILE: Obj\Chara\CharaMotion.h 
 ================================================== 
 ﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
-
-#include "DxLib.h"
-#include "../Util/MV1.hpp"
+#include "../../Util/MV1.hpp"
 
 //ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd","ポンプアクショ","ポンプアクショ");
 //ReplaceVmdBoneName("data/Model/Mod870/model000.vmd", "data/Model/Mod870/model000.vmd", "ローディングカ", "ローディングカ");
@@ -4693,345 +5392,10 @@ public:
  
  
 ================================================== 
-FILE: Obj\Gun.h 
+FILE: Obj\Chara\ReferenceChara.h 
 ================================================== 
 ﻿#pragma once
-
-#include "CharaMotion.h"
-#include "Obj.h"
-#include "../Game/GameBackGround.hpp"
-#include "ObjectPool.hpp"
-#include "../Util/EffekseerEffectHandle.hpp"
-
-// 銃モデルのボーン・アタッチメント識別子
-enum class GunBone {
-	Center,
-	LeftHandPos, LeftHandZVec, LeftHandYVec, EyePosLeft,   // 左手グリップ位置・向き、左目ADS位置
-	RightHandPos, RightHandZVec, RightHandYVec, EyePosRight, // 右手グリップ位置・向き、右目ADS位置
-	EyePos, Muzzle, Case, CaseVec, MagWel, MagIn,			// 照準、銃口、排莢口、マガジン位置
-
-	Pomp,
-	Roading,
-
-	Max,
-};
-// GunBoneに対応するPMXモデル上のボーン名
-static constexpr const char* GunBoneName[static_cast<size_t>(GunBone::Max)] = {
-	"センター",
-	"lefthand", "lefthand_zvec", "lefthand_yvec", "EyePosLeft",
-	"righthand", "righthand_zvec", "righthand_yvec", "EyePosRight",
-	"EyePos", "muzzle", "cart", "cartvec", "magpos", "mag2",
-
-	"ポンプアクショ",
-	"ローディングカ",
-};
-
-// 弾モデルのボーン・アタッチメント識別子
-enum class AmmoBone {
-	Center,
-	nose,
-	Max,
-};
-// AmmoBoneに対応するPMXモデル上のボーン名
-static constexpr const char* AmmoBoneName[static_cast<size_t>(AmmoBone::Max)] = {
-	"センター",
-	"nose",
-};
-
-// 弾薬・空薬莢モデルクラス
-class EmptyAmmo : public ModelBase <AmmoBone> {
-	float	m_Timer{};
-	Util::VECTOR3D	m_RotAxis;
-	Util::VECTOR3D	m_Vec;
-	BackGround* m_backGround{};
-	Util::EffectControl* m_EffectControl{};
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
-public:
-	ObjectType GetObjectType() const noexcept override { return ObjectType::EmptyAmmo; }
-public:
-	void Set(const Util::Matrix4x4& CartMat, const Util::Matrix4x4& CartVecMat) {
-		model.SetMatrix(CartMat);
-		m_Vec = (CartVecMat.pos() - CartMat.pos()).normalized() * 20.f / 60.f;
-		m_RotAxis = Util::VECTOR3D::Cross(m_Vec, CartMat.zvec()).normalized();
-		m_Timer = 3.f;
-		m_EffectControl->SetOnce((Util::EffectControl::EffectID)Effect::ef_smokeline, GetBoneWorldMat(AmmoBone::nose).pos(), m_Vec.normalized(), 0.1f * Scale3DRate);
-	}
-	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
-	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
-public:
-	void Update() noexcept override {
-		auto Mat = model.GetMatrix();
-		{
-			m_Vec.y -= GravAccel;
-			Util::VECTOR3D PosBase = Mat.pos();
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 1) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				auto Ret = cols.first->CollCheck_Line(PosBase, PosBase + m_Vec);
-				if (Ret.HitFlag == TRUE) {
-					PosBase = Ret.HitPosition;
-					m_Vec = Util::VECTOR3D::Reflect(m_Vec, Ret.Normal) * 0.5f;
-					if (m_backGround && PosBase.y <= 0.58f) {
-						m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
-					}
-				}
-			}
-			Mat = Mat.rotation() * Util::Matrix4x4::Mtrans(PosBase);
-		}
-		Mat =
-			Util::Matrix4x4::RotAxis(m_RotAxis, Util::deg2rad(300.f / 60.f)) *
-			Mat *
-			Util::Matrix4x4::Mtrans(m_Vec);
-		model.SetMatrix(Mat);
-
-		m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_smokeline, GetBoneWorldMat(AmmoBone::nose).pos());
-
-		m_Timer -= 1.f / 60.f;
-		if (m_Timer <= 0.f) {
-			ObjectPool::Instance()->Sub(this);
-		}
-	}
-};
-class AnimAmmo : public ModelBase <AmmoBone> {
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(AmmoBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return AmmoBoneName[targetId]; }
-public:
-	ObjectType GetObjectType() const noexcept override { return ObjectType::AnimAmmo; }
-public:
-	void Update() noexcept override {}
-};
-// 銃モデルクラス（グリップ位置・姿勢からの手首IKターゲット行列算出を担当）
-class Gun : public ModelBase<GunBone> {
-	BackGround* m_backGround{};
-	Util::EffectControl* m_EffectControl{};
-private:
-	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(GunBone::Max); }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return GunBoneName[targetId]; }
-public:
-	ObjectType GetObjectType() const noexcept override { return ObjectType::Gun; }
-public:
-	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
-	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
-public:
-	// 銃側の左手グリップ基準点・方向ベクトルから左手首のIK目標行列を算出
-	Util::Matrix4x4 CalcLeftHandGripMat() const noexcept {
-		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::LeftHandPos).pos();
-		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::LeftHandYVec).pos() - handPos;
-		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::LeftHandZVec).pos() - handPos;
-		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(45)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))) *
-			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
-	}
-	// 銃側の右手グリップ基準点・方向ベクトルから右手首のIK目標行列を算出
-	Util::Matrix4x4 CalcRightHandGripMat() const noexcept {
-		Util::VECTOR3D handPos = GetBoneWorldMat(GunBone::RightHandPos).pos();
-		Util::VECTOR3D handYVec = GetBoneWorldMat(GunBone::RightHandYVec).pos() - handPos;
-		Util::VECTOR3D handZVec = GetBoneWorldMat(GunBone::RightHandZVec).pos() - handPos;
-		return (Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(-45)) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(-90))) *
-			Util::Matrix4x4::Axis1(handYVec.normalized(), handZVec.normalized() * -1.f, handPos);
-	}
-public:
-	void AddCart() noexcept;
-	void AddBullet() noexcept;
-public:
-	void Update() noexcept override {}
-};
-
-class Bullet : public ModelBase <size_t> {
-	float	m_Timer{};
-	Util::VECTOR3D	m_PrevPoint;
-	Util::VECTOR3D	m_Point;
-	Util::VECTOR3D	m_Vec;
-	BackGround* m_backGround{};
-	Util::EffectControl* m_EffectControl{};
-private:
-	size_t GetBoneNum() const noexcept override { return 0; }
-	const char* GetBoneNameStr(size_t targetId) const noexcept override { return nullptr; }
-public:
-	ObjectType GetObjectType() const noexcept override { return ObjectType::Bullet; }
-public:
-	void Set(const Util::Matrix4x4& Mat) {
-		m_Vec = Mat.zvec2() * ((340.f * Scale3DRate) / 60.f);
-		m_Timer = 3.f;
-		m_PrevPoint = Mat.pos();
-		m_Point = Mat.pos();
-
-		float Diameter = 0.00762f * Scale3DRate;
-		m_EffectControl->SetOnce((Util::EffectControl::EffectID)Effect::ef_bulletline, m_Point, m_Vec.normalized(), 0.1f * Scale3DRate);
-	}
-	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
-	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
-public:
-	void Update() noexcept override {
-		m_PrevPoint = m_Point;
-		{
-			m_Vec.y -= GravAccel;
-			Util::VECTOR3D PosBase = m_Point;
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 1) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				auto Ret = cols.first->CollCheck_Line(PosBase, PosBase + m_Vec);
-				if (Ret.HitFlag == TRUE) {
-					PosBase = Ret.HitPosition;
-					m_Timer = 0.f;//終わらせる
-					if (m_backGround && PosBase.y <= 0.58f) {
-						m_backGround->waveTex.AddWave(PosBase, 1.f, 1.f);
-					}
-					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, m_Point, Ret.Normal, 0.1f * Scale3DRate);
-				}
-			}
-			m_Point = PosBase;
-			m_Point += m_Vec;
-		}
-		m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_bulletline, m_Point);
-
-		m_Timer -= 1.f / 60.f;
-
-		if (m_Timer <= 0.f) {
-			ObjectPool::Instance()->Sub(this);
-		}
-	}
-	void Draw() const noexcept override {
-		if (m_IsActive) {
-		}
-	}
-};
- 
- 
-================================================== 
-FILE: Obj\Obj.h 
-================================================== 
-﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
-
-#include "DxLib.h"
-#include "../Util/MV1.hpp"
-
-#include "CharaMotion.h"
-
-enum class ObjectType {
-	Chara,
-	Gun,
-	AnimAmmo,
-	EmptyAmmo,
-	Bullet,
-	Max,
-};
-
-class IModelBase {
-protected:
-	bool		m_IsActive{ false };
-	std::string	m_FilePath;
-public:
-	virtual ~IModelBase() = default;
-protected:
-	virtual size_t GetBoneNum() const noexcept = 0;
-	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
-public:
-	virtual ObjectType GetObjectType() const noexcept = 0;
-
-	virtual void OnSpawn() noexcept {}
-	virtual void OnRelease() noexcept {}
-
-	virtual void Update() noexcept = 0;
-	virtual void Draw() const noexcept = 0;
-public:
-	void SetActive(bool value) noexcept { m_IsActive = value; }
-public:
-	const auto& GetIsActive() const noexcept { return m_IsActive; }
-	const auto& GetFilePath() const noexcept { return m_FilePath; }
-};
-
-// MV1モデルとボーン配列を管理する共通基底クラス
-template<class BoneT>
-class ModelBase : public IModelBase {
-public:
-	Util::MV1 model;
-	std::vector<Util::BoneInfo> m_BoneInfo;
-public:
-	// ボーン名からenumインデックス（m_BoneInfoの添字）を逆引き
-	int FindBoneIndexByName(const std::string& name) const noexcept {
-		int frameId = model.FindFrameByName(name);
-		if (frameId == -1) return -1;
-		for (size_t loop = 0; loop < m_BoneInfo.size(); ++loop) {
-			if (m_BoneInfo[loop].boneId == frameId) return static_cast<int>(loop);
-		}
-		return -1;
-	}
-	const Util::BoneInfo& GetBoneInfo(BoneT bone) const noexcept { return m_BoneInfo[static_cast<size_t>(bone)]; }
-	std::string GetBoneName(BoneT bone) const noexcept { return model.GetFrameName(GetBoneInfo(bone).boneId); }
-	Util::Matrix4x4 GetBoneLocalMat(BoneT bone) const noexcept { return model.GetFrameLocalMatrix(GetBoneInfo(bone).boneId); }
-	Util::Matrix4x4 GetBoneWorldMat(BoneT bone) const noexcept { return model.GetFrameLocalWorldMatrix(GetBoneInfo(bone).boneId); }
-	void SetBoneLocalMatrix(BoneT bone, const Util::Matrix4x4& mat) const noexcept { model.SetFrameLocalMatrix(GetBoneInfo(bone).boneId, mat); }
-	void ResetBoneLocalMatrix(BoneT bone) const noexcept { model.ResetFrameUserLocalMatrix(GetBoneInfo(bone).boneId); }
-
-	// モデルのロードと定義済みボーンのID・初期行列のキャッシュ
-	void Load(const char* filePath) {
-		m_FilePath = filePath;
-		if(m_FilePath=="") { return; }
-		Util::MV1::Load(m_FilePath, &model);
-		if (!model.IsActive()) { return; }
-		Util::MV1::SetAnime(&model, model);
-
-		size_t num = GetBoneNum();
-		if (num > 0 && GetBoneNameStr(0)) {
-			m_BoneInfo.resize(num);
-			for (size_t loop = 0; loop < num; ++loop) {
-				BoneT bone = static_cast<BoneT>(loop);
-				m_BoneInfo[loop].boneId = model.FindFrameByName(GetBoneNameStr(loop));
-				if (m_BoneInfo[loop].boneId != -1) {
-					m_BoneInfo[loop].localMat = GetBoneLocalMat(bone);
-					m_BoneInfo[loop].worldMat = GetBoneWorldMat(bone);
-				}
-			}
-		}
-	}
-
-	// 標準的な描画処理（必要に応じて派生クラスで上書き可能）
-	void Draw() const noexcept override {
-		if (m_IsActive) {
-			model.DrawModel();
-		}
-	}
-};
- 
- 
-================================================== 
-FILE: Obj\ReferenceChara.h 
-================================================== 
-﻿#pragma once
-#define NOMINMAX
-#include <string>
-#include <vector>
-#include <array>
-#include <cmath>
-#include <algorithm>
-#include <fstream>
-#include <format>
-#include <sstream>
-#include <cstring>
-
-#include "DxLib.h"
-
-#include "../Util/MV1.hpp"
-#include "../Util/Key.hpp"
-
-#include "Obj.h"
-#include "CharaMotion.h"
-
+#include "../ObjBase.h"
 #include "Chara.h"
 
 // 参照用リグキャラクター（アニメーションベイクや外部親・銃基準位置の計算に使用）
@@ -5067,6 +5431,7 @@ public:
 
 	float ReferenceMaxTime() const noexcept { return model.GetAnim(0).GetTotalTime(); }
 public:
+	void LoadSub() noexcept override {}
 	void Update() noexcept override {}
 };
 
@@ -5077,7 +5442,7 @@ static void BakeArmIk(CharaMotion* pCharaMotion, const Chara& chara, ReferenceCh
  
  
 ================================================== 
-FILE: Obj\Event.hpp 
+FILE: Obj\Chara\Event.hpp 
 ================================================== 
 ﻿#pragma once
 
@@ -5150,144 +5515,6 @@ public:
 public:
 	void Update(Chara* pChara);
 }; 
- 
-================================================== 
-FILE: Obj\ObjectPool.hpp 
-================================================== 
-﻿#pragma once
-
-#pragma warning(disable:4464)
-#pragma warning(disable:4514)
-#pragma warning(disable:4668)
-#pragma warning(disable:4710)
-#pragma warning(disable:4711)
-#pragma warning(disable:5039)
-
-#include <array>
-#include <memory>
-#include <string>
-#include <type_traits>
-#include "../Util/Util.hpp"
-#include "Obj.h"
-
-class ObjectPool : public Util::SingletonBase<ObjectPool> {
-private:
-	friend class Util::SingletonBase<ObjectPool>;
-public:
-	static constexpr size_t MaxPoolSize = 64;
-private:
-	std::array<std::unique_ptr<IModelBase>, MaxPoolSize> m_Pool{};
-private:
-	ObjectPool(void) noexcept = default;
-	ObjectPool(const ObjectPool&) = delete;
-	ObjectPool(ObjectPool&&) = delete;
-	ObjectPool& operator=(const ObjectPool&) = delete;
-	ObjectPool& operator=(ObjectPool&&) = delete;
-	virtual ~ObjectPool(void) noexcept {
-		Clear();
-	}
-public:
-	IModelBase* Acquire(ObjectType type, const std::string& filePath) noexcept {
-		for (auto& obj : this->m_Pool) {
-			if (!obj) { continue; }
-			if (obj->GetIsActive()) { continue; }
-			if (obj->GetObjectType() != type) { continue; }
-			if (obj->GetFilePath() != filePath) { continue; }
-
-			obj->SetActive(true);
-			obj->OnSpawn();
-			return obj.get();
-		}
-		return nullptr; // 空きがない
-	}
-
-	// 2. 取得を試み、空きがなければ自動で新規生成・ロードして登録する便利テンプレート関数
-	// ※ ModelT は IModelBase を継承し、Load(const char*) を持つクラスを想定
-	template<class ModelT>
-	ModelT* AcquireOrCreate(ObjectType type, const std::string& filePath) {
-		static_assert(std::is_base_of_v<IModelBase, ModelT>, "ModelT must derive from IModelBase");
-
-		// すでにプールに未使用のものがあればそれを返す
-		if (auto* existing = Acquire(type, filePath)) {
-			return static_cast<ModelT*>(existing);
-		}
-
-		// なければ空きスロットを探して新規作成
-		for (auto& slot : this->m_Pool) {
-			if (slot) { continue; }
-
-			auto newObj = std::make_unique<ModelT>();
-			newObj->Load(filePath.c_str());
-			newObj->SetActive(true);
-			newObj->OnSpawn();
-
-			ModelT* rawPtr = newObj.get();
-			slot = std::move(newObj);
-			return (ModelT*)slot.get();
-		}
-
-		return nullptr; // プールが満杯（MaxPoolSize到達）
-	}
-
-	// 外部で生成済みのインスタンスをプールに登録する場合
-	IModelBase* Add(std::unique_ptr<IModelBase> model, bool activate = true) noexcept {
-		if (!model) { return nullptr; }
-		for (auto& slot : this->m_Pool) {
-			if (slot) { continue; }
-			model->SetActive(activate);
-			if (activate) {
-				model->OnSpawn();
-			}
-			slot = std::move(model);
-			return slot.get();
-		}
-		return nullptr;
-	}
-
-	void Sub(IModelBase* target) noexcept {
-		if (!target || !target->GetIsActive()) { return; }
-		target->OnRelease();
-		target->SetActive(false);
-	}
-
-	void Clear() noexcept {
-		for (auto& obj : this->m_Pool) {
-			if (obj && obj->GetIsActive()) {
-				obj->OnRelease();
-			}
-			obj.reset();
-		}
-	}
-
-public:
-	void Update(void) noexcept {
-		for (auto& obj : this->m_Pool) {
-			if (obj && obj->GetIsActive()) {
-				obj->Update();
-			}
-		}
-	}
-
-	void Draw(void) const noexcept {
-		for (auto& obj : this->m_Pool) {
-			if (obj && obj->GetIsActive()) {
-				obj->Draw();
-			}
-		}
-	}
-
-	// デバッグ用：現在使用中のオブジェクト数を取得
-	size_t GetActiveCount() const noexcept {
-		size_t count = 0;
-		for (const auto& obj : this->m_Pool) {
-			if (obj && obj->GetIsActive()) {
-				++count;
-			}
-		}
-		return count;
-	}
-};
- 
  
 ================================================== 
 FILE: Util\Algorithm.cpp 
@@ -6419,8 +6646,21 @@ FILE: Util\Util.cpp
 #pragma warning(disable:5259)
 #include "Util.hpp"
 
+#include "../Obj/BreakableObject.h"
+
 const Util::CollisionStack* Util::SingletonBase<Util::CollisionStack>::s_Singleton = nullptr;
- 
+const Util::BreakableObjectStack* Util::SingletonBase<Util::BreakableObjectStack>::s_Singleton = nullptr;
+
+
+void Util::BreakableObjectStack::Update() noexcept {
+	for (size_t loop = 0; loop < this->m_Pools.size(); ++loop) {
+		auto& p = this->m_Pools.at(loop);
+		if (!p || !p->GetIsActive()) {
+			this->m_Pools.erase(this->m_Pools.begin() + loop);
+			--loop;
+		}
+	}
+} 
  
 ================================================== 
 FILE: Util\Algorithm.hpp 
@@ -7242,7 +7482,266 @@ namespace Util {
 		}
 		return 1.f;
 	}
-} 
+}
+
+namespace Util {
+	struct ChairOBB {
+		Matrix4x4 mat{};
+		VECTOR3D minPos{};     // ローカル最小座標
+		VECTOR3D maxPos{};     // ローカル最大座標
+		float  mass{};       // 質量（0.0fで固定）
+
+		// ローカル中心座標を取得
+		VECTOR3D GetLocalCenter() const noexcept {
+			return (maxPos + minPos) * 0.5f;
+		}
+		// 半サイズを取得
+		VECTOR3D GetHalfSize() const noexcept {
+			return (maxPos - minPos) * 0.5f;
+		}
+		// OBBのワールド中心座標を取得
+		VECTOR3D GetWorldCenter() const noexcept {
+			return Matrix4x4::Vtrans(GetLocalCenter(), mat);
+		}
+		// OBBのワールド中心を指定座標へ移動（モデル原点座標を逆算して更新）
+		void SetWorldCenter(const VECTOR3D& newWorldCenter) noexcept {
+			VECTOR3D worldOffset = Matrix4x4::Vtrans(GetLocalCenter(), mat.rotation());
+			mat = mat.rotation() * Matrix4x4::Mtrans(newWorldCenter - worldOffset);
+		}
+	};
+
+	struct Character {
+		VECTOR3D prevPos{};    // 1フレーム前の座標
+		VECTOR3D pos{};        // 現在の座標
+		float  radius{};     // 半径
+		float  height{};     // 高さ
+		float  mass{};       // 質量
+	};
+
+	// スラブ法：ローカル線分(p0 -> p1)と拡張AABBの交差比率 t (0.0~1.0) を求める
+	static bool IntersectSegmentExpandedAABB(
+		const VECTOR3D& p0, const VECTOR3D& p1,
+		const VECTOR3D& minPos, const VECTOR3D& maxPos, float radius,
+		float& outT)
+	{
+		VECTOR3D d = p1 - p0;
+		// キャラの半径分だけAABBを拡張して擬似的にスイープ判定を行う
+		VECTOR3D minB = minPos - VECTOR3D::vget(radius, radius, radius);
+		VECTOR3D maxB = maxPos + VECTOR3D::vget(radius, radius, radius);
+
+		float tMin = 0.0f;
+		float tMax = 1.0f;
+
+		float p0Arr[3] = { p0.x, p0.y, p0.z };
+		float dArr[3] = { d.x,  d.y,  d.z };
+		float minArr[3] = { minB.x, minB.y, minB.z };
+		float maxArr[3] = { maxB.x, maxB.y, maxB.z };
+
+		for (int i = 0; i < 3; ++i) {
+			if (std::abs(dArr[i]) < 1e-6f) {
+				if (p0Arr[i] < minArr[i] || p0Arr[i] > maxArr[i]) return false;
+			}
+			else {
+				float ood = 1.0f / dArr[i];
+				float t1 = (minArr[i] - p0Arr[i]) * ood;
+				float t2 = (maxArr[i] - p0Arr[i]) * ood;
+				if (t1 > t2) std::swap(t1, t2);
+				tMin = std::max(tMin, t1);
+				tMax = std::min(tMax, t2);
+				if (tMin > tMax) return false;
+			}
+		}
+
+		// すでにボックス内部にいる・接触している状態（tMin == 0.0f）では引き戻しを行わない
+		if (tMin <= 0.0f || tMin > 1.0f) return false;
+
+		outT = tMin;
+		return true;
+	}
+
+	// 1フレーム移動直線を加味したキャラ vs 椅子(OBB) 押し合い関数
+	static bool ResolveCharChairSweptCollision(Character& chara, ChairOBB& chair) {
+		Matrix4x4 matWorld = chair.mat;
+		Matrix4x4 matInv = matWorld.inverse();
+
+		VECTOR3D offset = VECTOR3D::up() * (chara.height * 0.5f);
+		VECTOR3D moveVec = chara.pos - chara.prevPos;
+
+		// 1. 移動線分が拡張AABBを貫通しているかチェック（すり抜け防止）
+		if (moveVec.sqrMagnitude() > 1e-4f) {
+			VECTOR3D localPrev = Matrix4x4::Vtrans(chara.prevPos + offset, matInv);
+			VECTOR3D localCurr = Matrix4x4::Vtrans(chara.pos + offset, matInv);
+			float hitT = 1.0f;
+			if (IntersectSegmentExpandedAABB(localPrev, localCurr, chair.minPos, chair.maxPos, chara.radius, hitT)) {
+				// 貫通していた場合、衝突した瞬間(hitT)の座標へキャラを戻す
+				chara.pos = chara.prevPos + moveVec * hitT;
+			}
+		}
+
+		// 2. 補正後の現在座標で正確な最近接点とめり込み量を計算
+		VECTOR3D localCurr = Matrix4x4::Vtrans(chara.pos + offset, matInv);
+		VECTOR3D closestLocal;
+		closestLocal.x = std::clamp(localCurr.x, chair.minPos.x, chair.maxPos.x);
+		closestLocal.y = std::clamp(localCurr.y, chair.minPos.y, chair.maxPos.y);
+		closestLocal.z = std::clamp(localCurr.z, chair.minPos.z, chair.maxPos.z);
+
+		VECTOR3D diffLocal = localCurr - closestLocal;
+		float distSq = diffLocal.sqrMagnitude();
+
+		if (distSq >= chara.radius * chara.radius) {
+			return false;
+		}
+
+		float dist = std::sqrt(distSq);
+		VECTOR3D pushDirLocal;
+		float penetration = 0.0f;
+
+		if (dist > 0.0001f) {
+			pushDirLocal = diffLocal * (1.0f / dist);
+			penetration = chara.radius - dist;
+		}
+		else {
+			VECTOR3D localCenter = chair.GetLocalCenter();
+			VECTOR3D halfSize = chair.GetHalfSize();
+			float dx = halfSize.x - std::abs(localCurr.x - localCenter.x);
+			float dz = halfSize.z - std::abs(localCurr.z - localCenter.z);
+			if (dx < dz) {
+				pushDirLocal = VECTOR3D::right() * ((localCurr.x >= localCenter.x) ? 1.0f : -1.0f);
+				penetration = dx + chara.radius;
+			}
+			else {
+				pushDirLocal = VECTOR3D::forward() * ((localCurr.z >= localCenter.z) ? 1.0f : -1.0f);
+				penetration = dz + chara.radius;
+			}
+		}
+
+		VECTOR3D pushDirWorld = Matrix4x4::Vtrans(pushDirLocal, matWorld.rotation());
+		pushDirWorld.y = 0.0f;
+		if (pushDirWorld.sqrMagnitude() < 0.0001f) return false;
+		pushDirWorld = pushDirWorld.normalized();
+
+		// 3. 質量比で双方を押し戻す
+		if (chair.mass <= 0.0f) {
+			chara.pos = chara.pos + pushDirWorld * penetration;
+		}
+		else {
+			float totalMass = chara.mass + chair.mass;
+			float charRatio = chair.mass / totalMass;
+			float chairRatio = chara.mass / totalMass;
+
+			chara.pos = chara.pos + pushDirWorld * (penetration * charRatio);
+			chair.SetWorldCenter(chair.GetWorldCenter() - pushDirWorld * (penetration * chairRatio));
+		}
+
+		return true;
+	}
+
+	// OBB同士の衝突判定と押し戻し（最小貫通ベクトル法）
+	static bool ResolveOBBCollision(ChairOBB& a, ChairOBB& b) {
+		// 両方とも固定オブジェクトなら計算不要
+		if (a.mass <= 0.0f && b.mass <= 0.0f) return false;
+
+		Matrix4x4 matA = a.mat;
+		Matrix4x4 matB = b.mat;
+
+		// 各OBBのローカル軸（正規化済み）を取得
+		VECTOR3D axisA[3] = {
+			VECTOR3D::vget(matA.get().m[0][0], matA.get().m[0][1], matA.get().m[0][2]).normalized(),
+			VECTOR3D::vget(matA.get().m[1][0], matA.get().m[1][1], matA.get().m[1][2]).normalized(),
+			VECTOR3D::vget(matA.get().m[2][0], matA.get().m[2][1], matA.get().m[2][2]).normalized()
+		};
+		VECTOR3D axisB[3] = {
+			VECTOR3D::vget(matB.get().m[0][0], matB.get().m[0][1], matB.get().m[0][2]).normalized(),
+			VECTOR3D::vget(matB.get().m[1][0], matB.get().m[1][1], matB.get().m[1][2]).normalized(),
+			VECTOR3D::vget(matB.get().m[2][0], matB.get().m[2][1], matB.get().m[2][2]).normalized()
+		};
+
+		VECTOR3D halfA = a.GetHalfSize();
+		VECTOR3D halfB = b.GetHalfSize();
+		float extA[3] = { halfA.x, halfA.y, halfA.z };
+		float extB[3] = { halfB.x, halfB.y, halfB.z };
+
+		VECTOR3D centerA = a.GetWorldCenter();
+		VECTOR3D centerB = b.GetWorldCenter();
+		VECTOR3D diff = centerB - centerA;
+
+		float minPenetration = FLT_MAX;
+		VECTOR3D bestAxis = VECTOR3D::zero();
+
+		// テストする15本の分離軸リストを作成
+		VECTOR3D testAxes[15];
+		int axisCount = 0;
+		for (int i = 0; i < 3; ++i) testAxes[axisCount++] = axisA[i];
+		for (int i = 0; i < 3; ++i) testAxes[axisCount++] = axisB[i];
+		for (int i = 0; i < 3; ++i) {
+			for (int j = 0; j < 3; ++j) {
+				VECTOR3D cross = VECTOR3D::Cross(axisA[i], axisB[j]);
+				if (cross.sqrMagnitude() > 1e-6f) { // 平行な軸の外積は除外
+					testAxes[axisCount++] = cross.normalized();
+				}
+			}
+		}
+
+		// すべての軸で投影の重なりをチェック
+		for (int i = 0; i < axisCount; ++i) {
+			VECTOR3D axis = testAxes[i];
+
+			// 中心間距離の投影
+			float distance = std::abs(VECTOR3D::Dot(diff, axis));
+
+			// OBB A と OBB B の投影半径
+			float rA = extA[0] * std::abs(VECTOR3D::Dot(axisA[0], axis)) +
+				extA[1] * std::abs(VECTOR3D::Dot(axisA[1], axis)) +
+				extA[2] * std::abs(VECTOR3D::Dot(axisA[2], axis));
+
+			float rB = extB[0] * std::abs(VECTOR3D::Dot(axisB[0], axis)) +
+				extB[1] * std::abs(VECTOR3D::Dot(axisB[1], axis)) +
+				extB[2] * std::abs(VECTOR3D::Dot(axisB[2], axis));
+
+			float penetration = (rA + rB) - distance;
+
+			// 1つでも隙間があれば衝突していない
+			if (penetration <= 0.0f) {
+				return false;
+			}
+
+			// 最もめり込みが浅い軸を記録
+			if (penetration < minPenetration) {
+				minPenetration = penetration;
+				bestAxis = axis;
+			}
+		}
+
+		// 押し出し方向を A -> B の向きに揃える
+		if (VECTOR3D::Dot(diff, bestAxis) < 0.0f) {
+			bestAxis = bestAxis * -1.0f;
+		}
+
+		// 床へのめり込み防止のため水平面（XZ）のみに押し出す場合
+		bestAxis.y = 0.0f;
+		if (bestAxis.sqrMagnitude() < 1e-6f) return false;
+		bestAxis = bestAxis.normalized();
+
+		// 質量比で双方を押し戻す
+		if (a.mass <= 0.0f) {
+			b.SetWorldCenter(centerB + bestAxis * minPenetration);
+		}
+		else if (b.mass <= 0.0f) {
+			a.SetWorldCenter(centerA - bestAxis * minPenetration);
+		}
+		else {
+			float totalMass = a.mass + b.mass;
+			float ratioA = b.mass / totalMass;
+			float ratioB = a.mass / totalMass;
+
+			a.SetWorldCenter(centerA - bestAxis * (minPenetration * ratioA));
+			b.SetWorldCenter(centerB + bestAxis * (minPenetration * ratioB));
+		}
+
+		return true;
+	}
+}
+ 
  
 ================================================== 
 FILE: Util\Camera.hpp 
@@ -7380,13 +7879,11 @@ enum class Effect {
 	ef_gndsmoke,		// 地面ヒット
 	ef_fire2,			// 発砲炎
 	ef_hitblood,		// 血しぶき
-	ef_greexp,			// グレ爆発
-	ef_dust,			// まわりの埃
-	ef_break,			// ブロック破壊
-	ef_shotdust,		// 発砲時の煙
-	ef_rocket,
-	ef_bulletline,
 	ef_smokeline,
+	ef_dust,			// まわりの埃
+	ef_bulletline,
+	ef_shotdust,		// 発砲時に漏れる煙
+	ef_watersmoke,
 };
 
 namespace Util {
@@ -11783,6 +12280,8 @@ public:
 	}
 };
 
+class BreakableObject;
+
 namespace Util {
 	class MV1;
 	class CollisionStack : public Util::SingletonBase<CollisionStack> {
@@ -11808,6 +12307,31 @@ namespace Util {
 			this->m_Pools.back().first = pCol;
 			this->m_Pools.back().second = Level;
 		}
+	};
+	class BreakableObjectStack : public Util::SingletonBase<BreakableObjectStack> {
+	private:
+		friend class Util::SingletonBase<BreakableObjectStack>;
+	public:
+	private:
+		std::vector<BreakableObject*>	m_Pools;
+	private:
+		BreakableObjectStack(void) noexcept { Reset(); }
+		BreakableObjectStack(const BreakableObjectStack&) = delete;
+		BreakableObjectStack(BreakableObjectStack&&) = delete;
+		BreakableObjectStack& operator=(const BreakableObjectStack&) = delete;
+		BreakableObjectStack& operator=(BreakableObjectStack&&) = delete;
+	public:
+		auto& GetList() { return this->m_Pools; }
+	public:
+		void Reset() noexcept {
+			m_Pools.clear();
+		}
+		void Add(BreakableObject* pCol) noexcept {
+			this->m_Pools.emplace_back();
+			this->m_Pools.back() = pCol;
+		}
+	public:
+		void Update() noexcept;
 	};
 } 
  
