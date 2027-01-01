@@ -49,6 +49,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			Util::BreakableObjectStack::Instance()->Update();
 			scene->Update();
 			UpdateEffekseer3D();
+			PostPassParts->UpdateDecal();
 		}
 		//描画
 #if EDITOR

@@ -1905,7 +1905,7 @@ public:
 		m_pChara->SetBackGround(m_backGround.get());
 		m_pChara->SetEffectControl(&m_Effect);
 
-		decal.Load("data/sun_glare.png");
+		decal.Load("data/HitGround.png");
 	}
 	void StartUpdate() override {
 		m_Effect.Init();				//
@@ -1937,7 +1937,10 @@ public:
 
 		Util::PostPassEffect::DecalParam param;
 		param.pDecal = &decal;
-		param.WorldMat = Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(1.f, 1.f, 1.f)) * Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 0.f));
+		param.WorldMat = 
+			Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(0.1f, 0.1f, 1.0f) * Scale3DRate) *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(90.0f)) *
+			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.0f, 0.0f, 0.0f));
 		param.color = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
 		PostPassParts->AddDecalParam(param);
 	}
@@ -3784,7 +3787,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 		}
 		Util::Easing(&LFootPointReal, DirMat, 0.75f);
-		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
+		CalcIK(&model, GetBoneLocalMat(CharaBone::LeftLeg1).zvec2(),
 			GetBoneInfo(CharaBone::LeftLeg1),
 			GetBoneInfo(CharaBone::LeftLeg2),
 			GetBoneInfo(CharaBone::LeftLeg3),
@@ -3838,7 +3841,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 		}
 		Util::Easing(&RFootPointReal, DirMat, 0.75f);
-		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
+		CalcIK(&model, GetBoneLocalMat(CharaBone::RightLeg1).zvec2(),
 			GetBoneInfo(CharaBone::RightLeg1),
 			GetBoneInfo(CharaBone::RightLeg2),
 			GetBoneInfo(CharaBone::RightLeg3),
@@ -6066,25 +6069,33 @@ namespace Util {
 			auto* PostPassParts = PostPassEffect::Instance();
 			int xsize = kWindowWidth;
 			int ysize = kWindowHeight;
+
+			TargetGraph->SetDraw_Screen(false);
+			DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+
+			const auto invView = PostPassParts->GetCameraInfo().GetViewMatrix().inverse();
+			const auto camPos = PostPassParts->GetCameraInfo().GetCamPos();
+			const float tanHalfFov = std::tan(CameraForDraw.GetCamFov() / 2.0f);
+
 			for (auto& d : PostPassParts->GetDecalParamList()) {
-				// 4. 描画先をカラー画面にし、アルファブレンドで上書き合成
-				TargetGraph->SetDraw_Screen(false);
-				{
-					d->pDecal->SetUseTextureToShader(0);
-					pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
-
-					this->m_Shader.SetDispSize(xsize, ysize);
-					this->m_Shader.SetPixelDecalCB(
-						(PostPassParts->GetCameraInfo().GetViewMatrix() * PostPassParts->GetCameraInfo().GetProjectionMatrix()).inverse(),
-						d->WorldMat.inverse(),
-						PostPassParts->GetCameraInfo().GetCamPos(),
-						d->color);
-					this->m_Shader.Draw();
-
-					SetUseTextureToShader(0, InvalidID);
-					SetUseTextureToShader(1, InvalidID);
-				}
+				Util::VECTOR3D projDir = d->WorldMat.zvec().normalized();
+				d->pDecal->SetUseTextureToShader(0);
+				pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
+				pGbuffer->GetNormalBuffer().SetUseTextureToShader(2);
+				this->m_Shader.SetDispSize(xsize, ysize);
+				this->m_Shader.SetPixelDecalCB(
+					invView,
+					d->WorldMat.inverse(),
+					camPos,
+					d->color);
+				this->m_Shader.SetParam(4, tanHalfFov, projDir.x, projDir.y, projDir.z);
+				this->m_Shader.Draw();
+				SetUseTextureToShader(0, InvalidID);
+				SetUseTextureToShader(1, InvalidID);
+				SetUseTextureToShader(2, InvalidID);
 			}
+
+			DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 		}
 	};
 	class PostPassBloom : public PostPassEffect::PostPassBase {
@@ -12231,6 +12242,13 @@ namespace Util {
 		void		EndDraw(const Camera::Camera3DInfo& CameraForDraw) noexcept {
 			this->m_BufferScreen.SetDraw_Screen(false);
 			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+
+			// 影を落とす前にデカールを表面カラーへ合成する
+			if (this->m_IsActiveGBuffer && this->m_PostPass[0] && this->m_PostPass[0]->IsActive()) {
+				this->m_Gbuffer.GetColorBuffer().GraphFilterBlt(this->m_BufferScreen, DX_GRAPH_FILTER_DOWN_SCALE, 1);
+				this->m_PostPass[0]->SetEffect(&this->m_BufferScreen, &this->m_Gbuffer, CameraForDraw);
+			}
+
 			// 影
 			if (kShadowLevel > 0) {
 				this->m_ShadowDraw->Draw();
@@ -12240,7 +12258,8 @@ namespace Util {
 			// ポストプロセス
 			ScreenBufferPool->FirstUpdate();
 			if (this->m_IsActiveGBuffer) {
-				for (auto& P : this->m_PostPass) {
+				for (size_t loop = 1; loop < this->m_PostPass.size(); ++loop) {
+					auto& P = this->m_PostPass[loop];
 					if (!P) { continue; }
 					if (!P->IsActive()) { continue; }
 					this->m_Gbuffer.GetColorBuffer().GraphFilterBlt(this->m_BufferScreen, DX_GRAPH_FILTER_DOWN_SCALE, 1);

@@ -82,4 +82,6 @@ void BackGround::Load() {
 		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
+
+	decal.Load("data/HitGround.png");
 }

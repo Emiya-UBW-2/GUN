@@ -29,32 +29,72 @@ namespace Util {
 			this->m_Shader.Dispose();
 		}
 		bool		IsActive_Sub(void) noexcept override {
-			auto* PostPassParts = PostPassEffect::Instance();
-			return PostPassParts->GetDecalParamList().size() > 0;
+			return true;
 		}
 		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
 			auto* PostPassParts = PostPassEffect::Instance();
-			int xsize = kWindowWidth;
-			int ysize = kWindowHeight;
-			for (auto& d : PostPassParts->GetDecalParamList()) {
-				TargetGraph->SetDraw_Screen(false);
-				{
-					DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
-					d->pDecal->SetUseTextureToShader(0);
-					pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
-					this->m_Shader.SetDispSize(xsize, ysize);
-					this->m_Shader.SetPixelDecalCB(
-						PostPassParts->GetCameraInfo().GetViewMatrix().inverse(),
-						d->WorldMat.inverse(),
-						PostPassParts->GetCameraInfo().GetCamPos(),
-						d->color);
-					this->m_Shader.SetParam(4, std::tan(CameraForDraw.GetCamFov() / 2.0f), 0.0f, 0.0f, 0.0f);
-					this->m_Shader.Draw();
-					SetUseTextureToShader(0, InvalidID);
-					SetUseTextureToShader(1, InvalidID);
-					DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			bool Hit = false;
+			for (const auto& d : PostPassParts->GetDecalPool()) {
+				if (d.m_IsActive) {
+					Hit = true;
+					break;
 				}
 			}
+			if (!Hit) { return; }
+
+			int xsize = kWindowWidth;
+			int ysize = kWindowHeight;
+
+			TargetGraph->SetDraw_Screen(false);
+			DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+
+			// カリング判定用に3Dカメラ情報をセット
+			CameraForDraw.FlipCamInfo();
+
+			const auto invView = PostPassParts->GetCameraInfo().GetViewMatrix().inverse();
+			const Util::VECTOR3D camPos = PostPassParts->GetCameraInfo().GetCamPos();
+			const float tanHalfFov = std::tan(CameraForDraw.GetCamFov() / 2.0f);
+			constexpr float kMaxDrawDist = 10.0f * Scale3DRate; // 35m以上離れた弾痕は描画しない
+
+			for (const auto& d : PostPassParts->GetDecalPool()) {
+				if (!d.m_IsActive || !d.pDecal) continue;
+
+				// 1. 距離カリング
+				float distSq = (d.CenterPos - camPos).sqrMagnitude();
+				if (distSq > kMaxDrawDist * kMaxDrawDist) continue;
+
+				// 2. 視錐台カリング（画面外のデカールは描画スキップ）
+				VECTOR minBox = (d.CenterPos - Util::VECTOR3D::one() * d.Radius).get();
+				VECTOR maxBox = (d.CenterPos + Util::VECTOR3D::one() * d.Radius).get();
+				if (DxLib::CheckCameraViewClip_Box(minBox, maxBox) == TRUE) continue;
+
+				// 3. 寿命（残り2秒）と距離によるフェードアウト計算
+				float lifeAlpha = std::clamp(d.LifeTime / 2.0f, 0.0f, 1.0f);
+				float distAlpha = 1.0f - std::clamp((std::sqrt(distSq) - kMaxDrawDist * 0.7f) / (kMaxDrawDist * 0.3f), 0.0f, 1.0f);
+				COLOR_F finalColor = d.color;
+				finalColor.a *= (lifeAlpha * distAlpha);
+				if (finalColor.a <= 0.01f) continue;
+
+				Util::VECTOR3D projDir = d.WorldMat.zvec().normalized();
+				d.pDecal->SetUseTextureToShader(0);
+				pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
+				pGbuffer->GetNormalBuffer().SetUseTextureToShader(2);
+
+				this->m_Shader.SetDispSize(xsize, ysize);
+				this->m_Shader.SetPixelDecalCB(
+					invView,
+					d.WorldMat.inverse(),
+					camPos,
+					finalColor);
+				this->m_Shader.SetParam(4, tanHalfFov, projDir.x, projDir.y, projDir.z);
+				this->m_Shader.Draw();
+
+				SetUseTextureToShader(0, InvalidID);
+				SetUseTextureToShader(1, InvalidID);
+				SetUseTextureToShader(2, InvalidID);
+			}
+
+			DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 		}
 	};
 	class PostPassBloom : public PostPassEffect::PostPassBase {

@@ -24,6 +24,14 @@ void Bullet::Update() noexcept {
 				}
 				else {
 					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
+					// 弾痕を追加（サイズ 0.25m、寿命 20秒）
+					Util::PostPassEffect::Instance()->AddDecalParam(
+						&m_backGround->GetHitGroundDecal(), // 読み込んだ弾痕テクスチャのポインタ
+						PosBase,
+						(PosBase - m_Point).normalized(),
+						0.1f * Scale3DRate,
+						20.0f
+					);
 				}
 			}
 		}

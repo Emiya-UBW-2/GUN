@@ -520,6 +520,10 @@ private:
 	Util::MV1 m_Map;
 	Util::MV1 m_FootCol;
 	Util::MV1 m_detailCol;
+
+	Util::GraphHandle decal;
+public:
+	const auto& GetHitGroundDecal() const noexcept { return decal; }
 public:
 	void Load();
 	void Update(const Util::VECTOR3D& camPos) {

@@ -182,6 +182,7 @@ namespace Util {
 		void			SetCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			auto& BufferHandle = this->m_LightCameraMatrixHandle[static_cast<size_t>(Slot - 4)];
+			if (BufferHandle == InvalidID) { return; }
 			// 設定したカメラのビュー行列と射影行列を取得しておく
 			LIGHTCAMERA_MATRIX* LightCameraMatrixConst = (LIGHTCAMERA_MATRIX*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);
 			LightCameraMatrixConst->ViewMatrix = View.get();
@@ -195,6 +196,7 @@ namespace Util {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			if (this->m_ShaderSendDispSizeHandle == -1) { return; }
 			auto& BufferHandle = this->m_ShaderSendDispSizeHandle;
+			if (BufferHandle == InvalidID) { return; }
 			DxLib::FLOAT2* dispsize = (DxLib::FLOAT2*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
 			dispsize->u = static_cast<float>(dispx);
 			dispsize->v = static_cast<float>(dispy);
@@ -205,6 +207,7 @@ namespace Util {
 		void			SetPixelDecalCB(Util::Matrix4x4 invViewProj, Util::Matrix4x4 decalInvWorld, Util::VECTOR3D camPos, COLOR_F color) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			auto& BufferHandle = this->m_ShaderSendDecalCBHandle;
+			if (BufferHandle == InvalidID) { return; }
 			DecalCB* cb = (DecalCB*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
 			cb->InvViewProj = invViewProj.get();
 			cb->DecalInvWorld = decalInvWorld.get();
@@ -217,6 +220,7 @@ namespace Util {
 		void			SetParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			auto& BufferHandle = this->m_Shadercbhandle[static_cast<size_t>(Slot - 3)];
+			if (BufferHandle == InvalidID) { return; }
 			DxLib::FLOAT4* f4 = (DxLib::FLOAT4*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);				// ピクセルシェーダー用の定数バッファのアドレスを取得
 			f4->x = param1;
 			f4->y = param2;
@@ -911,13 +915,24 @@ namespace Util {
 		};
 	public:
 		struct DecalParam {
-			Util::GraphHandle*	pDecal{};
-			Util::Matrix4x4		WorldMat;
-			COLOR_F				color;
+			bool				m_IsActive{ false };
+			const Util::GraphHandle* pDecal{};
+			Util::Matrix4x4		WorldMat{};
+			Util::Matrix4x4		RotMat{};     // ★拡大再計算用に回転行列を保持
+			Util::VECTOR3D		CenterPos{};  // カリング用ワールド座標
+			float				CurrentSize{ 1.0f }; // ★現在のサイズ
+			float				MaxSize{ 2.0f };     // ★統合時の最大サイズ上限
+			float				Radius{ 1.0f };      // カリング用半径
+			COLOR_F				color{ 1.0f, 1.0f, 1.0f, 1.0f };
+			float				LifeTime{ 15.0f };
+			float				MaxLifeTime{ 15.0f };
 		};
 	private:
+		static constexpr size_t kMaxDecalNum = 64; // 最大同時表示数
+		std::array<DecalParam, kMaxDecalNum> m_DecalPool{};
+		size_t m_DecalCursor{ 0 };
+
 		std::array<std::unique_ptr<PostPassBase>, 16>	m_PostPass;
-		std::vector<std::unique_ptr<DecalParam>>	m_DecalParamList;
 		//
 		std::unique_ptr<ShadowDraw>	m_ShadowDraw;
 		float						m_ShadowScale{ 1.f };
@@ -946,7 +961,7 @@ namespace Util {
 		const auto&		GetBufferScreen(void) const noexcept { return this->m_BufferScreen; }
 		const auto&		GetAmbientLightVec(void) const noexcept { return this->m_AmbientLightVec; }
 		const auto&		GetCameraInfo(void) const noexcept { return this->m_Camera; }
-		const auto&		GetDecalParamList(void) const noexcept { return this->m_DecalParamList; }
+		const auto&		GetDecalPool(void) const noexcept { return this->m_DecalPool; }
 		const auto&		GetShadowDraw(void) const noexcept { return this->m_ShadowDraw; }
 		const auto&		GetDoFParam(void) const noexcept { return this->m_DoFParam; }
 		const auto&		GetScopeParam(void) const noexcept { return this->m_ScopeParam; }
@@ -955,12 +970,79 @@ namespace Util {
 		const auto&		GetAberrationPower(void) const noexcept { return this->m_AberrationPower; }
 		const auto&		GetDistortionPer(void) const noexcept { return this->m_DistortionPer; }
 	public:
-		void			AddDecalParam(const DecalParam& value) noexcept {
-			this->m_DecalParamList.emplace_back(std::make_unique<DecalParam>());
-			this->m_DecalParamList.back()->pDecal = value.pDecal;
-			this->m_DecalParamList.back()->WorldMat = value.WorldMat;
-			this->m_DecalParamList.back()->color = value.color;
+		// 弾痕を追加（リングバッファで古いものから自動上書き）
+		void AddDecalParam(const Util::GraphHandle* pDecal, const Util::VECTOR3D& hitPos, const Util::VECTOR3D& hitNormal, float size, float lifeSec = 15.0f, COLOR_F color = GetColorF(1.0f, 1.0f, 1.0f, 1.0f)) noexcept {
+			if (!pDecal) return;
+
+			Util::VECTOR3D n = hitNormal.normalized();
+
+			// ★近接・同方向の重複チェック（見つかったら既存デカールを拡大して統合）
+			for (auto& existing : this->m_DecalPool) {
+				if (!existing.m_IsActive) continue;
+				if (existing.pDecal != pDecal) continue; // 別素材（木と地面など）は統合しない
+				if (existing.LifeTime < 3.0f) continue;  // 消えかけの古い弾痕は新規作成に回す
+
+				// 現在のサイズに応じた統合判定距離（半径の0.6倍以内ならまとめる）
+				float mergeDist = existing.CurrentSize * 0.6f;
+				if ((existing.CenterPos - hitPos).sqrMagnitude() < mergeDist * mergeDist) {
+					Util::VECTOR3D existingNormal = existing.WorldMat.zvec().normalized();
+					if (Util::VECTOR3D::Dot(existingNormal, n) > 0.8f) {
+						// 1. 中心座標を新しい着弾点の方へ少しだけ寄せる（重心移動）
+						existing.CenterPos = Util::Lerp(existing.CenterPos, hitPos, 0.25f);
+
+						// 2. サイズを拡大（例：1発重なるごとに +20% 拡大、最大で元の2.2倍まで）
+						existing.CurrentSize = std::min(existing.CurrentSize + size * 0.5f, existing.MaxSize);
+						existing.Radius = existing.CurrentSize * 0.8f;
+
+						// 3. 新しいサイズで WorldMat を再構築
+						Util::Matrix4x4 scaleMat = Util::Matrix4x4::GetScale(
+							Util::VECTOR3D::vget(existing.CurrentSize, existing.CurrentSize, existing.CurrentSize * 0.6f)
+						);
+						existing.WorldMat = scaleMat * existing.RotMat * Util::Matrix4x4::Mtrans(existing.CenterPos);
+
+						// 4. 寿命をリセットして新鮮な弾痕にする
+						existing.LifeTime = std::max(existing.LifeTime, lifeSec);
+						return;
+					}
+				}
+			}
+
+			// 新規作成（統合対象がなかった場合）
+			Util::VECTOR3D upRef = (std::abs(n.y) > 0.99f) ? Util::VECTOR3D::forward() : Util::VECTOR3D::up();
+			Util::Matrix4x4 rotMat =
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(Util::GetRandf(180.0f))) *
+				Util::Matrix4x4::Axis1(upRef, n);
+
+			Util::Matrix4x4 scaleMat = Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(size, size, size));
+
+			auto& slot = this->m_DecalPool[this->m_DecalCursor];
+			slot.m_IsActive = true;
+			slot.pDecal = pDecal;
+			slot.RotMat = rotMat;
+			slot.CenterPos = hitPos;
+			slot.CurrentSize = size;
+			slot.MaxSize = size * 10.f; // 最大2.2倍まで成長
+			slot.Radius = size * 0.8f;
+			slot.WorldMat = scaleMat * rotMat * Util::Matrix4x4::Mtrans(hitPos);
+			slot.color = color;
+			slot.LifeTime = lifeSec;
+			slot.MaxLifeTime = lifeSec;
+
+			this->m_DecalCursor = (this->m_DecalCursor + 1) % kMaxDecalNum;
 		}
+
+		// 毎フレームの寿命更新
+		void UpdateDecal() noexcept {
+			for (auto& d : this->m_DecalPool) {
+				if (!d.m_IsActive) continue;
+				d.LifeTime -= 1.0f / 60.0f;
+				if (d.LifeTime <= 0.0f) {
+					d.m_IsActive = false;
+				}
+			}
+		}
+
+
 		auto&			SetScopeParam(void) noexcept { return this->m_ScopeParam; }
 		void			SetAberrationPower(float value) noexcept { this->m_AberrationPower = value; }
 		void			SetDistortionPer(float value) noexcept { this->m_DistortionPer = value; }
