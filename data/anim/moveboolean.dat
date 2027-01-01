@@ -1,15 +1,15 @@
 WalkLFootOnGround:0:false
 WalkLFootOnGround:11:true
-WalkLFootOnGround:31:false
+WalkLFootOnGround:29:false
 
 WalkRFootOnGround:0:true
-WalkRFootOnGround:10:false
+WalkRFootOnGround:8:false
 WalkRFootOnGround:30:true
 
 RunLFootOnGround:0:false
 RunLFootOnGround:3:true
-RunLFootOnGround:5:false
+RunLFootOnGround:4:false
 
 RunRFootOnGround:0:false
 RunRFootOnGround:11:true
-RunRFootOnGround:13:false
+RunRFootOnGround:12:false

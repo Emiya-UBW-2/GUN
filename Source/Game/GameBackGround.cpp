@@ -24,6 +24,14 @@ void BackGround::Load() {
 		MV1AddTextureGraphHandle(m_Map.get(), "Normal", waveTex.GetWaveMormalTex().get(), FALSE);
 		MV1SetMaterialNormalMapTexture(m_Map.get(), 2, TexIndex);
 	}
+	{
+		// 床マテリアル番号（例：水底の地形マテリアル）にサブテクスチャとして加算合成で貼り付け
+		// ※床マテリアルのインデックスはモデルの構成に合わせて変更してください
+		int TexIndex = MV1GetTextureNum(m_Map.get());
+		MV1AddTextureGraphHandle(m_Map.get(), "Caustic", waveTex.GetWaveCausticsTex().get(), FALSE);
+		MV1SetMaterialDifMapTexture(m_Map.get(), 3, TexIndex);
+		MV1SetMaterialDrawBlendMode(m_Map.get(), 3, DX_MATERIAL_BLENDTYPE_ADDITIVE);
+	}
 	flare.Load();
 	{
 		auto* chair = ObjectPool::Instance()->AcquireOrCreate<BreakableObject>(ObjectType::BreakableObject, "data/Model/Chair/model.mv1");

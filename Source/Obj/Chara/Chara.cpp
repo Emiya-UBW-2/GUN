@@ -30,7 +30,10 @@ void Chara::Init() noexcept {
 }
 
 void Chara::Update() noexcept {
-	if (eventManager->GetNowEvent()) {
+	if (eventManager && eventManager->GetNowEvent()) {
+		if (eventManager->GetNowEvent()->GetAnimType() == CharaAnim::GunRun || eventManager->GetNowEvent()->GetAnimType() == CharaAnim::WaitRun) {
+			eventManager->SetMotionSpeed(m_WalkPer * m_RunSpeed * 0.75f);
+		}
 		eventManager->Update(this);
 		// 全ボーンのローカル行列および指アニメーションのブレンド率をモデルへ反映
 		Calc(eventManager->GetNowEvent()->GetCharaMotion(), eventManager->GetCurrentFrame(), true);
@@ -74,6 +77,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
 			m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
 			m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
+			if (m_Run) {
+				Util::Easing(&m_XRad, 0.f, 0.9f);
+			}
 
 			Util::Easing(&m_XRadReal, m_XRad, 0.5f);
 			Util::Easing(&m_YRadReal, m_YRad, 0.5f);
@@ -199,7 +205,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		model.SetAnim(3).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
-		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 1.f);
+		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 0.75f);
 		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
 		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
 		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
@@ -257,7 +263,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (m_walkAnimFrame > m_walkOfs.Get("WalkHandOffset")->GetTotalTime()) {
 		m_walkAnimFrame -= m_walkOfs.Get("WalkHandOffset")->GetTotalTime();
 	}
-	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 1.f);
+	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 0.75f);
 	if (m_runAnimFrame > m_walkOfs.Get("RunHandOffset")->GetTotalTime()) {
 		m_runAnimFrame -= m_walkOfs.Get("RunHandOffset")->GetTotalTime();
 	}
@@ -369,51 +375,111 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	//脚IK反映
 	{
 		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::LeftLeg3);
-		Util::Matrix4x4 Rot{};
-		if (m_LFootOnGround) {
-			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 0) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				PosBuffer.y += Rot.pos().y;
-				auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
-				if (Ret.HitFlag == TRUE) {
-					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
-						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+		if (!(m_WalkPer > 0.5f) || true) {
+			Util::Matrix4x4 Rot{};
+			if (m_LFootOnGround) {
+				Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+				for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+					if (cols.second != 0) { continue; }
+					Util::VECTOR3D PosBuffer = PosBase;
+					PosBuffer.y += Rot.pos().y;
+					auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+					if (Ret.HitFlag == TRUE) {
+						Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+							Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+					}
 				}
 			}
+			Util::Easing(&LFootOfs, Rot, 0.6f);
+			DirMat = DirMat.rotation() * LFootOfs * DirMat.translate();
+
+			m_LFootMovingSwitch = true;
 		}
-		Util::Easing(&LFootOfs, Rot, 0.6f);
-		DirMat = DirMat.rotation() * LFootOfs * DirMat.translate();
-		CalcIK(&model, GetBoneLocalMat(CharaBone::LeftLeg1).zvec2(),
+		else {
+			//todo 脚位置を完全にそろえるがアニメーションが破綻するので一旦ふさぐ
+			if (m_LFootOnGround) {
+				if (m_LFootMovingSwitch || GetLFootOnGroundSwitchOn()) {
+					m_LFootMovingSwitch = false;
+					Util::Matrix4x4 Rot{};
+					Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::LeftLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+					for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+						if (cols.second != 0) { continue; }
+						Util::VECTOR3D PosBuffer = PosBase;
+						PosBuffer.y += Rot.pos().y;
+						auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+						if (Ret.HitFlag == TRUE) {
+							Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+								Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+						}
+					}
+					LFootPoint = DirMat.rotation() * Rot * DirMat.translate();
+				}
+				DirMat = LFootPoint;
+			}
+			else {
+				m_LFootMovingSwitch = true;
+			}
+		}
+		Util::Easing(&LFootPointReal, DirMat, 0.75f);
+		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
 			GetBoneInfo(CharaBone::LeftLeg1),
 			GetBoneInfo(CharaBone::LeftLeg2),
 			GetBoneInfo(CharaBone::LeftLeg3),
-			DirMat);
+			LFootPointReal);
 	}
 	{
 		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::RightLeg3);
-		Util::Matrix4x4 Rot{};
-		if (m_RFootOnGround) {
-			Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
-			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-				if (cols.second != 0) { continue; }
-				Util::VECTOR3D PosBuffer = PosBase;
-				PosBuffer.y += Rot.pos().y;
-				auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
-				if (Ret.HitFlag == TRUE) {
-					Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
-						Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+		if (!(m_WalkPer > 0.5f) || true) {
+			Util::Matrix4x4 Rot{};
+			if (m_RFootOnGround) {
+				Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+				for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+					if (cols.second != 0) { continue; }
+					Util::VECTOR3D PosBuffer = PosBase;
+					PosBuffer.y += Rot.pos().y;
+					auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+					if (Ret.HitFlag == TRUE) {
+						Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+							Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+					}
 				}
 			}
+			Util::Easing(&RFootOfs, Rot, 0.6f);
+			DirMat = DirMat.rotation() * RFootOfs * DirMat.translate();
+
+			m_RFootMovingSwitch = true;
 		}
-		Util::Easing(&RFootOfs, Rot, 0.6f);
-		DirMat = DirMat.rotation() * RFootOfs * DirMat.translate();
-		CalcIK(&model, GetBoneLocalMat(CharaBone::RightLeg1).zvec2(),
+		else {
+			//todo 脚位置を完全にそろえるがアニメーションが破綻するので一旦ふさぐ
+			if (m_RFootOnGround) {
+				if (m_RFootMovingSwitch || GetRFootOnGroundSwitchOn()) {
+					m_RFootMovingSwitch = false;
+					Util::Matrix4x4 Rot{};
+					Util::VECTOR3D PosBase = DirMat.pos(); PosBase.y -= GetBoneInfo(CharaBone::RightLeg3).worldMat.pos().y;//足首の位置から足の高さを引く
+					for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+						if (cols.second != 0) { continue; }
+						Util::VECTOR3D PosBuffer = PosBase;
+						PosBuffer.y += Rot.pos().y;
+						auto Ret = cols.first->CollCheck_Line(PosBuffer + Util::VECTOR3D::up() * (0.5f * Scale3DRate), PosBuffer + Util::VECTOR3D::up() * (-0.5f * Scale3DRate));
+						if (Ret.HitFlag == TRUE) {
+							Rot = Util::Matrix4x4::RotVec2(DirMat.yvec(), Ret.Normal) *
+								Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, (static_cast<Util::VECTOR3D>(Ret.HitPosition) - PosBase).y, 0.f));
+						}
+					}
+					RFootPoint = DirMat.rotation() * Rot * DirMat.translate();
+				}
+				DirMat = RFootPoint;
+			}
+			else {
+				m_RFootMovingSwitch = true;
+			}
+		}
+		Util::Easing(&RFootPointReal, DirMat, 0.75f);
+		CalcIK(&model, GetBoneLocalMat(CharaBone::UpperBody).zvec2(),
 			GetBoneInfo(CharaBone::RightLeg1),
 			GetBoneInfo(CharaBone::RightLeg2),
 			GetBoneInfo(CharaBone::RightLeg3),
-			DirMat);
+			RFootPointReal);
 	}
 	//FPSカメラ座標更新
 	FlipEyeMatrix();

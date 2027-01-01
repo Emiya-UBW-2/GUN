@@ -40,6 +40,13 @@ private:
 	Util::Matrix4x4 LFootOfs{};
 	Util::Matrix4x4 RFootOfs{};
 
+	Util::Matrix4x4 LFootPoint{};
+	Util::Matrix4x4 RFootPoint{};
+	bool m_LFootMovingSwitch{ false };
+	bool m_RFootMovingSwitch{ false };
+	Util::Matrix4x4 LFootPointReal{};
+	Util::Matrix4x4 RFootPointReal{};
+
 	float m_walkAnimFrame{};
 	float m_runAnimFrame{};
 
@@ -62,7 +69,7 @@ private:
 	float m_RunPer{};
 
 	const float m_BaseSpeed = 0.35f;
-	const float m_RunSpeed = 0.8f;
+	const float m_RunSpeed = 0.9f;
 
 	const float m_VisualRecoil{ 10.f };
 	const float m_VerticalRecoil{ 90.f };

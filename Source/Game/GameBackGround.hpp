@@ -256,12 +256,14 @@ public:
 
 	std::array<Util::ScreenHandle, 3> m_PrevBufferHandle{};
 	Util::ScreenHandle m_WaveNormalHandle;
+	Util::ScreenHandle m_WaveCausticsHandle; 
 	Util::ScreenHandle m_WaveWallHandle;
 	Util::ScreenHandle m_WaveObjHandle;
 
 	Util::MV1 m_Map;
 public:
 	const auto& GetWaveMormalTex() const { return m_WaveNormalHandle; }
+	const auto& GetWaveCausticsTex() const { return m_WaveCausticsHandle; }
 public:
 	void Init() {
 		m_Shader.Init("data/Wave/WavePS.pso");
@@ -293,6 +295,7 @@ public:
 			PresetHandle.Dispose();
 		}
 		m_WaveNormalHandle.Make(xsize, ysize, false);
+		m_WaveCausticsHandle.Make(xsize, ysize, true);
 		m_WaveWallHandle.Make(xsize, ysize, true);
 		m_WaveObjHandle.Make(xsize, ysize, true);
 
@@ -358,14 +361,21 @@ public:
 			m_WaveObjHandle.SetDraw_Screen();
 		}
 		m_PrevBufferHandle[2].GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 16);
-		//法線マップへの変換
+		//法線マップ & コースティクスマップへの同時変換
 		m_WaveNormalHandle.SetDraw_Screen();
+		m_WaveNormalHandle.SetRenderTargetToShader(0);
+		m_WaveCausticsHandle.SetRenderTargetToShader(1);
 		{
 			m_Shader2.SetDispSize(xsize, ysize);
 			m_PrevBufferHandle[2].SetUseTextureToShader(0);
 			m_Shader2.Draw();
 			SetUseTextureToShader(0, -1);
 		}
+		SetRenderTargetToShader(0, -1);
+		SetRenderTargetToShader(1, -1);
+
+		// コースティクスに軽くブラーをかけて光の滲みを滑らかにする（任意）
+		m_WaveCausticsHandle.GraphFilter(DX_GRAPH_FILTER_GAUSS, 8, 50);
 		//現段階の波形の保存
 		/*
 		if (CheckHitKey(KEY_INPUT_SPACE) != 0) {
@@ -381,6 +391,7 @@ public:
 			g.Dispose();
 		}
 		m_WaveNormalHandle.Dispose();
+		m_WaveCausticsHandle.Dispose();
 		m_WaveWallHandle.Dispose();
 		m_WaveObjHandle.Dispose();
 	}

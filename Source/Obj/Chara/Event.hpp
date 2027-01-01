@@ -48,6 +48,7 @@ class EventManager {
 	std::vector<std::unique_ptr<IEventBase>> m_CharaMotionList;
 	IEventBase* m_pNowEvent{ nullptr };
 	float m_CurrentFrame = 0.f;
+	float m_MotionSpeed = 1.f;
 public:
 	EventManager(const Chara* pChara);
 	virtual ~EventManager() = default;
@@ -55,8 +56,11 @@ public:
 	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
 public:
+	void SetMotionSpeed(float value) noexcept { m_MotionSpeed = value; }
+public:
 	void ChangeMotion(CharaAnim charaAnim, Chara* pChara) {
 		m_CurrentFrame = 0.f;
+		SetMotionSpeed(1.f);
 		m_pNowEvent = nullptr;
 		for (auto& motion : m_CharaMotionList) {
 			if (motion && motion->GetAnimType() == charaAnim) {
