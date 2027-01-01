@@ -252,7 +252,7 @@ template<class T, class BaseT>
 class KeyframeBase {
 public:
 	uint32_t frameNo{};
-	virtual ~KeyframeBase() = default;
+	virtual ~KeyframeBase() {}
 protected:
 	virtual void LerpSub(const T* startKey, const T* endKey, float ratio) = 0;
 	virtual void GetSub(const BaseT& data) = 0;
@@ -492,7 +492,7 @@ template<class T, class BaseT>
 class TrackListBase {
 public:
 	std::vector<AnimTrack<T>> m_tracks{};
-	virtual ~TrackListBase() = default;
+	virtual ~TrackListBase() {}
 protected:
 	static std::vector<std::string> SplitString(const std::string& str, char delim) {
 		std::vector<std::string> elems;
@@ -726,7 +726,7 @@ public:
 	BooleanList m_booleanList;
 public:
 	void LoadDat(const std::string& Path, const Chara*);
-	void Save(const std::string& Path) {
+	void Save(const std::string& Path) const {
 		m_animList.Save((Path + "/anim.dat").c_str());
 		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());
 		m_motionList.Save((Path + "/motion.dat").c_str());

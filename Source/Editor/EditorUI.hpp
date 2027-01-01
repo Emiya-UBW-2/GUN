@@ -154,7 +154,7 @@ public:
 		bool stopPlayback = false;	 // UI操作やUndoにより再生を一時停止すべきか
 	};
 
-	MorphEditorUI() = default;
+	MorphEditorUI() {}
 	~MorphEditorUI();
 
 	MorphEditorUI(const MorphEditorUI&) = delete;

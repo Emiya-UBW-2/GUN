@@ -213,6 +213,9 @@
     <ClInclude Include="Source\Util\SceneBase.hpp" />
     <ClInclude Include="Source\Util\Util.hpp" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include=".editorconfig" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

@@ -191,8 +191,6 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_StackPer, StackPer, 0.9f);
 			m_WalkPer *= m_StackPer;
 		}
-		m_Run = m_WalkPer > 0.5f && m_RunPer > 0.1f;
-
 
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
@@ -304,9 +302,19 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	}
 	if (GetLFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
+		//脚の位置の水面効果
+		if (m_backGround) {
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos() + GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
+		}
 	}
 	if (GetRFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
+		//脚の位置の水面効果
+		if (m_backGround) {
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos() + GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
+		}
 	}
 	if (m_CartEjectSwitchOn) {
 		m_pGun->AddCart();
@@ -542,23 +550,13 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		}
 	}
 
-	//
+	//水につかってるときの効果
 	if (m_backGround) {
 		++WaterCounter;
 		if (model.GetMatrix().pos().y < 0.58f) {
 			if ((WaterCounter % 30) == 0) {
 				m_backGround->waveTex.AddWave(model.GetMatrix().pos(), 2.f, 1.f);
 			}
-		}
-
-		//脚の位置の水面効果
-		if (GetLFootOnGroundSwitchOn()) {
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos() + GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
-		}
-		if (GetRFootOnGroundSwitchOn()) {
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos() + GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
 		}
 	}
 }

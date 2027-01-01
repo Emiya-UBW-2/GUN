@@ -11,7 +11,7 @@ public:
 	const auto& GetCharaMotion() const noexcept { return m_Motion; }
 public:
 	IEventBase(const Chara*) {}
-	virtual ~IEventBase() = default;
+	virtual ~IEventBase() {}
 public:
 	virtual void OnStartAnimation(Chara*) {}
 	virtual void OnEndAnimation(Chara*) {}
@@ -44,7 +44,7 @@ public:
 	CharaAnim GetAnimType() const override { return T; }
 public:
 	EventBase(const Chara* pChara);
-	virtual ~EventBase() = default;
+	virtual ~EventBase() {}
 };
 
 class EventManager {
@@ -54,7 +54,7 @@ class EventManager {
 	float m_MotionSpeed = 1.f;
 public:
 	EventManager(const Chara* pChara);
-	virtual ~EventManager() = default;
+	virtual ~EventManager() {}
 public:
 	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }

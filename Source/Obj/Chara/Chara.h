@@ -22,7 +22,6 @@ class Chara : public ModelBase <CharaBone> {
 	float m_GunStackPer{ 0.f };
 	float m_GunStackTimer{ 0.f };
 	bool m_CanShot{ false };
-	bool m_Run{ false };
 	bool m_IsADS{ false };
 	MotionList m_AnyMotion;
 	BooleanList m_AnyBoolean;
@@ -135,14 +134,15 @@ public:
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
 
-	const auto GetAmmoCount() const noexcept { return m_AmmoCount; }
+	const auto& GetAmmoCount() const noexcept { return m_AmmoCount; }
 	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
 
+	const auto GetIsGunStack() const noexcept { return m_GunStackTimer > 0.f; }
+	const auto GetIsRun() const noexcept { return m_WalkPer > 0.5f && m_RunPer > 0.1f; }
+
 	const auto& GetCanShot() const noexcept { return m_CanShot; }
-	const auto& GetIsGunStack() const noexcept { return m_GunStackTimer > 0.f; }
 	const auto& GetIsADS() const noexcept { return m_IsADS; }
 	const auto& GetADSPer() const noexcept { return m_ADSPer; }
-	const auto& GetIsRun() const noexcept { return m_Run; }
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 public:
@@ -204,7 +204,7 @@ public:
 
 		auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 		auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
-		auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
+		auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, GetADSPer());
 		if (GetCanShot()) {
 			//銃の方を向く
 			CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();

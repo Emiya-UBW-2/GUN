@@ -13,7 +13,7 @@ EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
 class EventWait : public EventBase<CharaAnim::Wait> {
 public:
 	using EventBase<CharaAnim::Wait>::EventBase;
-	virtual ~EventWait() = default;
+	virtual ~EventWait() {}
 public:
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
@@ -31,7 +31,7 @@ public:
 class EventWaitRun : public EventBase<CharaAnim::WaitRun> {
 public:
 	using EventBase<CharaAnim::WaitRun>::EventBase;
-	virtual ~EventWaitRun() = default;
+	virtual ~EventWaitRun() {}
 public:
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
@@ -49,7 +49,7 @@ public:
 class EventWaitGlove : public EventBase<CharaAnim::WaitGlove> {
 public:
 	using EventBase<CharaAnim::WaitGlove>::EventBase;
-	virtual ~EventWaitGlove() = default;
+	virtual ~EventWaitGlove() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Wait);
@@ -58,7 +58,7 @@ public:
 class EventReady : public EventBase<CharaAnim::Ready> {
 public:
 	using EventBase<CharaAnim::Ready>::EventBase;
-	virtual ~EventReady() = default;
+	virtual ~EventReady() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
@@ -68,7 +68,7 @@ public:
 class EventAway : public EventBase<CharaAnim::Away> {
 public:
 	using EventBase<CharaAnim::Away>::EventBase;
-	virtual ~EventAway() = default;
+	virtual ~EventAway() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Wait);
@@ -78,7 +78,7 @@ public:
 class EventADS : public EventBase<CharaAnim::ADS> {
 public:
 	using EventBase<CharaAnim::ADS>::EventBase;
-	virtual ~EventADS() = default;
+	virtual ~EventADS() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetCanShot(true);
@@ -114,7 +114,7 @@ public:
 class EventAim : public EventBase<CharaAnim::Aim> {
 public:
 	using EventBase<CharaAnim::Aim>::EventBase;
-	virtual ~EventAim() = default;
+	virtual ~EventAim() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetIsADS(false);
@@ -168,7 +168,7 @@ public:
 class EventGunStack : public EventBase<CharaAnim::GunStack> {
 public:
 	using EventBase<CharaAnim::GunStack>::EventBase;
-	virtual ~EventGunStack() = default;
+	virtual ~EventGunStack() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetIsADS(false);
@@ -207,7 +207,7 @@ public:
 class EventGunRun : public EventBase<CharaAnim::GunRun> {
 public:
 	using EventBase<CharaAnim::GunRun>::EventBase;
-	virtual ~EventGunRun() = default;
+	virtual ~EventGunRun() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetCanShot(false);
@@ -229,7 +229,7 @@ public:
 class EventLoad1Empty : public EventBase<CharaAnim::Load1Empty> {
 public:
 	using EventBase<CharaAnim::Load1Empty>::EventBase;
-	virtual ~EventLoad1Empty() = default;
+	virtual ~EventLoad1Empty() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetIsADS(false);
@@ -247,7 +247,7 @@ public:
 class EventLoad1Start : public EventBase<CharaAnim::Load1Start> {
 public:
 	using EventBase<CharaAnim::Load1Start>::EventBase;
-	virtual ~EventLoad1Start() = default;
+	virtual ~EventLoad1Start() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetIsADS(false);
@@ -261,7 +261,7 @@ class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
 	bool m_IsCancel = false;
 public:
 	using EventBase<CharaAnim::Load1ing>::EventBase;
-	virtual ~EventLoad1ing() = default;
+	virtual ~EventLoad1ing() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		m_IsCancel = false;
@@ -283,7 +283,7 @@ public:
 class EventLoad1End : public EventBase<CharaAnim::Load1End> {
 public:
 	using EventBase<CharaAnim::Load1End>::EventBase;
-	virtual ~EventLoad1End() = default;
+	virtual ~EventLoad1End() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetCanShot(true);
@@ -311,7 +311,7 @@ public:
 class EventLoad2Empty : public EventBase<CharaAnim::Load2Empty> {
 public:
 	using EventBase<CharaAnim::Load2Empty>::EventBase;
-	virtual ~EventLoad2Empty() = default;
+	virtual ~EventLoad2Empty() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetIsADS(false);
@@ -329,7 +329,7 @@ public:
 class EventLoad2Start : public EventBase<CharaAnim::Load2Start> {
 public:
 	using EventBase<CharaAnim::Load2Start>::EventBase;
-	virtual ~EventLoad2Start() = default;
+	virtual ~EventLoad2Start() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetIsADS(false);
@@ -343,7 +343,7 @@ class EventLoad2ing : public EventBase<CharaAnim::Load2ing> {
 	bool m_IsCancel = false;
 public:
 	using EventBase<CharaAnim::Load2ing>::EventBase;
-	virtual ~EventLoad2ing() = default;
+	virtual ~EventLoad2ing() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		m_IsCancel = false;
@@ -365,7 +365,7 @@ public:
 class EventLoad2End : public EventBase<CharaAnim::Load2End> {
 public:
 	using EventBase<CharaAnim::Load2End>::EventBase;
-	virtual ~EventLoad2End() = default;
+	virtual ~EventLoad2End() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		pChara->SetCanShot(true);
@@ -394,7 +394,7 @@ class EventCock : public EventBase<CharaAnim::Cock> {
 	bool m_IsReserveReload = false;
 public:
 	using EventBase<CharaAnim::Cock>::EventBase;
-	virtual ~EventCock() = default;
+	virtual ~EventCock() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		m_IsReserveReload = false;
@@ -429,7 +429,7 @@ public:
 class EventWatch : public EventBase<CharaAnim::Watch> {
 public:
 	using EventBase<CharaAnim::Watch>::EventBase;
-	virtual ~EventWatch() = default;
+	virtual ~EventWatch() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
@@ -442,7 +442,7 @@ public:
 class EventWatchEmpry : public EventBase<CharaAnim::WatchEmpry> {
 public:
 	using EventBase<CharaAnim::WatchEmpry>::EventBase;
-	virtual ~EventWatchEmpry() = default;
+	virtual ~EventWatchEmpry() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);

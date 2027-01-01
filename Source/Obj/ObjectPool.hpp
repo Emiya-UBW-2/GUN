@@ -22,7 +22,7 @@ public:
 private:
 	std::array<std::unique_ptr<IModelBase>, MaxPoolSize> m_Pool{};
 private:
-	ObjectPool(void) noexcept = default;
+	ObjectPool(void) noexcept {}
 	ObjectPool(const ObjectPool&) = delete;
 	ObjectPool(ObjectPool&&) = delete;
 	ObjectPool& operator=(const ObjectPool&) = delete;

@@ -16,7 +16,7 @@ protected:
 	bool		m_IsActive{ false };
 	std::string	m_FilePath;
 public:
-	virtual ~IModelBase() = default;
+	virtual ~IModelBase() {}
 protected:
 	virtual size_t GetBoneNum() const noexcept = 0;
 	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
