@@ -84,6 +84,7 @@ private:
 	float m_ADSPer{ 0.f };
 
 	Util::Matrix4x4 m_CamMatLocal;
+	Util::Matrix4x4 m_CamMatLocalReal;
 	Util::Matrix4x4 m_CamMat;
 
 	std::vector<Util::Matrix4x4> m_CharaBoneEasingMat;
@@ -169,7 +170,31 @@ public:
 		this->m_SendShakeTime = time;
 		this->m_SendShakePower = power;
 	}
-public:
+	//todo
+	/*
+	void SetMatrix(const Util::Matrix4x4& CartMat) {
+		FlipEyeMatrix();
+	}
+	//*/
+	void FlipEyeMatrix() {
+		auto BaseMat = GetBoneWorldMat(CharaBone::UpperBody);
+		BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 20.f, 0.f, 1.f));
+		auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
+
+		auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
+		auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
+		auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
+		if (m_CanShot) {
+			//銃の方を向く
+			CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();
+		}
+
+		CamMatLocal = Util::Matrix4x4::Axis1(AimLocal.yvec(), CamMatLocal.zvec(), CamMatLocal.pos());//真上固定
+
+		m_CamMatLocal = CamMatLocal.rotation() *
+			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal)) *
+			CamMatLocal.translate();
+	}public:
 	void OnSpawn() noexcept override {}
 	void OnRelease() noexcept override {
 		ObjectPool::Instance()->Sub(m_pGun);

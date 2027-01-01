@@ -155,7 +155,7 @@ public:
 	void Update() noexcept override {
 		{
 			auto Mat = model.GetMatrix();
-			Util::Easing(&Mat, m_Mat, 0.9f);
+			Util::Easing(&Mat, m_Mat, 0.7f);
 			model.SetMatrix(Mat);
 		}
 		if (!m_IsBreak) {

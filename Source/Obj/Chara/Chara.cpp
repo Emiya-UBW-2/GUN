@@ -415,28 +415,15 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			GetBoneInfo(CharaBone::RightLeg3),
 			DirMat);
 	}
-	//
-	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 20.f, 0.f, 1.f));
 	//FPSカメラ座標更新
-	auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
-	auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
-	auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
-	if (m_CanShot) {
-		//銃の方を向く
-		CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();
-	}
+	FlipEyeMatrix();
 
-	CamMatLocal = Util::Matrix4x4::Axis1(AimLocal.yvec(), CamMatLocal.zvec(), CamMatLocal.pos());//真上固定
+	//m_CamMatLocalReal = m_CamMatLocalReal.rotation();
+	Util::Easing(&m_CamMatLocalReal, m_CamMatLocal, 0.75f);
+	//m_CamMatLocalReal = m_CamMatLocalReal.rotation() * m_CamMatLocal.translate();
 
-	CamMatLocal = CamMatLocal.rotation() *
-		Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal)) *
-		CamMatLocal.translate();
-
-	m_CamMatLocal = m_CamMatLocal.rotation();
-	Util::Easing(&m_CamMatLocal, CamMatLocal.rotation(), 0.9f);
-	m_CamMatLocal = m_CamMatLocal * CamMatLocal.translate();
-
-	m_CamMat = m_CamMatLocal  * BaseMat;
+	BaseMat = Util::Lerp(BaseMat, m_UpperLocalRot.rotation() * model.GetMatrix().rotation() * BaseMat.translate(), std::clamp(m_RunPer * 20.f, 0.f, 1.f));
+	m_CamMat = m_CamMatLocalReal * BaseMat;
 
 	//弾の座標を渡す
 	for (int loop = 0; loop < 4; ++loop) {

@@ -86,6 +86,7 @@ void Game::UpdateSub() {
 	// 押し戻しでキャラ座標が変わった場合、モデル行列を更新
 	if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {
 		m_pChara->model.SetMatrix(m_pChara->model.GetMatrix().rotation() * Util::Matrix4x4::Mtrans(chara.pos));
+		m_pChara->FlipEyeMatrix();
 	}
 	chara.prevPos = chara.pos;
 	//カメラ更新
