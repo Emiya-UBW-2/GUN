@@ -126,6 +126,13 @@ public:
 			}
 		}
 	}
+	void DrawShadow(void) const noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				obj->DrawShadow();
+			}
+		}
+	}
 
 	// デバッグ用：現在使用中のオブジェクト数を取得
 	size_t GetActiveCount() const noexcept {

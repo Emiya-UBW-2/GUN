@@ -1,5 +1,7 @@
 ﻿#include "Chara.h"
 
+#include "../BreakableObject.h"
+
 void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 	eventManager->ChangeMotion(charaAnim, this);
 }
@@ -121,6 +123,20 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 				m_RunPer -= (1.f / 0.25f) / 60.f;
 			}
 			m_RunPer = std::clamp(m_RunPer, 0.f, 1.f);
+
+			if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Squat)) {
+				m_IsSquat ^= 1;
+			}
+			if (GetIsRun()) {
+				m_IsSquat = false;
+			}
+			if (m_IsSquat) {
+				m_SquatPer += (1.f / 0.25f) / 60.f;
+			}
+			else {
+				m_SquatPer -= (1.f / 0.25f) / 60.f;
+			}
+			m_SquatPer = std::clamp(m_SquatPer, 0.f, 1.f);
 		}
 
 		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRadReal);
@@ -196,7 +212,8 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
 		model.SetMatrix(Rot.Get44DX() * Util::Matrix4x4::Mtrans(NowPos + m_MoveVectorReal));
 		//待機
-		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer));
+		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer)* (1.f - m_SquatPer));
+		model.SetAnim(7).SetPer((1.f - m_WalkPer)* (1.f - m_RunPer)* m_SquatPer);
 		//歩行
 		model.SetAnim(1).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(2).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
@@ -204,11 +221,20 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
 		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 0.75f);
-		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
+		model.SetAnim(8).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
+		model.SetAnim(9).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
+		model.SetAnim(10).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
+		model.SetAnim(11).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
+		//model.SetAnim(12).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
+		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
+		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
+		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
+		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
 		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);
+		model.SetAnim(8).SetPer(m_WalkPer* std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* m_SquatPer);
+		model.SetAnim(9).SetPer(m_WalkPer* std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* m_SquatPer);
+		model.SetAnim(10).SetPer(m_WalkPer* std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* m_SquatPer);
+		model.SetAnim(11).SetPer(m_WalkPer* std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* m_SquatPer);
 
 
 		//ボーンアニメ
@@ -299,6 +325,18 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		bool Eject = boolean && boolean->Evaluate(frame).GetisActive();
 		m_CartEjectSwitchOn = Eject && (m_CartEject != Eject);
 		m_CartEject = Eject;
+	}
+	{
+		auto* boolean = charaMotion.m_booleanList.Get("PunchLeft");
+		bool Eject = boolean && boolean->Evaluate(frame).GetisActive();
+		m_PunchLeftSwitchOn = Eject && (m_PunchLeft != Eject);
+		m_PunchLeft = Eject;
+	}
+	{
+		auto* boolean = charaMotion.m_booleanList.Get("PunchRight");
+		bool Eject = boolean && boolean->Evaluate(frame).GetisActive();
+		m_PunchRightSwitchOn = Eject && (m_PunchRight != Eject);
+		m_PunchRight = Eject;
 	}
 	if (GetLFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
@@ -391,30 +429,60 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		}
 	}
 	//腕IK反映
-	Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
-	Util::IK_Arm(&model,
-		GetBoneInfo(CharaBone::RightArm),
-		GetBoneInfo(CharaBone::RightArm2),
-		GetBoneInfo(CharaBone::RightWrist),
-		Util::Lerp(
-			m_CharaRightHandEasingMat * gunMat,
-			m_pGun->CalcRightHandGripMat(),
-			charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
-		),
-		-0.5f
-	);
-	Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
-	Util::IK_Arm(&model,
-		GetBoneInfo(CharaBone::LeftArm),
-		GetBoneInfo(CharaBone::LeftArm2),
-		GetBoneInfo(CharaBone::LeftWrist),
-		Util::Lerp(
-			m_CharaLeftHandEasingMat * gunMat,
-			m_pGun->CalcLeftHandGripMat(),
-			charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
-		),
-		0.5f
-	);
+	{
+		Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
+		Util::IK_Arm(&model,
+			GetBoneInfo(CharaBone::RightArm),
+			GetBoneInfo(CharaBone::RightArm2),
+			GetBoneInfo(CharaBone::RightWrist),
+			Util::Lerp(
+				m_CharaRightHandEasingMat * gunMat,
+				m_pGun->CalcRightHandGripMat(),
+				charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
+			),
+			-0.5f
+		);
+		Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
+		Util::IK_Arm(&model,
+			GetBoneInfo(CharaBone::LeftArm),
+			GetBoneInfo(CharaBone::LeftArm2),
+			GetBoneInfo(CharaBone::LeftWrist),
+			Util::Lerp(
+				m_CharaLeftHandEasingMat * gunMat,
+				m_pGun->CalcLeftHandGripMat(),
+				charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
+			),
+			0.5f
+		);
+		if (m_PunchLeftSwitchOn) {
+			SendGunReverseFov();
+			SetCamShake(0.05f, 1.0f * Scale3DRate);
+			auto Pos1 = GetBoneWorldMat(CharaBone::LeftWrist).pos();
+			auto Pos2 = Pos1 + GetCamMat().zvec2() * (1.f * Scale3DRate);
+			for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
+				if (!obj || obj->GetIsBreaking()) { continue; }
+				auto Ret = obj->col.CollCheck_Line(Pos1, Pos2);
+				if (Ret.HitFlag == TRUE) {
+					obj->Hit((Pos2 - Pos1).normalized());
+					Pos2 = Ret.HitPosition;
+				}
+			}
+		}
+		if (m_PunchRightSwitchOn) {
+			SendGunReverseFov();
+			SetCamShake(0.05f, 1.0f * Scale3DRate);
+			auto Pos1 = GetBoneWorldMat(CharaBone::RightWrist).pos();
+			auto Pos2 = Pos1 + GetCamMat().zvec2() * (1.f * Scale3DRate);
+			for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
+				if (!obj || obj->GetIsBreaking()) { continue; }
+				auto Ret = obj->col.CollCheck_Line(Pos1, Pos2);
+				if (Ret.HitFlag == TRUE) {
+					obj->Hit((Pos2 - Pos1).normalized());
+					Pos2 = Ret.HitPosition;
+				}
+			}
+		}
+	}
 	//脚IK反映
 	{
 		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::LeftLeg3);
@@ -558,5 +626,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 				m_backGround->waveTex.AddWave(model.GetMatrix().pos(), 2.f, 1.f);
 			}
 		}
+	}
+	//影モデルにコピー
+	shadow.SetMatrix(model.GetMatrix());
+	for (int loop = 0; loop < model.GetBoneNum(); ++loop) {
+		shadow.SetFrameLocalMatrix(loop, model.GetFrameLocalMatrix(loop));
 	}
 }

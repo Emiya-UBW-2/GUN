@@ -30,6 +30,7 @@ public:
 	virtual void Update() noexcept = 0;
 	virtual void Draw() const noexcept = 0;
 	virtual void DrawFront() const noexcept = 0;
+	virtual void DrawShadow() const noexcept = 0;
 public:
 	void SetActive(bool value) noexcept { m_IsActive = value; }
 public:
@@ -103,6 +104,11 @@ public:
 					model.DrawMesh(loop);
 				}
 			}
+		}
+	}
+	void DrawShadow() const noexcept override {
+		if (m_IsActive) {
+			model.DrawModel();
 		}
 	}
 };

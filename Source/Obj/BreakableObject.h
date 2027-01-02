@@ -127,7 +127,7 @@ public:
 			m_Mat = Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))), ShotVec) * m_Mat;
 			m_AnimSelect = 3;
 		}
-
+		model.SetMatrix(m_Mat);
 		m_IsBreak = true;
 	}
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }

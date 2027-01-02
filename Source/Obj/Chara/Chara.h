@@ -26,14 +26,23 @@ class Chara : public ModelBase <CharaBone> {
 	MotionList m_AnyMotion;
 	BooleanList m_AnyBoolean;
 
-	bool m_LFootOnGroundSwitchOn{};
-	bool m_RFootOnGroundSwitchOn{};
+	bool m_IsSquat{ false };
+	float m_SquatPer{ 0.f };
 
+	bool m_LFootOnGroundSwitchOn{};
 	bool m_LFootOnGround{};
+
+	bool m_RFootOnGroundSwitchOn{};
 	bool m_RFootOnGround{};
 
 	bool m_CartEjectSwitchOn{};
 	bool m_CartEject{};
+
+	bool m_PunchRightSwitchOn{};
+	bool m_PunchRight{};
+
+	bool m_PunchLeftSwitchOn{};
+	bool m_PunchLeft{};
 
 	Util::Matrix4x4 LFootOfs{};
 	Util::Matrix4x4 RFootOfs{};
@@ -112,6 +121,8 @@ class Chara : public ModelBase <CharaBone> {
 	BackGround* m_backGround{};
 	int WaterCounter{};
 	Util::EffectControl* m_EffectControl{};
+
+	Util::MV1	shadow;
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -125,6 +136,9 @@ private:
 		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
+	void SendGunReverseFov() {
+		this->m_SendGunReverseFov = 1.f;
+	}
 public:
 	const auto GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
 	const auto* GetGun() const noexcept { return m_pGun; }
@@ -134,6 +148,7 @@ public:
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
 
+	const auto& GetEventManager() const noexcept { return eventManager; }
 	const auto& GetAmmoCount() const noexcept { return m_AmmoCount; }
 	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
 
@@ -157,7 +172,7 @@ public:
 		auto Mat = GetGun()->GetBoneWorldMat(GunBone::Muzzle);
 		m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_fire2, Mat.pos(), Mat.zvec2(), 0.1f * Scale3DRate);
 		this->m_pGun->AddBullet();
-		this->m_SendGunReverseFov = 1.f;
+		SendGunReverseFov();
 		this->m_AddRecoilPowerBuffer = 1.f;
 		SetCamShake(0.25f, 0.25f * Scale3DRate);
 	}
@@ -224,12 +239,22 @@ public:
 public:
 	void InitEditor() noexcept;
 	void Init() noexcept;
-	void LoadSub() noexcept override {}
+	void LoadSub() noexcept override {
+		std::filesystem::path path = m_FilePath;
+		path.replace_filename("shadow.mv1");
+		Util::MV1::Load(path.string(), &shadow);
+	}
 	void Update() noexcept override;
 
 	void Draw() const noexcept override {
 		//SetUseHalfLambertLighting(TRUE);
 		ModelBase::Draw();
 		//SetUseHalfLambertLighting(FALSE);
+	}
+
+	void DrawShadow() const noexcept override {
+		if (m_IsActive) {
+			shadow.DrawModel();
+		}
 	}
 };

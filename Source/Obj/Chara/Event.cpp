@@ -15,6 +15,9 @@ public:
 	using EventBase<CharaAnim::Wait>::EventBase;
 	virtual ~EventWait() {}
 public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Punch);
+	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
 	}
@@ -33,6 +36,9 @@ public:
 	using EventBase<CharaAnim::WaitRun>::EventBase;
 	virtual ~EventWaitRun() {}
 public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Punch);
+	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
 	}
@@ -44,13 +50,39 @@ public:
 	}
 };
 
-
+class EventPunch : public EventBase<CharaAnim::Punch> {
+public:
+	using EventBase<CharaAnim::Punch>::EventBase;
+	virtual ~EventPunch() {}
+public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		float Frame = pChara->GetEventManager()->GetCurrentFrame();
+		if (6.f <= Frame && Frame <= 16.f) {
+			pChara->ChangeCharaMotion(CharaAnim::Punch2);
+		}
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
+class EventPunch2 : public EventBase<CharaAnim::Punch2> {
+public:
+	using EventBase<CharaAnim::Punch2>::EventBase;
+	virtual ~EventPunch2() {}
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
 
 class EventWaitGlove : public EventBase<CharaAnim::WaitGlove> {
 public:
 	using EventBase<CharaAnim::WaitGlove>::EventBase;
 	virtual ~EventWaitGlove() {}
 public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Punch);
+	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Wait);
 	}
@@ -475,6 +507,8 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatchEmpry>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventGunRun>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventGunStack>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventPunch>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventPunch2>(pChara));
 }
 
 void EventManager::Update(Chara* pChara) {
