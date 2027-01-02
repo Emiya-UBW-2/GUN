@@ -1764,10 +1764,17 @@ void Game::UpdateSub() {
 	//
 	{
 		PostPassParts->SetScopeParam().m_IsActive = false;
-		PostPassParts->SetScopeParam().m_Radius = false;
+		PostPassParts->SetScopeParam().m_Radius = 0.f;
 		PostPassParts->SetScopeParam().m_Zoom = 4.f;
 		PostPassParts->SetScopeParam().m_Xpos = 0.f;
 		PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
+
+
+		PostPassParts->SetScopeParam().m_IsActive = true;
+		PostPassParts->SetScopeParam().m_Radius = 150.f;
+		PostPassParts->SetScopeParam().m_Zoom = 2.f;
+		PostPassParts->SetScopeParam().m_Xpos = static_cast<float>(kWindowWidth) / 2;
+		PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) / 2.f;
 	}
 	m_Effect.Update();				//
 
@@ -6482,9 +6489,8 @@ namespace Util {
 			this->m_SoftImage.Dispose();
 		}
 
-		// 2フレーム分割で対象スクリーンの平均RGBを更新（新しい値が取れたら true を返す）
-// 2フレーム分割で対象スクリーンの平均RGBを更新（新しい値が取れたら true を返す）
-		bool Update(const Util::ScreenHandle& sourceScreen, int srcWidth, int srcHeight, bool ignoreBlack = false) noexcept {
+		// centerFocusRatio: 0.0f = 画面全体均等 / 0.0f超〜1.0f未満 = 中央領域の比重を高める
+		bool Update(const Util::ScreenHandle& sourceScreen, int srcWidth, int srcHeight, bool ignoreBlack = false, float centerFocusRatio = 0.0f) noexcept {
 			bool updated = false;
 			this->m_Timer += 1.0f / 60.0f;
 			if (this->m_Timer < this->m_Interval) {
@@ -6493,7 +6499,6 @@ namespace Util {
 			this->m_Timer -= this->m_Interval;
 
 			if (!this->m_IsReadPhase) {
-				// Phase 0: 長辺が約64pxになる縮小倍率を算出し、アスペクト比を維持したバッファを確保
 				auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
 				constexpr int kTargetLongSide = 64;
 				const int longSide = std::max(srcWidth, srcHeight);
@@ -6507,13 +6512,32 @@ namespace Util {
 				this->m_MinScreen.SetDraw_Screen(false);
 				auto prevMode = DxLib::GetDrawMode();
 				DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
-				pMid->DrawExtendGraph(0, 0, 1, 1, false);
-				DxLib::SetDrawMode(prevMode);
 
+				// 1. まず画面全体の平均を1x1へ描画
+				pMid->DrawExtendGraph(0, 0, 1, 1, false);
+
+				// 2. 中央重点測光が指定されている場合、中央領域を半透明重ね描きして重み付け
+				const float focus = std::clamp(centerFocusRatio, 0.0f, 0.9f);
+				if (focus > 0.001f && midW >= 4 && midH >= 4) {
+					// 中央50%領域の矩形を算出
+					const int cropX1 = midW / 4;
+					const int cropY1 = midH / 4;
+					const int cropX2 = midW - cropX1;
+					const int cropY2 = midH - cropY1;
+
+					DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, static_cast<int>(255.0f * focus));
+					DxLib::DrawRectExtendGraph(
+						0, 0, 1, 1,
+						cropX1, cropY1, cropX2 - cropX1, cropY2 - cropY1,
+						pMid->get(), FALSE
+					);
+					DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+				}
+
+				DxLib::SetDrawMode(prevMode);
 				ScreenBufferPool->ResetUseCount(midW, midH, false);
 			}
 			else {
-				// Phase 1: 1x1 バッファから CPU へ読み出し
 				this->m_MinScreen.SetDraw_Screen(false);
 				this->m_SoftImage.GetDrawScreen(0, 0, 1, 1);
 				int r = 0, g = 0, b = 0, a = 0;
@@ -6537,7 +6561,6 @@ namespace Util {
 		int GetB() const noexcept { return this->m_B; }
 		bool HasValidSample() const noexcept { return this->m_HasValidSample; }
 
-		// 相対輝度 (Rec.709, 0.0〜1.0) を取得
 		float GetLuminance() const noexcept {
 			return (0.2126f * this->m_R + 0.7152f * this->m_G + 0.0722f * this->m_B) / 255.0f;
 		}
@@ -6757,15 +6780,25 @@ namespace Util {
 			return true;
 		}
 		void SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& /*CameraForDraw*/) noexcept override {
-			// ★共通サンプラーで輝度取得＆目標露出更新（真っ黒フレームは無視）
-			if (this->m_AvgSampler.Update(pGbuffer->GetColorBuffer(), kWindowWidth, kWindowHeight, true)) {
-				float lum = std::max(this->m_AvgSampler.GetLuminance(), 0.08f);
-				constexpr float kKeyValue = 0.35f;
-				this->m_TargetExposure = std::clamp(kKeyValue / lum, 0.7f, 1.6f);
+			auto* PostPassParts = PostPassEffect::Instance();
+			const bool isScoping = PostPassParts->GetScopeParam().m_IsActive;
+
+			// スコープ覗き込み中は露出の自動更新をロックし、視界の明滅を防止
+			if (!isScoping) {
+				// 第5引数 0.6f で中央重点測光を有効化
+				if (this->m_AvgSampler.Update(pGbuffer->GetColorBuffer(), kWindowWidth, kWindowHeight, true, 0.6f)) {
+					float lum = std::max(this->m_AvgSampler.GetLuminance(), 0.08f);
+					constexpr float kKeyValue = 0.35f;
+					this->m_TargetExposure = std::clamp(kKeyValue / lum, 0.7f, 1.6f);
+				}
 			}
 
-			float adaptSpeed = (this->m_TargetExposure < this->m_CurrentExposure) ? 0.92f : 0.97f;
-			Util::Easing(&this->m_CurrentExposure, this->m_TargetExposure, adaptSpeed);
+			// スコープ中はレンズ透過減光としてわずかに抑える（不要なら 1.0f）
+			constexpr float kScopeExposureScale = 0.95f;
+			const float finalTargetExposure = isScoping ? (this->m_TargetExposure * kScopeExposureScale) : this->m_TargetExposure;
+
+			float adaptSpeed = (finalTargetExposure < this->m_CurrentExposure) ? 0.92f : 0.97f;
+			Util::Easing(&this->m_CurrentExposure, finalTargetExposure, adaptSpeed);
 
 			TargetGraph->SetDraw_Screen(false);
 			{

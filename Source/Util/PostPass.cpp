@@ -1094,9 +1094,11 @@ namespace Util {
 
 				pGbuffer->GetColorBuffer().SetUseTextureToShader(0);	// 使用するテクスチャをセット
 				this->m_Shader.SetDispSize(kWindowWidth, kWindowHeight);
-				this->m_Shader.SetParam(3,
-					PostPassParts->GetScopeParam().m_Xpos, PostPassParts->GetScopeParam().m_Ypos,
-					PostPassParts->GetScopeParam().m_Radius, PostPassParts->GetScopeParam().m_Zoom);
+
+				const auto& sp = PostPassParts->GetScopeParam();
+				this->m_Shader.SetParam(3, sp.m_Xpos, sp.m_Ypos, sp.m_Radius, sp.m_Zoom);
+				this->m_Shader.SetParam(4, sp.m_ShadowOffsetX, sp.m_ShadowOffsetY, sp.m_ShadowRadiusScale, 0.0f);
+
 				this->m_Shader.Draw();
 				SetUseTextureToShader(0, InvalidID);
 

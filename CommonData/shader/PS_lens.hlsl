@@ -1,57 +1,64 @@
-// ƒsƒNƒZƒ‹ƒVƒF[ƒ_[‚Ì“ü—Í
+// ãƒ”ã‚¯ã‚»ãƒ«ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã®å…¥åŠ›
 struct PS_INPUT
 {
-    float4 Position : SV_POSITION; // À•W
-    float4 DiffuseColor : COLOR0; // ƒfƒBƒtƒ…[ƒYƒJƒ‰[
-    float4 SpecularColor : COLOR1; // ƒXƒyƒLƒ…ƒ‰ƒJƒ‰[
-    float2 TextureCoord0 : TEXCOORD0; // ƒeƒNƒXƒ`ƒƒÀ•W‚O
-    float2 TextureCoord1 : TEXCOORD1; // ƒeƒNƒXƒ`ƒƒÀ•W‚P
+    float4 Position : SV_POSITION; // åº§æ¨™
+    float4 DiffuseColor : COLOR0; // ãƒ‡ã‚£ãƒ•ãƒ¥ãƒ¼ã‚ºã‚«ãƒ©ãƒ¼
+    float4 SpecularColor : COLOR1; // ã‚¹ãƒšã‚­ãƒ¥ãƒ©ã‚«ãƒ©ãƒ¼
+    float2 TextureCoord0 : TEXCOORD0; // ãƒ†ã‚¯ã‚¹ãƒãƒ£åº§æ¨™ï¼
+    float2 TextureCoord1 : TEXCOORD1; // ãƒ†ã‚¯ã‚¹ãƒãƒ£åº§æ¨™ï¼‘
 };
 
-// ƒsƒNƒZƒ‹ƒVƒF[ƒ_[‚Ìo—Í
+// ãƒ”ã‚¯ã‚»ãƒ«ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã®å‡ºåŠ›
 struct PS_OUTPUT
 {
-	float4 color0           : SV_TARGET0;	// F
+	float4 color0           : SV_TARGET0;	// è‰²
 };
 
 
-// ’è”ƒoƒbƒtƒ@ƒsƒNƒZƒ‹ƒVƒF[ƒ_[Šî–{ƒpƒ‰ƒ[ƒ^
+// å®šæ•°ãƒãƒƒãƒ•ã‚¡ãƒ”ã‚¯ã‚»ãƒ«ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼åŸºæœ¬ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
 struct DX_D3D11_PS_CONST_BUFFER_BASE
 {
-	float4		FactorColor;			// ƒAƒ‹ƒtƒ@’l“™
+	float4		FactorColor;			// ã‚¢ãƒ«ãƒ•ã‚¡å€¤ç­‰
 
-	float		MulAlphaColor;			// ƒJƒ‰[‚ÉƒAƒ‹ƒtƒ@’l‚ğæZ‚·‚é‚©‚Ç‚¤‚©( 0.0f:æZ‚µ‚È‚¢  1.0f:æZ‚·‚é )
-	float		AlphaTestRef;			// ƒAƒ‹ƒtƒ@ƒeƒXƒg‚Åg—p‚·‚é”äŠr’l
+	float		MulAlphaColor;			// ã‚«ãƒ©ãƒ¼ã«ã‚¢ãƒ«ãƒ•ã‚¡å€¤ã‚’ä¹—ç®—ã™ã‚‹ã‹ã©ã†ã‹( 0.0f:ä¹—ç®—ã—ãªã„  1.0f:ä¹—ç®—ã™ã‚‹ )
+	float		AlphaTestRef;			// ã‚¢ãƒ«ãƒ•ã‚¡ãƒ†ã‚¹ãƒˆã§ä½¿ç”¨ã™ã‚‹æ¯”è¼ƒå€¤
 	float2		Padding1;
 
-	int			AlphaTestCmpMode;		// ƒAƒ‹ƒtƒ@ƒeƒXƒg”äŠrƒ‚[ƒh( DX_CMP_NEVER ‚È‚Ç )
+	int			AlphaTestCmpMode;		// ã‚¢ãƒ«ãƒ•ã‚¡ãƒ†ã‚¹ãƒˆæ¯”è¼ƒãƒ¢ãƒ¼ãƒ‰( DX_CMP_NEVER ãªã© )
 	int3		Padding2;
 
-	float4		IgnoreTextureColor;	// ƒeƒNƒXƒ`ƒƒƒJƒ‰[–³‹ˆ——pƒJƒ‰[
+	float4		IgnoreTextureColor;	// ãƒ†ã‚¯ã‚¹ãƒãƒ£ã‚«ãƒ©ãƒ¼ç„¡è¦–å‡¦ç†ç”¨ã‚«ãƒ©ãƒ¼
 };
 
-// Šî–{ƒpƒ‰ƒ[ƒ^
+// åŸºæœ¬ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
 cbuffer cbD3D11_CONST_BUFFER_PS_BASE				: register(b1)
 {
 	DX_D3D11_PS_CONST_BUFFER_BASE		g_Base;
 };
 
-// ƒvƒƒOƒ‰ƒ€‚Æ‚Ì‚â‚èæ‚è‚Ì‚½‚ß‚Ég‚¤ƒŒƒWƒXƒ^1
+// ãƒ¬ã‚¸ã‚¹ã‚¿2: ç”»é¢ã‚µã‚¤ã‚º
 cbuffer cbMULTIPLYCOLOR_CBUFFER1 : register(b2)
 {
 	float2	dispsize;
 }
 
-// ƒvƒƒOƒ‰ƒ€‚Æ‚Ì‚â‚èæ‚è‚Ì‚½‚ß‚Ég‚¤ƒŒƒWƒXƒ^2
+// ãƒ¬ã‚¸ã‚¹ã‚¿3: ãƒ¬ãƒ³ã‚ºåŸºæœ¬ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ (x:ä¸­å¿ƒX, y:ä¸­å¿ƒY, z:åŠå¾„, w:å€ç‡)
 cbuffer cbMULTIPLYCOLOR_CBUFFER2 : register(b3)
 {
 	float4	lenspos;
 }
 
-SamplerState g_DiffuseMapSampler            : register(s0);		// ƒfƒBƒtƒ…[ƒYƒ}ƒbƒvƒTƒ“ƒvƒ‰
-Texture2D    g_DiffuseMapTexture            : register(t0);		// ƒfƒBƒtƒ…[ƒYƒ}ƒbƒvƒeƒNƒXƒ`ƒƒ
+// ãƒ¬ã‚¸ã‚¹ã‚¿4: ã‚±ãƒ©ãƒ¬ã‚ºãƒ¬é‡ (x:ã‚ºãƒ¬X(px), y:ã‚ºãƒ¬Y(px), z:æœ‰åŠ¹åŠå¾„ã‚¹ã‚±ãƒ¼ãƒ«, w:æœªä½¿ç”¨)
+cbuffer cbMULTIPLYCOLOR_CBUFFER3 : register(b4)
+{
+    float4 shadowparam;
+};
 
-//ƒuƒ‰ƒbƒNƒz[ƒ‹‚É‚æ‚é‹üÜ‚ÌŒvZ‚ğs‚¤ŠÖ”(ƒuƒ‰ƒbƒNƒz[ƒ‹‚ÌˆÊ’uAŒvZ‘ÎÛ‚ÌƒsƒNƒZƒ‹ˆÊ’u)
+
+SamplerState g_DiffuseMapSampler            : register(s0);		// ãƒ‡ã‚£ãƒ•ãƒ¥ãƒ¼ã‚ºãƒãƒƒãƒ—ã‚µãƒ³ãƒ—ãƒ©
+Texture2D    g_DiffuseMapTexture            : register(t0);		// ãƒ‡ã‚£ãƒ•ãƒ¥ãƒ¼ã‚ºãƒãƒƒãƒ—ãƒ†ã‚¯ã‚¹ãƒãƒ£
+
+//ãƒ–ãƒ©ãƒƒã‚¯ãƒ›ãƒ¼ãƒ«ã«ã‚ˆã‚‹å±ˆæŠ˜ã®è¨ˆç®—ã‚’è¡Œã†é–¢æ•°(ãƒ–ãƒ©ãƒƒã‚¯ãƒ›ãƒ¼ãƒ«ã®ä½ç½®ã€è¨ˆç®—å¯¾è±¡ã®ãƒ”ã‚¯ã‚»ãƒ«ä½ç½®)
 float2 ZoomCalc(in float2 pixel_pos) {
 	float2 pos;
 	pos.x = lenspos.x;
@@ -81,32 +88,44 @@ float2 ZoomCalc(in float2 pixel_pos) {
 	return out_pos;
 }
 
-// mainŠÖ”
+// mainé–¢æ•°
+// æ—¢å­˜ã® ZoomCalc ã«åŠ ãˆã¦ã€ã‚±ãƒ©ãƒ¬æ¸›å…‰ç‡ã¨è‰²åå·®ä»˜ãã‚µãƒ³ãƒ—ãƒªãƒ³ã‚°ã‚’è¡Œã†
 PS_OUTPUT main(PS_INPUT PSInput)
 {
     float2 UV = PSInput.TextureCoord0;
     UV.y = 1.f - UV.y;
 
-	PS_OUTPUT PSOutput;
-	float4 TextureDiffuseColor;
-	float2 pixel_pos;
-    pixel_pos.x = UV.x * dispsize.x;
-    pixel_pos.y = UV.y * dispsize.y;
-	float2 CalcPos = pixel_pos;
-	float2 calc_pos = { 0,0 };
+    float2 pixel_pos = UV * dispsize;
+    float2 pos = lenspos.xy;
+    float radius = lenspos.z;
 
-	calc_pos += ZoomCalc(pixel_pos);
+    float dist = distance(pixel_pos, pos);
+    // ãƒ¬ãƒ³ã‚ºé ˜åŸŸå¤–ã¯ãã®ã¾ã¾å‡ºåŠ›
+    if (dist >= radius)
+    {
+        PS_OUTPUT PSOutput;
+        PSOutput.color0 = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, UV);
+        return PSOutput;
+    }
 
-	CalcPos.x += calc_pos.x;
-	CalcPos.y += calc_pos.y;
+    // 1. ãƒ¬ãƒ³ã‚ºå±ˆæŠ˜ã‚µãƒ³ãƒ—ãƒªãƒ³ã‚°ï¼ˆãƒ¬ãƒ³ã‚ºæœ¬ä½“ä¸­å¿ƒåŸºæº–ï¼‰
+    float2 calc_pos = pixel_pos + ZoomCalc(pixel_pos);
+    float4 col = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, calc_pos / dispsize);
 
-	CalcPos.x = CalcPos.x / dispsize.x;
-	CalcPos.y = CalcPos.y / dispsize.y;
+    // 2. ã‚±ãƒ©ãƒ¬ï¼ˆã‚·ãƒ£ãƒ‰ã‚¦ãƒªãƒ³ã‚°ï¼‰è¨ˆç®—ï¼ˆã‚ºãƒ¬ãŸã‚¢ã‚¤ãƒœãƒƒã‚¯ã‚¹ä¸­å¿ƒåŸºæº–ï¼‰
+    // â€»UV.y = 1.f - UV.y ã§Yåè»¢ã—ã¦ã„ã‚‹ãŸã‚ã€Yã‚ºãƒ¬ã®ç¬¦å·ã¯å®Ÿéš›ã®æŒ™å‹•ã‚’è¦‹ã¦ +/- ã‚’åˆã‚ã›ã¦ãã ã•ã„
+    float2 shadowCenter = pos + float2(shadowparam.x, -shadowparam.y);
+    float shadowDist = distance(pixel_pos, shadowCenter);
+    float effectiveRadius = radius * max(shadowparam.z, 0.1);
+    float normShadowDist = shadowDist / effectiveRadius;
 
-	// ƒeƒNƒXƒ`ƒƒƒJƒ‰[
-    PSOutput.color0 = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, CalcPos);
+    // 0.80 ~ 1.00 ã§æ»‘ã‚‰ã‹ã«é»’ã¸è½ã¨ã™ï¼ˆä¸‰æ—¥æœˆçŠ¶ã®æŸ”ã‚‰ã‹ã„å½±ï¼‰
+    float vignette = 1.0 - smoothstep(0.80, 1.0, normShadowDist);
 
-	// o—Íƒpƒ‰ƒ[ƒ^‚ğ•Ô‚·
-	return PSOutput;
+    // 3. ãƒ¬ãƒ³ã‚ºè‡ªä½“ã®å¤–å‘¨æ ï¼ˆãƒ•ãƒ96%ã€œ100%ã‚’è–„ãç¸å–ã£ã¦ã‚¬ãƒ©ã‚¹ã®è¼ªéƒ­ã‚’å‡ºã™ï¼‰
+    float rimFrame = 1.0 - smoothstep(0.95, 1.0, dist / radius);
+
+    PS_OUTPUT PSOutput;
+    PSOutput.color0 = float4(col.rgb * vignette * rimFrame, col.a);
+    return PSOutput;
 }
-

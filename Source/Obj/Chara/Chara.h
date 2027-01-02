@@ -16,6 +16,12 @@
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase <CharaBone> {
+	struct ScopeVignetteOffset {
+		float offsetX = 0.0f;      // ケラレ円の中心Xズレ（px）
+		float offsetY = 0.0f;      // ケラレ円の中心Yズレ（px）
+		float radiusScale = 1.0f;  // アイレリーフ（前後距離）ズレによる有効視界の縮小率 (0.5f ~ 1.0f)
+	};
+private:
 	int m_AmmoCount{ 6 };
 	float m_AddRecoilPowerBuffer{ 0.f };
 
@@ -165,6 +171,37 @@ public:
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 public:
+	ScopeVignetteOffset CalcScopeShadowOffset(float scopeRadiusPx) const noexcept {
+		ScopeVignetteOffset out{};
+
+		// 1. 視点移動に対する銃の追従遅れ（ラジアン差）
+		const float yawLag = (m_YRadGun - m_YRadReal);
+		const float pitchLag = (m_XRadGun - m_XRadReal);
+
+		// 2. リコイルによる銃口の跳ね上がり・ブレ
+		const float recoilPitch = Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal);
+		const float recoilYaw = Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal * 0.15f);
+
+		// 3. 左右移動（ストレイフ）時の眼の位置の慣性ズレ
+		const float strafeShift = -m_LocalVec.x * 0.12f;
+
+		constexpr float kYawSensitivity = 2.8f;
+		constexpr float kPitchSensitivity = 2.8f;
+
+		float normShiftX = (yawLag + recoilYaw) * kYawSensitivity + strafeShift;
+		float normShiftY = (pitchLag + recoilPitch) * kPitchSensitivity;
+
+		// レンズ半径に対するピクセル単位のズレ量（最大ズレ量を半径の85%に制限）
+		const float maxShift = scopeRadiusPx * 0.85f;
+		out.offsetX = std::clamp(normShiftX * scopeRadiusPx, -maxShift, maxShift);
+		out.offsetY = std::clamp(normShiftY * scopeRadiusPx, -maxShift, maxShift);
+
+		// 4. リコイル後退による有効視界の縮小（通常時は 1.0f のまま）
+		const float recoilBack = std::clamp(m_AddRecoilPowerReal * 0.15f, 0.0f, 0.25f);
+		out.radiusScale = std::clamp(1.0f - recoilBack, 0.5f, 1.0f);
+
+		return out;
+	}
 	void AddAmmoCount(int value) {
 		m_AmmoCount += value;
 		m_AmmoCount = std::clamp(m_AmmoCount, 0, GetAmmoLimit());

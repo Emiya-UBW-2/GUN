@@ -890,10 +890,16 @@ namespace Util {
 			float						m_Ypos{ 0.f };
 			float						m_Radius{ 0.f };
 			float						m_Zoom{ 0.f };
+			float m_ShadowOffsetX{ 0.f };
+			float m_ShadowOffsetY{ 0.f };
+			float m_ShadowRadiusScale{ 1.f };
 		public:
 			void			Reset(void) noexcept {
 				this->m_IsActive = false;
 				this->m_Zoom = 1.f;
+				this->m_ShadowOffsetX = 0.f;
+				this->m_ShadowOffsetY = 0.f;
+				this->m_ShadowRadiusScale = 1.f;
 			}
 		};
 		class GodRayParam {
