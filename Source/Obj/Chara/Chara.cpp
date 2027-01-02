@@ -62,19 +62,19 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_AddRecoilPowerBuffer = 0.f;
 		}
 		Util::Easing(&m_AddRecoilPowerReal, m_AddRecoilPower, 0.9f);
-		m_AddRecoilPower = std::max(m_AddRecoilPower - (1.f / 0.2f) / 60.f, 0.f);
+		m_AddRecoilPower = std::max(m_AddRecoilPower - (1.f / 0.2f) * DeltaTime, 0.f);
 
 		Util::Easing(&m_AddHorizontalRecoilReal, m_AddHorizontalRecoil, 0.9f);
 		if (m_AddHorizontalRecoil > 0.f) {
-			m_AddHorizontalRecoil = std::max(m_AddHorizontalRecoil - (1.f / 0.1f) / 60.f, 0.f);
+			m_AddHorizontalRecoil = std::max(m_AddHorizontalRecoil - (1.f / 0.1f) * DeltaTime, 0.f);
 		}
 		else if (m_AddHorizontalRecoil < 0.f) {
-			m_AddHorizontalRecoil = std::min(m_AddHorizontalRecoil + (1.f / 0.1f) / 60.f, 0.f);
+			m_AddHorizontalRecoil = std::min(m_AddHorizontalRecoil + (1.f / 0.1f) * DeltaTime, 0.f);
 		}
 
 		//FOVの減少値
 		Util::Easing(&m_SendGunReverseFovReal, m_SendGunReverseFov, 0.9f);
-		m_SendGunReverseFov = std::max(m_SendGunReverseFov - (1.f / 0.2f) / 60.f, 0.f);
+		m_SendGunReverseFov = std::max(m_SendGunReverseFov - (1.f / 0.2f) * DeltaTime, 0.f);
 	}
 	// キャラクター更新
 	{
@@ -93,26 +93,26 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			
 			//移動処理
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
-				m_FrontInput += (1.f / 0.25f) / 60.f;
+				m_FrontInput += (1.f / 0.25f) * DeltaTime;
 			}
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W)) {
-				m_FrontInput += -(1.f / 0.25f) / 60.f;
+				m_FrontInput += -(1.f / 0.25f) * DeltaTime;
 			}
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
-				m_FrontInput += (m_FrontInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
-				if (std::abs(m_FrontInput) <= (1.f / 0.25f) / 60.f) {
+				m_FrontInput += (m_FrontInput > 0.f) ? (-(1.f / 0.25f) * DeltaTime) : ((1.f / 0.25f) * DeltaTime);
+				if (std::abs(m_FrontInput) <= (1.f / 0.25f) * DeltaTime) {
 					m_FrontInput = 0.f;
 				}
 			}
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
-				m_SideInput += -(1.f / 0.25f) / 60.f;
+				m_SideInput += -(1.f / 0.25f) * DeltaTime;
 			}
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A)) {
-				m_SideInput += (1.f / 0.25f) / 60.f;
+				m_SideInput += (1.f / 0.25f) * DeltaTime;
 			}
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::A) == Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::D)) {
-				m_SideInput += (m_SideInput > 0.f) ? (-(1.f / 0.25f) / 60.f) : ((1.f / 0.25f) / 60.f);
-				if (std::abs(m_SideInput) <= (1.f / 0.25f) / 60.f) {
+				m_SideInput += (m_SideInput > 0.f) ? (-(1.f / 0.25f) * DeltaTime) : ((1.f / 0.25f) * DeltaTime);
+				if (std::abs(m_SideInput) <= (1.f / 0.25f) * DeltaTime) {
 					m_SideInput = 0.f;
 				}
 			}
@@ -120,10 +120,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_FrontInput = std::clamp(m_FrontInput, -1.f, 1.f);
 
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::Run)) {
-				m_RunPer += (1.f / 0.25f) / 60.f;
+				m_RunPer += (1.f / 0.25f) * DeltaTime;
 			}
 			else {
-				m_RunPer -= (1.f / 0.25f) / 60.f;
+				m_RunPer -= (1.f / 0.25f) * DeltaTime;
 			}
 			m_RunPer = std::clamp(m_RunPer, 0.f, 1.f);
 
@@ -134,10 +134,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 				m_IsSquat = false;
 			}
 			if (m_IsSquat) {
-				m_SquatPer += (1.f / 0.25f) / 60.f;
+				m_SquatPer += (1.f / 0.25f) * DeltaTime;
 			}
 			else {
-				m_SquatPer -= (1.f / 0.25f) / 60.f;
+				m_SquatPer -= (1.f / 0.25f) * DeltaTime;
 			}
 			m_SquatPer = std::clamp(m_SquatPer, 0.f, 1.f);
 		}
@@ -176,10 +176,10 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_BottomVecReal, m_BottomVec, 0.75f);
 
 			if (Util::VECTOR3D::Angle(m_BottomVecReal, m_BottomVec) > Util::deg2rad(5)) {
-				m_RotatePer += (1.f / 0.1f) / 60.f;
+				m_RotatePer += (1.f / 0.1f) * DeltaTime;
 			}
 			else {
-				m_RotatePer -= (1.f / 0.5f) / 60.f;
+				m_RotatePer -= (1.f / 0.5f) * DeltaTime;
 			}
 			m_RotatePer = std::clamp(m_RotatePer, 0.f, 1.f);
 		}
@@ -201,7 +201,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 						IsHitGround = true;
 						NextPos = Ret.HitPosition;
 						this->m_MoveVector = NextPos - NowPos;
-						this->m_MoveVector.y = std::clamp(this->m_MoveVector.y,-GravAccel * 60.f / 10.f, GravAccel * 60.f / 10.f);//段差を上がった時にはねる点の修正
+						this->m_MoveVector.y = std::clamp(this->m_MoveVector.y,-GravAccel * FrameRate / 10.f, GravAccel * FrameRate / 10.f);//段差を上がった時にはねる点の修正
 					}
 				}
 				if (!IsHitGround && IsControl) {
@@ -307,11 +307,11 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		baseGunLocalMat = AimLocal * baseGunLocalMat.translate();
 	}
 
-	m_walkAnimFrame += 30.f / 60.f * (m_WalkPer * m_BaseSpeed * 3.f);
+	m_walkAnimFrame += 30.f * DeltaTime * (m_WalkPer * m_BaseSpeed * 3.f);
 	if (m_walkAnimFrame > m_AnyMotion.Get("WalkHandOffset")->GetTotalTime()) {
 		m_walkAnimFrame -= m_AnyMotion.Get("WalkHandOffset")->GetTotalTime();
 	}
-	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 0.75f);
+	m_runAnimFrame += 30.f * DeltaTime * (m_WalkPer * m_RunSpeed * 0.75f);
 	if (m_runAnimFrame > m_AnyMotion.Get("RunHandOffset")->GetTotalTime()) {
 		m_runAnimFrame -= m_AnyMotion.Get("RunHandOffset")->GetTotalTime();
 	}
@@ -398,7 +398,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		(
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad((m_XRadGun - m_XRadReal) * 5.f + m_VerticalRecoil * m_AddRecoilPowerReal)) *
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad((m_YRadGun - m_YRadReal) * 5.f + m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
-			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
+			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, m_AddRecoilPowerReal))
 			) *
 		(m_GunEasingMat * BaseMat);
 
@@ -436,7 +436,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	if (!StackNow && m_GunStackPer > 0.01f * Scale3DRate) {
 		gunMat = Util::Matrix4x4::Mtrans(Util::VECTOR3D::forward() * m_GunStackPer) * gunMat;
 	}
-	m_GunStackTimer = std::max(m_GunStackTimer - 1.f / 60.f, 0.f);
+	m_GunStackTimer = std::max(m_GunStackTimer - DeltaTime, 0.f);
 	// 銃・弾薬の更新
 	{
 		//移動処理
@@ -491,9 +491,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		);
 		if (m_PunchLeftSwitchOn) {
 			SendGunReverseFov();
-			SetCamShake(0.05f, 1.0f * Scale3DRate);
+			SetCamShake(0.05f, Scale3DRate);
 			auto Pos1 = GetBoneWorldMat(CharaBone::LeftWrist).pos();
-			auto Pos2 = Pos1 + GetCamMat().zvec2() * (1.f * Scale3DRate);
+			auto Pos2 = Pos1 + GetCamMat().zvec2() * Scale3DRate;
 			for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
 				if (!obj || obj->GetIsBreaking()) { continue; }
 				auto Ret = obj->col.CollCheck_Line(Pos1, Pos2);
@@ -505,9 +505,9 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		}
 		if (m_PunchRightSwitchOn) {
 			SendGunReverseFov();
-			SetCamShake(0.05f, 1.0f * Scale3DRate);
+			SetCamShake(0.05f, Scale3DRate);
 			auto Pos1 = GetBoneWorldMat(CharaBone::RightWrist).pos();
-			auto Pos2 = Pos1 + GetCamMat().zvec2() * (1.f * Scale3DRate);
+			auto Pos2 = Pos1 + GetCamMat().zvec2() * Scale3DRate;
 			for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
 				if (!obj || obj->GetIsBreaking()) { continue; }
 				auto Ret = obj->col.CollCheck_Line(Pos1, Pos2);

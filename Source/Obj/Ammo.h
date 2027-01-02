@@ -32,7 +32,7 @@ public:
 public:
 	void Set(const Util::Matrix4x4& CartMat, const Util::Matrix4x4& CartVecMat) {
 		model.SetMatrix(CartMat);
-		m_Vec = (CartVecMat.pos() - CartMat.pos()).normalized() * 20.f / 60.f;
+		m_Vec = (CartVecMat.pos() - CartMat.pos()).normalized() * (20.f * DeltaTime);
 		m_RotAxis = Util::VECTOR3D::Cross(m_Vec, CartMat.zvec()).normalized();
 		m_Timer = 3.f;
 		m_EffectControl->SetOnce((Util::EffectControl::EffectID)Effect::ef_smokeline, GetBoneWorldMat(AmmoBone::nose).pos(), m_Vec.normalized(), 0.1f * Scale3DRate);
@@ -61,14 +61,14 @@ public:
 			Mat = Mat.rotation() * Util::Matrix4x4::Mtrans(PosBase);
 		}
 		Mat =
-			Util::Matrix4x4::RotAxis(m_RotAxis, Util::deg2rad(300.f / 60.f)) *
+			Util::Matrix4x4::RotAxis(m_RotAxis, Util::deg2rad(300.f * DeltaTime)) *
 			Mat *
 			Util::Matrix4x4::Mtrans(m_Vec);
 		model.SetMatrix(Mat);
 
 		m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_smokeline, GetBoneWorldMat(AmmoBone::nose).pos());
 
-		m_Timer -= 1.f / 60.f;
+		m_Timer -= DeltaTime;
 		if (m_Timer <= 0.f) {
 			ObjectPool::Instance()->Sub(this);
 		}
@@ -98,7 +98,7 @@ public:
 	ObjectType GetObjectType() const noexcept override { return ObjectType::Bullet; }
 public:
 	void Set(const Util::Matrix4x4& Mat) {
-		m_Vec = Mat.zvec2() * ((340.f * Scale3DRate) / 60.f);
+		m_Vec = Mat.zvec2() * ((340.f * Scale3DRate) * DeltaTime);
 		m_Timer = 3.f;
 		m_PrevPoint = Mat.pos();
 		m_Point = Mat.pos();

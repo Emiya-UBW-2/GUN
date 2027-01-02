@@ -281,8 +281,7 @@ public:
 	}
 	void Update(const Util::VECTOR3D& camPos) {
 		if (!m_GrassList.empty()) {
-			const float deltaTime = 1.f / 60.f;
-			m_GrassTime += deltaTime;
+			m_GrassTime += DeltaTime;
 			const Util::VECTOR3D upVec = Util::VECTOR3D::up();
 			const Util::VECTOR2D windDir = Util::VECTOR2D::vget(0.707f, 0.707f);
 			const float windPower = 0.25f;
@@ -308,7 +307,7 @@ public:
 				Util::VECTOR3D externalBendOffset = Util::VECTOR3D::zero();
 				float externalDrop = 0.0f;
 				if (g.bendTimer > 0.0f) {
-					g.bendTimer = std::max(0.0f, g.bendTimer - deltaTime);
+					g.bendTimer = std::max(0.0f, g.bendTimer - DeltaTime);
 					float t = g.bendTimer / g.bendMaxTime; // 1.0(倒れた直後) -> 0.0(完全復元)
 					// 序盤は倒れた状態を維持し、後半でスッと起き上がるイージング（1 - (1-t)^2）
 					float easeT = 1.0f - (1.0f - t) * (1.0f - t);

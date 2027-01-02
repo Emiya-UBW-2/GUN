@@ -553,7 +553,7 @@ void EventManager::Update(Chara* pChara) {
 		m_pNowEvent->OnEndGunStack(pChara);
 	}
 	// フレーム進行
-	m_CurrentFrame += 30.f / 60.f * m_MotionSpeed;
+	m_CurrentFrame += 30.f * DeltaTime * m_MotionSpeed;
 	const float totalTime = static_cast<float>(m_pNowEvent->GetCharaMotion().GetAnimTotalTime());
 
 	// 終了判定

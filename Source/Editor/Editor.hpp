@@ -89,7 +89,7 @@ public:
 				m_IsPlaying = false;
 			}
 			if (m_IsPlaying) {
-				m_CurrentFrame += 30.f / 60.f;
+				m_CurrentFrame += 30.f * DeltaTime;
 			}
 			m_CurrentFrame = std::clamp(m_CurrentFrame, 0.f, static_cast<float>(m_CharaMotion.GetAnimTotalTime()));
 		}

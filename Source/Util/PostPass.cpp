@@ -40,7 +40,7 @@ namespace Util {
 		// centerFocusRatio: 0.0f = 画面全体均等 / 0.0f超〜1.0f未満 = 中央領域の比重を高める
 		bool Update(const Util::ScreenHandle& sourceScreen, int srcWidth, int srcHeight, bool ignoreBlack = false, float centerFocusRatio = 0.0f) noexcept {
 			bool updated = false;
-			this->m_Timer += 1.0f / 60.0f;
+			this->m_Timer += DeltaTime;
 			if (this->m_Timer < this->m_Interval) {
 				return false;
 			}

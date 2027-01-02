@@ -247,7 +247,7 @@ public:
 			model.SetAnim(m_AnimSelect).Update(false, 1.f);
 			model.SetAnim(m_AnimSelect).SetPer(1.f);
 			model.FlipAnimAll();
-			m_Timer -= 1.f / 60.f;
+			m_Timer -= DeltaTime;
 		}
 		if (m_Timer <= 1.f) {
 			model.SetOpacityRate(m_Timer);

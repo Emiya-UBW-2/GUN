@@ -108,7 +108,7 @@ namespace Camera {
 			auto RandRange = this->m_Timer / this->m_SendShakeTime * this->m_SendShakePower;
 			Easing(&this->m_Shake1, Util::VECTOR3D::vget(Util::GetRandf(RandRange), Util::GetRandf(RandRange),0.f), 0.9f);
 			Easing(&this->m_Shake2, this->m_Shake1, 0.9f);
-			this->m_Timer = std::max(this->m_Timer - 1.f / 60.f, 0.f);
+			this->m_Timer = std::max(this->m_Timer - DeltaTime, 0.f);
 		}
 	};
 }

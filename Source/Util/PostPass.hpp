@@ -1037,7 +1037,7 @@ namespace Util {
 		void UpdateDecal() noexcept {
 			for (auto& d : this->m_DecalPool) {
 				if (!d.m_IsActive) continue;
-				d.LifeTime -= 1.0f / 60.0f;
+				d.LifeTime -= DeltaTime;
 				if (d.LifeTime <= 0.0f) {
 					d.m_IsActive = false;
 				}

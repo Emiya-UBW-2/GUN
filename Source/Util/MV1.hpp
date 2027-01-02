@@ -100,7 +100,7 @@ namespace Util {
 				this->m_AllTime = this->m_handle.GetTotalTime();
 			}
 			void			Update(bool loop, float speed) noexcept {
-				this->m_time += speed * 30.f / 60.f;
+				this->m_time += speed * 30.f * DeltaTime;
 				if (loop) {
 					if (speed >= 0.f) {
 						if (this->m_time >= GetTotalTime()) {

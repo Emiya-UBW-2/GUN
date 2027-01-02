@@ -52,7 +52,7 @@ void Bullet::Update() noexcept {
 	}
 	m_EffectControl->SetEffectPos((Util::EffectControl::EffectID)Effect::ef_bulletline, m_Point);
 
-	m_Timer -= 1.f / 60.f;
+	m_Timer -= DeltaTime;
 
 	if (m_Timer <= 0.f) {
 		ObjectPool::Instance()->Sub(this);
