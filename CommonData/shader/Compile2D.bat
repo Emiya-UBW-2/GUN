@@ -11,6 +11,7 @@ ShaderCompiler.exe /Tps_5_0 PS_FXAA.hlsl
 ShaderCompiler.exe /Tps_5_0 PS_GodRay.hlsl
 ShaderCompiler.exe /Tps_5_0 PS_Depth.hlsl
 ShaderCompiler.exe /Tps_5_0 PS_Decal.hlsl
+ShaderCompiler.exe /Tps_5_0 PS_ToneMapping.hlsl
 
 pause
 

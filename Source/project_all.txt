@@ -1973,6 +1973,12 @@ class Grass {
 		float rnd;
 		float scale;
 		float u0, u1;
+
+		// ★追加：踏みつけ・発砲による倒れ込み状態
+		Util::VECTOR3D bendDir{ Util::VECTOR3D::zero() }; // 倒れる水平方向（正規化済み）
+		float bendTimer = 0.0f;                           // 残り時間（秒）
+		float bendMaxTime = 0.5f;                         // 復元にかかる総時間（秒）
+		float bendPower = 0.0f;                           // 倒れる強さ（0.0〜1.0）
 	};
 
 	std::vector<GrassInstance>   m_GrassList;
@@ -2098,6 +2104,85 @@ public:
 	Grass() {}
 	virtual ~Grass() {}
 public:
+	void AddBend(const Util::VECTOR3D& centerPos, float radius, float duration, float power = 1.0f) {
+		if (radius <= 0.001f || duration <= 0.0f) return;
+		const float radiusSq = radius * radius;
+
+		for (auto& g : m_GrassList) {
+			Util::VECTOR3D diff = g.rootPos - centerPos;
+			diff.y = 0.0f; // 水平距離で判定
+			float distSq = diff.sqrMagnitude();
+			if (distSq >= radiusSq) continue;
+
+			float dist = std::sqrt(distSq);
+			// 中心に近いほど強く倒れる（1.0 -> 0.0）
+			float falloff = 1.0f - (dist / radius);
+			float newPower = std::clamp(power * falloff, 0.0f, 1.0f);
+
+			// 現在の倒れ具合より強い衝撃が来た場合のみ上書き（または延長）
+			float currentRatio = (g.bendTimer > 0.0f) ? (g.bendTimer / g.bendMaxTime) * g.bendPower : 0.0f;
+			if (newPower >= currentRatio) {
+				g.bendDir = (dist > 1e-4f) ? (diff / dist) : Util::VECTOR3D::forward();
+				g.bendMaxTime = duration;
+				g.bendTimer = duration;
+				g.bendPower = newPower;
+			}
+		}
+	}
+	void AddBlastBend(const Util::VECTOR3D& muzzlePos, const Util::VECTOR3D& muzzleDir, float range, float duration, float coneAngleDeg = 55.0f, float power = 1.0f) {
+		if (range <= 0.001f || duration <= 0.0f) return;
+
+		// 銃口の水平方向ベクトルを算出（真上・真下を向いている場合は元のベクトルをフォールバック）
+		Util::VECTOR3D flatDir = muzzleDir;
+		flatDir.y = 0.0f;
+		if (flatDir.sqrMagnitude() < 1e-6f) {
+			flatDir = muzzleDir.normalized();
+		}
+		else {
+			flatDir = flatDir.normalized();
+		}
+
+		// 判定基準点を銃口より少し手前にオフセット（銃口直下の草も自然に巻き込むため）
+		const float backOffset = 0.25f * Scale3DRate;
+		const Util::VECTOR3D originPos = muzzlePos - flatDir * backOffset;
+		const float effectiveRange = range + backOffset;
+		const float effectiveRangeSq = effectiveRange * effectiveRange;
+		const float minCos = std::cos(Util::deg2rad(coneAngleDeg));
+
+		for (auto& g : m_GrassList) {
+			// 高さが極端に離れている草（段差の上下など）は除外
+			if (std::abs(g.rootPos.y - muzzlePos.y) > 2.0f * Scale3DRate) continue;
+
+			Util::VECTOR3D diff = g.rootPos - originPos;
+			diff.y = 0.0f;
+			float distSq = diff.sqrMagnitude();
+			if (distSq >= effectiveRangeSq || distSq < 1e-6f) continue;
+
+			float dist = std::sqrt(distSq);
+			Util::VECTOR3D toGrassDir = diff / dist;
+
+			// 1. 角度減衰：銃口ベクトルの正面に近いほど強く倒れる（コーン外は除外）
+			float cosAngle = Util::VECTOR3D::Dot(flatDir, toGrassDir);
+			if (cosAngle < minCos) continue;
+			float angleFactor = (cosAngle - minCos) / (1.0f - minCos);
+
+			// 2. 距離減衰：銃口に近いほど強く倒れる
+			float distFactor = 1.0f - (dist / effectiveRange);
+
+			float newPower = std::clamp(power * distFactor * (0.4f + 0.6f * angleFactor), 0.0f, 1.0f);
+
+			float currentRatio = (g.bendTimer > 0.0f) ? (g.bendTimer / g.bendMaxTime) * g.bendPower : 0.0f;
+			if (newPower >= currentRatio) {
+				// 銃口ベクトル方向(75%) ＋ 放射状広がり(25%) を合成して自然なブラスト方向にする
+				Util::VECTOR3D combinedDir = flatDir * 0.75f + toGrassDir * 0.25f;
+				g.bendDir = (combinedDir.sqrMagnitude() > 1e-6f) ? combinedDir.normalized() : flatDir;
+				g.bendMaxTime = duration;
+				g.bendTimer = duration;
+				g.bendPower = newPower;
+			}
+		}
+	}
+public:
 	void Load() {
 		{
 			Util::MV1 Map;
@@ -2156,14 +2241,15 @@ public:
 	}
 	void Update(const Util::VECTOR3D& camPos) {
 		if (!m_GrassList.empty()) {
-			m_GrassTime += 1.f / 60.f;
+			const float deltaTime = 1.f / 60.f;
+			m_GrassTime += deltaTime;
 			const Util::VECTOR3D upVec = Util::VECTOR3D::up();
 			const Util::VECTOR2D windDir = Util::VECTOR2D::vget(0.707f, 0.707f);
 			const float windPower = 0.25f;
 			const float baseSize = 0.8f * Scale3DRate;
 
 			for (size_t i = 0; i < m_GrassList.size(); ++i) {
-				const auto& g = m_GrassList[i];
+				auto& g = m_GrassList[i]; // ★constを外してタイマー更新可能にする
 				const float width = baseSize * g.scale;
 				const float height = baseSize * 1.25f * g.scale;
 
@@ -2172,16 +2258,38 @@ public:
 				toCam = (toCam.sqrMagnitude() < 1e-6f) ? Util::VECTOR3D::forward() : toCam.normalized();
 				Util::VECTOR3D rightVec = Util::VECTOR3D::Cross(upVec, toCam).normalized();
 
+				// --- 通常の風揺れ ---
 				float phase = m_GrassTime * 2.5f + (g.rootPos.x * windDir.x + g.rootPos.z * windDir.y) * 0.5f + g.rnd * 6.283185f;
 				float rawWave = std::sinf(phase) * 0.7f + std::sinf(phase * 2.1f) * 0.3f;
 				float sideFactor = windDir.x * rightVec.x + windDir.y * rightVec.z;
 				float swayAmount = rawWave * windPower * (sideFactor * 0.7f + 0.3f);
 
+				// --- ★踏みつけ・発砲による倒れ込み計算 ---
+				Util::VECTOR3D externalBendOffset = Util::VECTOR3D::zero();
+				float externalDrop = 0.0f;
+				if (g.bendTimer > 0.0f) {
+					g.bendTimer = std::max(0.0f, g.bendTimer - deltaTime);
+					float t = g.bendTimer / g.bendMaxTime; // 1.0(倒れた直後) -> 0.0(完全復元)
+					// 序盤は倒れた状態を維持し、後半でスッと起き上がるイージング（1 - (1-t)^2）
+					float easeT = 1.0f - (1.0f - t) * (1.0f - t);
+					float bendAmount = easeT * g.bendPower;
+
+					// 倒れている間は風揺れを弱める
+					swayAmount *= (1.0f - bendAmount * 0.8f);
+
+					// 倒れる方向へ大きく倒し、高さを地面付近まで下げる
+					externalBendOffset = g.bendDir * (bendAmount * height * 0.85f);
+					externalDrop = bendAmount * height * 0.65f;
+				}
+
 				Util::VECTOR3D swayOffset = rightVec * (swayAmount * height);
 				float bendDrop = std::fabsf(swayAmount) * height * 0.25f;
 
 				Util::VECTOR3D halfW = rightVec * (width * 0.5f);
-				Util::VECTOR3D topCenter = g.rootPos + upVec * (height - bendDrop) + swayOffset;
+				Util::VECTOR3D topCenter = g.rootPos
+					+ upVec * std::max(0.05f * Scale3DRate, height - bendDrop - externalDrop)
+					+ swayOffset
+					+ externalBendOffset;
 
 				m_GrassVertices[i * 4 + 0].pos = (g.rootPos - halfW).get();
 				m_GrassVertices[i * 4 + 1].pos = (g.rootPos + halfW).get();
@@ -2484,6 +2592,12 @@ private:
 	Util::GraphHandle decal;
 public:
 	const auto& GetHitGroundDecal() const noexcept { return decal; }
+	void AddGrassBend(const Util::VECTOR3D& centerPos, float radius, float duration, float power = 1.0f) {
+		grass.AddBend(centerPos, radius, duration, power);
+	}
+	void AddGrassBlastBend(const Util::VECTOR3D& muzzlePos, const Util::VECTOR3D& muzzleDir, float range, float duration, float coneAngleDeg = 55.0f, float power = 1.0f) {
+		grass.AddBlastBend(muzzlePos, muzzleDir, range, duration, coneAngleDeg, power);
+	}
 public:
 	void Load();
 	void Update(const Util::VECTOR3D& camPos) {
@@ -3749,6 +3863,17 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		if (m_backGround) {
 			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos() + GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
 			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
+		}
+	}
+	if (m_backGround) {
+		const float footRadius = 1.00f * Scale3DRate; // 踏みつけ半径（約65cm）
+		const float trampleDuration = 15.0f;           // 5秒間倒れる
+
+		if (m_LFootOnGround) {
+			m_backGround->AddGrassBend(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), footRadius, trampleDuration, 1.0f);
+		}
+		if (m_RFootOnGround) {
+			m_backGround->AddGrassBend(GetBoneWorldMat(CharaBone::RightLeg3).pos(), footRadius, trampleDuration, 1.0f);
 		}
 	}
 	if (m_CartEjectSwitchOn) {
@@ -5030,6 +5155,17 @@ public:
 		SendGunReverseFov();
 		this->m_AddRecoilPowerBuffer = 1.f;
 		SetCamShake(0.25f, 0.25f * Scale3DRate);
+		if (m_backGround) {
+			m_backGround->AddGrassBlastBend(
+				Mat.pos(),
+				Mat.zvec2(),
+				3.5f * Scale3DRate, // 前方への到達距離（約3.5m）
+				5.f,               // 5.0秒間倒れる
+				55.0f,              // 左右55度（計110度）の扇状範囲
+				1.0f
+			);
+		}
+
 	}
 	bool StartReload() {
 		if (GetAmmoCount() < GetAmmoLimit()) {

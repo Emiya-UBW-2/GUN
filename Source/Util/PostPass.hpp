@@ -908,11 +908,6 @@ namespace Util {
 				Util::Easing(&this->m_GodRayPerByPostPass, value, 0.995f);
 			}
 		};
-		struct ColorParam {
-			int							m_InColorPerMin = 20;
-			int							m_InColorPerMax = 255;
-			float						m_InColorGamma = 1.1f;
-		};
 	public:
 		struct DecalParam {
 			bool				m_IsActive{ false };
@@ -947,7 +942,6 @@ namespace Util {
 		Util::ScreenHandle			m_DepthBufferScreen2;	// 描画スクリーン
 		Gbuffer						m_Gbuffer;
 		Camera::Camera3DInfo		m_Camera{};
-		ColorParam					m_ColorParam{};
 		DoFParam					m_DoFParam{};
 		ScopeParam					m_ScopeParam{};
 		float						m_BlackOutParamPer{ 0.f };
@@ -1058,11 +1052,6 @@ namespace Util {
 			this->m_DoFParam.m_far_Min = far_m;
 		}
 		//
-		void			SetLevelFilter(int inMin, int inMax, float gamma) noexcept {
-			this->m_ColorParam.m_InColorPerMin = std::clamp(inMin, 0, 255);
-			this->m_ColorParam.m_InColorPerMax = std::clamp(inMax, 0, 255);
-			this->m_ColorParam.m_InColorGamma = std::max(1.f, gamma);
-		}
 		void			ResetAllParams(void) noexcept {
 			this->m_ScopeParam.Reset();
 			SetAberrationPower(1.f);
@@ -1070,7 +1059,6 @@ namespace Util {
 			SetBlackOutParamPer(0.f);
 			SetGodRayPerByPostPass(0.f);
 			SetShadowScale(1.f);
-			SetLevelFilter(0, 255, 1.f);
 		}
 	private:
 		PostPassEffect(void) noexcept;
@@ -1225,8 +1213,6 @@ namespace Util {
 			if (kShadowLevel > 0) {
 				this->m_ShadowDraw->Draw();
 			}
-			// 色味補正
-			this->m_BufferScreen.GraphFilter(DX_GRAPH_FILTER_LEVEL, this->m_ColorParam.m_InColorPerMin, this->m_ColorParam.m_InColorPerMax, static_cast<int>(this->m_ColorParam.m_InColorGamma * 100), 0, 255);
 			// ポストプロセス
 			ScreenBufferPool->FirstUpdate();
 			if (this->m_IsActiveGBuffer) {

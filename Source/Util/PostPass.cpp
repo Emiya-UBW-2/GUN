@@ -5,7 +5,98 @@
 const Util::PostPassScreenBufferPool* Util::SingletonBase<Util::PostPassScreenBufferPool>::s_Singleton = nullptr;
 const Util::PostPassEffect* Util::SingletonBase<Util::PostPassEffect>::s_Singleton = nullptr;
 
+
 namespace Util {
+	class ScreenAverageSampler {
+	private:
+		Util::ScreenHandle      m_MinScreen;
+		Util::SoftImageHandle   m_SoftImage;
+		float                   m_Timer{ 0.0f };
+		float                   m_Interval{ 0.05f };
+		bool                    m_IsReadPhase{ false };
+		int                     m_R{ 128 };
+		int                     m_G{ 128 };
+		int                     m_B{ 128 };
+		bool                    m_HasValidSample{ false };
+
+	public:
+		void Init(float intervalSec = 0.05f, int initR = 128, int initG = 128, int initB = 128) noexcept {
+			this->m_MinScreen.Make(1, 1, false);
+			this->m_SoftImage.Make(1, 1);
+			this->m_Timer = 0.0f;
+			this->m_Interval = intervalSec;
+			this->m_IsReadPhase = false;
+			this->m_R = initR;
+			this->m_G = initG;
+			this->m_B = initB;
+			this->m_HasValidSample = false;
+		}
+
+		void Dispose() noexcept {
+			this->m_MinScreen.Dispose();
+			this->m_SoftImage.Dispose();
+		}
+
+		// 2フレーム分割で対象スクリーンの平均RGBを更新（新しい値が取れたら true を返す）
+// 2フレーム分割で対象スクリーンの平均RGBを更新（新しい値が取れたら true を返す）
+		bool Update(const Util::ScreenHandle& sourceScreen, int srcWidth, int srcHeight, bool ignoreBlack = false) noexcept {
+			bool updated = false;
+			this->m_Timer += 1.0f / 60.0f;
+			if (this->m_Timer < this->m_Interval) {
+				return false;
+			}
+			this->m_Timer -= this->m_Interval;
+
+			if (!this->m_IsReadPhase) {
+				// Phase 0: 長辺が約64pxになる縮小倍率を算出し、アスペクト比を維持したバッファを確保
+				auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
+				constexpr int kTargetLongSide = 64;
+				const int longSide = std::max(srcWidth, srcHeight);
+				const int downScale = std::max(1, longSide / kTargetLongSide);
+				const int midW = std::max(1, srcWidth / downScale);
+				const int midH = std::max(1, srcHeight / downScale);
+
+				const Util::ScreenHandle* pMid = ScreenBufferPool->GetBlankScreen(midW, midH, false)->PopBlankScreen();
+				pMid->GraphFilterBlt(sourceScreen, DX_GRAPH_FILTER_DOWN_SCALE, downScale);
+
+				this->m_MinScreen.SetDraw_Screen(false);
+				auto prevMode = DxLib::GetDrawMode();
+				DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
+				pMid->DrawExtendGraph(0, 0, 1, 1, false);
+				DxLib::SetDrawMode(prevMode);
+
+				ScreenBufferPool->ResetUseCount(midW, midH, false);
+			}
+			else {
+				// Phase 1: 1x1 バッファから CPU へ読み出し
+				this->m_MinScreen.SetDraw_Screen(false);
+				this->m_SoftImage.GetDrawScreen(0, 0, 1, 1);
+				int r = 0, g = 0, b = 0, a = 0;
+				this->m_SoftImage.GetPixel(0, 0, &r, &g, &b, &a);
+
+				if (!ignoreBlack || (r + g + b > 0)) {
+					this->m_R = r;
+					this->m_G = g;
+					this->m_B = b;
+					this->m_HasValidSample = true;
+					updated = true;
+				}
+			}
+
+			this->m_IsReadPhase = !this->m_IsReadPhase;
+			return updated;
+		}
+
+		int GetR() const noexcept { return this->m_R; }
+		int GetG() const noexcept { return this->m_G; }
+		int GetB() const noexcept { return this->m_B; }
+		bool HasValidSample() const noexcept { return this->m_HasValidSample; }
+
+		// 相対輝度 (Rec.709, 0.0〜1.0) を取得
+		float GetLuminance() const noexcept {
+			return (0.2126f * this->m_R + 0.7152f * this->m_G + 0.0722f * this->m_B) / 255.0f;
+		}
+	};
 	// --------------------------------------------------------------------------------------------------
 	// ポストプロセスエフェクト
 	// --------------------------------------------------------------------------------------------------
@@ -191,6 +282,56 @@ namespace Util {
 			ScreenBufferPool->ResetUseCount(xsize, ysize, true);
 		}
 	};
+	class PostPassToneMapping : public PostPassEffect::PostPassBase {
+	private:
+		Shader2DController      m_Shader;
+		ScreenAverageSampler    m_AvgSampler;
+		float                   m_CurrentExposure{ 1.0f };
+		float                   m_TargetExposure{ 1.0f };
+
+	public:
+		PostPassToneMapping(void) noexcept {}
+		PostPassToneMapping(const PostPassToneMapping&) = delete;
+		PostPassToneMapping(PostPassToneMapping&&) = delete;
+		PostPassToneMapping& operator=(const PostPassToneMapping&) = delete;
+		PostPassToneMapping& operator=(PostPassToneMapping&&) = delete;
+		virtual ~PostPassToneMapping(void) noexcept {}
+
+	protected:
+		void Load_Sub(void) noexcept override {
+			this->m_Shader.Init("CommonData/shader/PS_ToneMapping.pso");
+			this->m_AvgSampler.Init(0.05f, 128, 128, 128);
+			this->m_CurrentExposure = 1.0f;
+			this->m_TargetExposure = 1.0f;
+		}
+		void Dispose_Sub(void) noexcept override {
+			this->m_Shader.Dispose();
+			this->m_AvgSampler.Dispose();
+		}
+		bool IsActive_Sub(void) noexcept override {
+			return true;
+		}
+		void SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& /*CameraForDraw*/) noexcept override {
+			// ★共通サンプラーで輝度取得＆目標露出更新（真っ黒フレームは無視）
+			if (this->m_AvgSampler.Update(pGbuffer->GetColorBuffer(), kWindowWidth, kWindowHeight, true)) {
+				float lum = std::max(this->m_AvgSampler.GetLuminance(), 0.08f);
+				constexpr float kKeyValue = 0.35f;
+				this->m_TargetExposure = std::clamp(kKeyValue / lum, 0.7f, 1.6f);
+			}
+
+			float adaptSpeed = (this->m_TargetExposure < this->m_CurrentExposure) ? 0.92f : 0.97f;
+			Util::Easing(&this->m_CurrentExposure, this->m_TargetExposure, adaptSpeed);
+
+			TargetGraph->SetDraw_Screen(false);
+			{
+				pGbuffer->GetColorBuffer().SetUseTextureToShader(0);
+				this->m_Shader.SetDispSize(kWindowWidth, kWindowHeight);
+				this->m_Shader.SetParam(3, this->m_CurrentExposure, 1.0f, 0.0f, 0.0f);
+				this->m_Shader.Draw();
+				DxLib::SetUseTextureToShader(0, InvalidID);
+			}
+		}
+	};
 	class PostPassSSR : public PostPassEffect::PostPassBase {
 	private:
 		Shader2DController				m_Shader1;		// シェーダー
@@ -365,39 +506,31 @@ namespace Util {
 	class PostPassGodRay : public PostPassEffect::PostPassBase {
 		static const int EXTEND = 4;
 	private:
-		Shader2DController				m_Shader;		// シェーダー
-		Util::ScreenHandle				m_Min;			// 描画スクリーン
-		Util::SoftImageHandle			m_SoftImage;
-		int								m_GodRayRed{ InvalidID };
-		float							m_GodRayTime{ 0.f };
-		float							m_range{ 1.f };
-		bool							m_IsUpdateSoftImage{ false };
-		char		padding[3]{};
+		Shader2DController      m_Shader;
+		ScreenAverageSampler    m_AvgSampler;
+
 	public:
 		PostPassGodRay(void) noexcept {}
 		PostPassGodRay(const PostPassGodRay&) = delete;
 		PostPassGodRay(PostPassGodRay&&) = delete;
 		PostPassGodRay& operator=(const PostPassGodRay&) = delete;
 		PostPassGodRay& operator=(PostPassGodRay&&) = delete;
-
 		virtual ~PostPassGodRay(void) noexcept {}
+
 	protected:
-		void		Load_Sub(void) noexcept override {
+		void Load_Sub(void) noexcept override {
 			this->m_Shader.Init("CommonData/shader/PS_GodRay.pso");
-			this->m_Min.Make(1, 1, true);
-			this->m_SoftImage.Make(1, 1);
-			this->m_IsUpdateSoftImage = false;
+			this->m_AvgSampler.Init(0.5f, 0, 0, 0); // 0.5秒間隔、初期値R=0
 		}
-		void		Dispose_Sub(void) noexcept override {
+		void Dispose_Sub(void) noexcept override {
 			this->m_Shader.Dispose();
-			this->m_Min.Dispose();
-			this->m_SoftImage.Dispose();
+			this->m_AvgSampler.Dispose();
 		}
-		bool		IsActive_Sub(void) noexcept override {
+		bool IsActive_Sub(void) noexcept override {
 			auto* PostPassParts = PostPassEffect::Instance();
 			return (kShadowLevel > 0) && kGodRay && PostPassParts->GetGodRayParam().IsActive();
 		}
-		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
+		void SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
 			auto* PostPassParts = PostPassEffect::Instance();
 			auto* ScreenBufferPool = PostPassScreenBufferPool::Instance();
 			int xsizeEx = kWindowWidth / EXTEND;
@@ -414,17 +547,10 @@ namespace Util {
 				{
 					float Power = 1.f;
 					switch (kShadowLevel) {
-					case 1:
-						Power = 15.f;
-						break;
-					case 2:
-						Power = 20.f;
-						break;
-					case 3:
-						Power = 35.f;
-						break;
-					default:
-						break;
+					case 1: Power = 15.f; break;
+					case 2: Power = 20.f; break;
+					case 3: Power = 35.f; break;
+					default: break;
 					}
 					this->m_Shader.SetDispSize(xsizeEx, ysizeEx);
 					this->m_Shader.SetParam(3, Power, 0.f, std::tan(CameraForDraw.GetCamFov() / 2.f), 0.f);
@@ -437,27 +563,10 @@ namespace Util {
 				SetUseTextureToShader(1, InvalidID);
 				SetUseTextureToShader(2, InvalidID);
 			}
-			//*
-			this->m_GodRayTime += 1.f / 60.f;
-			if (this->m_GodRayTime > 0.5f) {
-				this->m_GodRayTime -= 0.5f;
-				if (!this->m_IsUpdateSoftImage) {
-					this->m_Min.SetDraw_Screen();
-					auto Prev = DxLib::GetDrawMode();
-					DxLib::SetDrawMode(DX_DRAWMODE_BILINEAR);
-					pScreenBuffer->DrawExtendGraph(0, 0, 1, 1, true);
-					DxLib::SetDrawMode(Prev);
-				}
-				else {
-					this->m_Min.SetDraw_Screen(false);
-					this->m_SoftImage.GetDrawScreen(0, 0, 1, 1);
-					this->m_SoftImage.GetPixel(0, 0, &this->m_GodRayRed, nullptr, nullptr, nullptr);
-				}
-				this->m_IsUpdateSoftImage ^= 1;
 
-			}
-			PostPassParts->SetGodRayPerByPostPass(1.f - std::clamp(static_cast<float>(this->m_GodRayRed) / 128.f, 0.f, 1.f));
-			//*/
+			// ★共通サンプラーで平均R値を取得
+			this->m_AvgSampler.Update(*pScreenBuffer, xsizeEx, ysizeEx, false);
+			PostPassParts->SetGodRayPerByPostPass(1.f - std::clamp(static_cast<float>(this->m_AvgSampler.GetR()) / 128.f, 0.f, 1.f));
 
 			pScreenBuffer2->SetDraw_Screen();
 			{
@@ -468,7 +577,6 @@ namespace Util {
 			{
 				pGbuffer->GetColorBuffer().DrawGraph(0, 0, true);
 				SetDrawBlendMode(DX_BLENDMODE_ADD, static_cast<int>(255.f * PostPassParts->GetGodRayParam().GetGodRayPerRet()));
-				//SetDrawBlendMode(DX_BLENDMODE_ADD, static_cast<int>(255.f));
 				pScreenBuffer2->DrawExtendGraph(0, 0, kWindowWidth, kWindowHeight, true);
 				SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 255);
 			}
@@ -1018,6 +1126,8 @@ namespace Util {
 		this->m_PostPass[now] = std::make_unique<PostPassGodRay>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBloom>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassDoF>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassToneMapping>(); ++now;
 
 		this->m_PostPass[now] = std::make_unique<PostPassFXAA>(); ++now;
 
