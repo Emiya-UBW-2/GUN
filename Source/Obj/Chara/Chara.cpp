@@ -52,6 +52,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	}
 	//モデルに反映
 	Util::Easing(&m_ADSPer, GetIsADS() ? 1.f : 0.f, 0.9f);
+	Util::Easing(&m_ScopeCurrentZoom, m_ScopeTargetZoom, 0.82f);
 	//リコイルを追加
 	{
 		//跳ね上がり

@@ -16,10 +16,14 @@
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase <CharaBone> {
+	static constexpr float kScopeMinZoom = 1.0f;
+	static constexpr float kScopeMaxZoom = 4.0f;
+private:
 	struct ScopeVignetteOffset {
 		float offsetX = 0.0f;      // ケラレ円の中心Xズレ（px）
 		float offsetY = 0.0f;      // ケラレ円の中心Yズレ（px）
-		float radiusScale = 1.0f;  // アイレリーフ（前後距離）ズレによる有効視界の縮小率 (0.5f ~ 1.0f)
+		float radiusScale = 1.0f;  // アイボックスの有効半径スケール
+		float sharpness = 0.5f;    // 倍率に応じたアンシャープマスク強度
 	};
 private:
 	int m_AmmoCount{ 6 };
@@ -133,6 +137,9 @@ private:
 	Util::EffectControl* m_EffectControl{};
 
 	Util::MV1	shadow;
+
+	float m_ScopeTargetZoom{ 2.0f };  // 目標倍率 (1.0f ~ 4.0f)
+	float m_ScopeCurrentZoom{ 2.0f }; // 現在の補間済み倍率
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -170,35 +177,45 @@ public:
 	const auto& GetADSPer() const noexcept { return m_ADSPer; }
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
+
+	float GetScopeZoom() const noexcept { return m_ScopeCurrentZoom; }
+	// 倍率変更（ホイール入力や切替ボタンから呼び出す）
+	void StepScopeZoom(float delta) noexcept { m_ScopeTargetZoom = std::clamp(m_ScopeTargetZoom + delta, kScopeMinZoom, kScopeMaxZoom); }
+	void SetScopeTargetZoom(float zoom) noexcept { m_ScopeTargetZoom = std::clamp(zoom, kScopeMinZoom, kScopeMaxZoom); }
 public:
 	ScopeVignetteOffset CalcScopeShadowOffset(float scopeRadiusPx) const noexcept {
 		ScopeVignetteOffset out{};
 
-		// 1. 視点移動に対する銃の追従遅れ（ラジアン差）
+		// 倍率正規化係数 (1.0倍 -> 0.0f, 4.0倍 -> 1.0f)
+		const float zoomT = std::clamp(
+			(m_ScopeCurrentZoom - kScopeMinZoom) / (kScopeMaxZoom - kScopeMinZoom),
+			0.0f, 1.0f
+		);
+
+		// 1. 倍率が高いほどアイボックスがシビアになる（1倍時は1.0倍感度、4倍時は2.2倍感度）
+		const float zoomSensitivityScale = Util::Lerp(1.0f, 2.2f, zoomT);
+
 		const float yawLag = (m_YRadGun - m_YRadReal);
 		const float pitchLag = (m_XRadGun - m_XRadReal);
-
-		// 2. リコイルによる銃口の跳ね上がり・ブレ
 		const float recoilPitch = Util::deg2rad(m_VisualRecoil * m_AddRecoilPowerReal);
 		const float recoilYaw = Util::deg2rad(m_HorizontalRecoil * m_AddHorizontalRecoilReal * 0.15f);
-
-		// 3. 左右移動（ストレイフ）時の眼の位置の慣性ズレ
 		const float strafeShift = -m_LocalVec.x * 0.12f;
 
-		constexpr float kYawSensitivity = 2.8f;
-		constexpr float kPitchSensitivity = 2.8f;
+		constexpr float kBaseSens = 2.4f;
+		float normShiftX = ((yawLag + recoilYaw) * kBaseSens + strafeShift) * zoomSensitivityScale;
+		float normShiftY = ((pitchLag + recoilPitch) * kBaseSens) * zoomSensitivityScale;
 
-		float normShiftX = (yawLag + recoilYaw) * kYawSensitivity + strafeShift;
-		float normShiftY = (pitchLag + recoilPitch) * kPitchSensitivity;
-
-		// レンズ半径に対するピクセル単位のズレ量（最大ズレ量を半径の85%に制限）
 		const float maxShift = scopeRadiusPx * 0.85f;
 		out.offsetX = std::clamp(normShiftX * scopeRadiusPx, -maxShift, maxShift);
 		out.offsetY = std::clamp(normShiftY * scopeRadiusPx, -maxShift, maxShift);
 
-		// 4. リコイル後退による有効視界の縮小（通常時は 1.0f のまま）
-		const float recoilBack = std::clamp(m_AddRecoilPowerReal * 0.15f, 0.0f, 0.25f);
-		out.radiusScale = std::clamp(1.0f - recoilBack, 0.5f, 1.0f);
+		// 2. 有効視野半径：高倍率ほど周囲の影が少し厚くなり、リコイル時の縮小も大きくなる
+		const float baseRadiusScale = Util::Lerp(1.05f, 0.94f, zoomT);
+		const float recoilBack = std::clamp(m_AddRecoilPowerReal * Util::Lerp(0.08f, 0.22f, zoomT), 0.0f, 0.30f);
+		out.radiusScale = std::clamp(baseRadiusScale - recoilBack, 0.5f, 1.1f);
+
+		// 3. シャープネス強度：1倍時は控えめ(0.25)、4倍時は強く(1.10)して拡大ボケを相殺
+		out.sharpness = Util::Lerp(0.25f, 1.10f, zoomT);
 
 		return out;
 	}

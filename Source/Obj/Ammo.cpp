@@ -1,9 +1,9 @@
-#include "Ammo.h"
+ï»¿#include "Ammo.h"
 
 #include "BreakableObject.h"
 
 void Bullet::End() noexcept {
-	m_Timer = 0.f;//I‚í‚ç‚¹‚é
+	m_Timer = 0.f;//çµ‚ã‚ã‚‰ã›ã‚‹
 	m_Vec = Util::VECTOR3D::zero();
 }
 
@@ -24,9 +24,9 @@ void Bullet::Update() noexcept {
 				}
 				else {
 					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
-					// ’e­‚ğ’Ç‰ÁiƒTƒCƒY 0.25mAõ–½ 20•bj
+					// å¼¾ç—•ã‚’è¿½åŠ ï¼ˆã‚µã‚¤ã‚º 0.25mã€å¯¿å‘½ 20ç§’ï¼‰
 					Util::PostPassEffect::Instance()->AddDecalParam(
-						&m_backGround->GetHitGroundDecal(), // “Ç‚İ‚ñ‚¾’e­ƒeƒNƒXƒ`ƒƒ‚Ìƒ|ƒCƒ“ƒ^
+						&m_backGround->GetHitGroundDecal(), // èª­ã¿è¾¼ã‚“ã å¼¾ç—•ãƒ†ã‚¯ã‚¹ãƒãƒ£ã®ãƒã‚¤ãƒ³ã‚¿
 						PosBase,
 						(PosBase - m_Point).normalized(),
 						0.1f * Scale3DRate,

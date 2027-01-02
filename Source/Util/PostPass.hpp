@@ -893,6 +893,7 @@ namespace Util {
 			float m_ShadowOffsetX{ 0.f };
 			float m_ShadowOffsetY{ 0.f };
 			float m_ShadowRadiusScale{ 1.f };
+			float m_Sharpness{ 0.5f }; // Reset() でも 0.5f に初期化
 		public:
 			void			Reset(void) noexcept {
 				this->m_IsActive = false;
@@ -900,6 +901,7 @@ namespace Util {
 				this->m_ShadowOffsetX = 0.f;
 				this->m_ShadowOffsetY = 0.f;
 				this->m_ShadowRadiusScale = 1.f;
+				this->m_Sharpness = 0.5f;
 			}
 		};
 		class GodRayParam {

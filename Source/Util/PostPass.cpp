@@ -1097,7 +1097,7 @@ namespace Util {
 
 				const auto& sp = PostPassParts->GetScopeParam();
 				this->m_Shader.SetParam(3, sp.m_Xpos, sp.m_Ypos, sp.m_Radius, sp.m_Zoom);
-				this->m_Shader.SetParam(4, sp.m_ShadowOffsetX, sp.m_ShadowOffsetY, sp.m_ShadowRadiusScale, 0.0f);
+				this->m_Shader.SetParam(4, sp.m_ShadowOffsetX, sp.m_ShadowOffsetY, sp.m_ShadowRadiusScale, sp.m_Sharpness);
 
 				this->m_Shader.Draw();
 				SetUseTextureToShader(0, InvalidID);

@@ -1,28 +1,29 @@
-#include "Game.hpp"
+Ôªø#include "Game.hpp"
 #include "../Util/MV1.hpp"
 
 void Game::UpdateSub() {
+	auto* PostPassParts = Util::PostPassEffect::Instance();
 	Util::KeyParam::Instance()->SetFixedMouse(DxLib::GetWindowActiveFlag());
 
 	m_backGround->Update(m_Camera3D.GetCameraForDraw().GetCamPos());
 	ObjectPool::Instance()->Update();
-	//ï®óùà⁄ìÆÇÇ‹Ç∆ÇﬂÇƒîΩâf
+	//Áâ©ÁêÜÁßªÂãï„Çí„Åæ„Å®„ÇÅ„Å¶ÂèçÊò†
 	chara.pos = m_pChara->model.GetMatrix().pos();
 	chara.radius = Util::PLAYER_HIT_WIDTH;
 	chara.height = Util::PLAYER_HIT_HEIGHT;
-	chara.mass = 1000.0f; // ÉLÉÉÉâÇè\ï™Ç…èdÇ≠ÇµÇƒà⁄ìÆÇñWÇ∞Ç»Ç¢ÇÊÇ§Ç…Ç∑ÇÈ
+	chara.mass = 1000.0f; // „Ç≠„É£„É©„ÇíÂçÅÂàÜ„Å´Èáç„Åè„Åó„Å¶ÁßªÂãï„ÇíÂ¶®„Åí„Å™„ÅÑ„Çà„ÅÜ„Å´„Åô„Çã
 
-	// ÉwÉãÉpÅ[ÅFBreakableObject Ç©ÇÁ ChairOBB Çç\íz
+	// „Éò„É´„Éë„ÉºÔºöBreakableObject „Åã„Çâ ChairOBB „ÇíÊßãÁØâ
 	auto makeChairOBB = [](BreakableObject* obj) -> Util::ChairOBB {
 		Util::ChairOBB obb;
 		obb.mat = obj->m_Mat;
-		obb.minPos = obj->col.GetMeshMinPosition(0); // ÉçÅ[ÉJÉãç≈è¨ç¿ïW
-		obb.maxPos = obj->col.GetMeshMaxPosition(0); // ÉçÅ[ÉJÉãç≈ëÂç¿ïW
-		obb.mass = 0.1f; // à÷éqÇÕåyÇ≠Ç∑ÇÈÅiÉxÉìÉ`ìôèdÇ¢Ç‡ÇÃÇæÇØ 2.0f ìôÇ…ïœÇ¶ÇƒÇ‡OKÅj
+		obb.minPos = obj->col.GetMeshMinPosition(0); // „É≠„Éº„Ç´„É´ÊúÄÂ∞èÂ∫ßÊ®ô
+		obb.maxPos = obj->col.GetMeshMaxPosition(0); // „É≠„Éº„Ç´„É´ÊúÄÂ§ßÂ∫ßÊ®ô
+		obb.mass = 0.1f; // Ê§ÖÂ≠ê„ÅØËªΩ„Åè„Åô„ÇãÔºà„Éô„É≥„ÉÅÁ≠âÈáç„ÅÑ„ÇÇ„ÅÆ„Å†„Åë 2.0f Á≠â„Å´Â§â„Åà„Å¶„ÇÇOKÔºâ
 		return obb;
 		};
 
-	// ÉwÉãÉpÅ[ÅFOBBÇÃìKópÇ∆ìØéûÇ…ïœâªó Çë¨ìxÅEäpë¨ìxÅiäµê´ÅjÇ÷â¡éZ
+	// „Éò„É´„Éë„ÉºÔºöOBB„ÅÆÈÅ©Áî®„Å®ÂêåÊôÇ„Å´Â§âÂåñÈáè„ÇíÈÄüÂ∫¶„ÉªËßíÈÄüÂ∫¶ÔºàÊÖ£ÊÄßÔºâ„Å∏Âä†ÁÆó
 	auto applyChairOBBWithImpulse = [](BreakableObject* obj, const Util::ChairOBB& oldObb, const Util::ChairOBB& newObb) {
 		Util::VECTOR3D deltaPos = newObb.GetWorldCenter() - oldObb.GetWorldCenter();
 		float oldY = 0.0f, newY = 0.0f;
@@ -37,7 +38,7 @@ void Game::UpdateSub() {
 	auto& breakableList = Util::BreakableObjectStack::Instance()->GetList();
 	const int ITERATIONS = 3;
 	for (int iter = 0; iter < ITERATIONS; ++iter) {
-		// 1. ÉLÉÉÉâ vs à÷éq
+		// 1. „Ç≠„É£„É© vs Ê§ÖÂ≠ê
 		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
 			auto& obj = breakableList[loop];
 			if (!obj || obj->GetIsBreaking()) { continue; }
@@ -47,7 +48,7 @@ void Game::UpdateSub() {
 				applyChairOBBWithImpulse(obj, oldObb, tmp);
 			}
 		}
-		// 2. à÷éq vs à÷éqÅiëçìñÇΩÇËÅj
+		// 2. Ê§ÖÂ≠ê vs Ê§ÖÂ≠êÔºàÁ∑èÂΩì„Åü„ÇäÔºâ
 		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
 			auto& obj = breakableList[loop];
 			if (!obj || obj->GetIsBreaking()) { continue; }
@@ -68,14 +69,14 @@ void Game::UpdateSub() {
 				applyChairOBBWithImpulse(obj, oldA, tmp);
 			}
 		}
-		// 3. à÷éq vs É}ÉbÉvï«
+		// 3. Ê§ÖÂ≠ê vs „Éû„ÉÉ„ÉóÂ£Å
 		for (size_t loop = 0; loop < breakableList.size(); ++loop) {
 			auto& obj = breakableList[loop];
 			if (!obj || obj->GetIsBreaking()) { continue; }
 			Util::ChairOBB tmp = makeChairOBB(obj);
 			if (Util::col_wall_obb(tmp, Util::CollisionStack::Instance()->GetList())) {
 				obj->SetMatrix(tmp.mat);
-				// ï«Ç…ìñÇΩÇ¡ÇƒÇ±ÇÍà»è„ìÆÇØÇ»Ç¢à÷éqÇ©ÇÁÇÕÉLÉÉÉâë§ÇâüÇµñﬂÇ∑
+				// Â£Å„Å´ÂΩì„Åü„Å£„Å¶„Åì„Çå‰ª•‰∏äÂãï„Åë„Å™„ÅÑÊ§ÖÂ≠ê„Åã„Çâ„ÅØ„Ç≠„É£„É©ÂÅ¥„ÇíÊäº„ÅóÊàª„Åô
 				//tmp.mass = 0.0f;
 				//Util::ResolveCharChairSweptCollision(chara, tmp);
 			}
@@ -83,18 +84,37 @@ void Game::UpdateSub() {
 	}
 
 
-	// âüÇµñﬂÇµÇ≈ÉLÉÉÉâç¿ïWÇ™ïœÇÌÇ¡ÇΩèÍçáÅAÉÇÉfÉãçsóÒÇçXêV
+	// Êäº„ÅóÊàª„Åó„Åß„Ç≠„É£„É©Â∫ßÊ®ô„ÅåÂ§â„Çè„Å£„ÅüÂ†¥Âêà„ÄÅ„É¢„Éá„É´Ë°åÂàó„ÇíÊõ¥Êñ∞
 	if ((chara.pos - m_pChara->model.GetMatrix().pos()).sqrMagnitude() > 1e-8f) {
 		m_pChara->model.SetMatrix(m_pChara->model.GetMatrix().rotation() * Util::Matrix4x4::Mtrans(chara.pos));
 		m_pChara->FlipEyeMatrix();
 	}
 	chara.prevPos = chara.pos;
-	//ÉJÉÅÉâçXêV
+	//„Ç´„É°„É©Êõ¥Êñ∞
+	constexpr float maxCamZoom = 1.8f;		// „Ç´„É°„É©ÂÅ¥„ÅØÊúÄÂ§ß 1.8ÂÄç Áõ∏ÂΩì„Åæ„ÅßFoV„ÇíÁµû„ÇãÔºàÂë®Ëæ∫Ë¶ñÈáé„ÅåÊΩ∞„Çå„Åô„Åé„Å™„ÅÑ„Éê„É©„É≥„ÇπÔºâ
+	const float camZoom = Util::Lerp(1.0f, std::min(m_pChara->GetScopeZoom(), maxCamZoom), m_pChara->GetADSPer());
 	{
 		Util::Matrix4x4 CamMat = m_pChara->GetCamMat();
 		m_Camera3D.SetCamPos(CamMat.pos(), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
 		//m_Camera3D.SetCamPos(CamMat.pos() - Util::VECTOR3D::right() * (2.f * Scale3DRate), (CamMat.pos() + CamMat.zvec2()), CamMat.yvec());
-		m_Camera3D.SetCamInfo(Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * 120.f / 90.f), Scale3DRate * 0.03f, Scale3DRate * 50.f);
+
+		// „Ç´„É°„É©FoVÂèçÊò†
+		const float baseFovDeg = 120.f;
+		const float effectiveFovDeg = baseFovDeg / camZoom;
+		m_Camera3D.SetCamInfo(
+			Util::deg2rad((90.f - m_pChara->GetGunReverseFov()) * effectiveFovDeg / 90.f),
+			Scale3DRate * 0.03f,
+			Scale3DRate * 50.f
+		);
+
+		// DoF„ÇÇÂÄçÁéá„Å´ÈÄ£Âãï„Åó„Å¶ÈÅ†ÊôØ„ÅÆ„Éî„É≥„Éà„ÇíÈÅ†„Åè„Å∏ÈÄÉ„Åå„Åô
+		PostPassParts->SetDoFNearFar(
+			Util::Lerp(Scale3DRate * 0.15f, Scale3DRate * 0.45f, m_pChara->GetADSPer()),
+			Util::Lerp(Scale3DRate * 25.0f, Scale3DRate * 250.0f, m_pChara->GetADSPer()),
+			Util::Lerp(Scale3DRate * 0.05f, Scale3DRate * 0.30f, m_pChara->GetADSPer()),
+			Util::Lerp(Scale3DRate * 30.0f, Scale3DRate * 300.0f, m_pChara->GetADSPer())
+		);
+
 		auto CamShake = m_pChara->PopCamShake();
 		if (CamShake.first > 0.f) {
 			m_Camera3D.SetCamShake(CamShake.first, CamShake.second);
@@ -118,16 +138,24 @@ void Game::UpdateSub() {
 			}
 		}
 	}
-	// âeÇÉZÉbÉg
-	auto* PostPassParts = Util::PostPassEffect::Instance();
+	// ÂΩ±„Çí„Çª„ÉÉ„Éà
 	//PostPassParts->SetShadowFarChange();
 	//
 	{
-		PostPassParts->SetScopeParam().m_IsActive = false;
-		PostPassParts->SetScopeParam().m_Radius = false;
-		PostPassParts->SetScopeParam().m_Zoom = 4.f;
-		PostPassParts->SetScopeParam().m_Xpos = 0.f;
-		PostPassParts->SetScopeParam().m_Ypos = static_cast<float>(kWindowHeight) - 0.f;
+		m_pChara->StepScopeZoom(2.f);
+		const float shaderZoom = m_pChara->GetScopeZoom() / camZoom; // ÊÆã„Çä„ÅÆÂÄçÁéá„Çí„É¨„É≥„Ç∫„Ç∑„Çß„Éº„ÉÄ„Éº„ÅåÊãÖÂΩì
+		const float radius = 190.f;
+		auto shadowOfs = m_pChara->CalcScopeShadowOffset(radius);
+		auto& scope = PostPassParts->SetScopeParam();
+		scope.m_IsActive = false;
+		scope.m_Radius = radius;
+		scope.m_Zoom = shaderZoom;
+		scope.m_Xpos = static_cast<float>(kWindowWidth) * 0.5f;
+		scope.m_Ypos = static_cast<float>(kWindowHeight) * 0.5f;
+		scope.m_ShadowOffsetX = shadowOfs.offsetX;
+		scope.m_ShadowOffsetY = shadowOfs.offsetY;
+		scope.m_ShadowRadiusScale = shadowOfs.radiusScale;
+		scope.m_Sharpness = shadowOfs.sharpness;
 	}
 	m_Effect.Update();				//
 

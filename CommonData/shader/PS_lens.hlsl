@@ -48,7 +48,7 @@ cbuffer cbMULTIPLYCOLOR_CBUFFER2 : register(b3)
 	float4	lenspos;
 }
 
-// レジスタ4: ケラレズレ量 (x:ズレX(px), y:ズレY(px), z:有効半径スケール, w:未使用)
+// レジスタ4: x:ズレX(px), y:ズレY(px), z:有効半径スケール, w:シャープネス強度
 cbuffer cbMULTIPLYCOLOR_CBUFFER3 : register(b4)
 {
     float4 shadowparam;
@@ -88,6 +88,24 @@ float2 ZoomCalc(in float2 pixel_pos) {
 	return out_pos;
 }
 
+// アンシャープマスク（シャープネス強調）付きサンプリング関数
+float4 SampleSharpened(float2 uv, float2 texelSize, float sharpness)
+{
+    float4 center = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, uv);
+    
+    // 上下左右の隣接ピクセルを取得
+    float3 n = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, uv + float2(0.0, -texelSize.y)).rgb;
+    float3 s = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, uv + float2(0.0, texelSize.y)).rgb;
+    float3 e = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, uv + float2(texelSize.x, 0.0)).rgb;
+    float3 w = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, uv + float2(-texelSize.x, 0.0)).rgb;
+
+    // 周囲の平均との差分（エッジ成分）を元の色に加算
+    float3 blur = (n + s + e + w) * 0.25;
+    float3 sharpColor = center.rgb + (center.rgb - blur) * sharpness;
+
+    return float4(max(sharpColor, 0.0), center.a);
+}
+
 // main関数
 // 既存の ZoomCalc に加えて、ケラレ減光率と色収差付きサンプリングを行う
 PS_OUTPUT main(PS_INPUT PSInput)
@@ -108,9 +126,9 @@ PS_OUTPUT main(PS_INPUT PSInput)
         return PSOutput;
     }
 
-    // 1. レンズ屈折サンプリング（レンズ本体中心基準）
+    // 1. レンズ屈折サンプリング ＋ シャープネス強調
     float2 calc_pos = pixel_pos + ZoomCalc(pixel_pos);
-    float4 col = g_DiffuseMapTexture.Sample(g_DiffuseMapSampler, calc_pos / dispsize);
+    float4 col = SampleSharpened(calc_pos / dispsize, 1.0 / dispsize, shadowparam.w);
 
     // 2. ケラレ（シャドウリング）計算（ズレたアイボックス中心基準）
     // ※UV.y = 1.f - UV.y でY反転しているため、Yズレの符号は実際の挙動を見て +/- を合わせてください
