@@ -377,6 +377,17 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
 		}
 	}
+	if (m_backGround) {
+		const float footRadius = 1.00f * Scale3DRate; // 踏みつけ半径（約65cm）
+		const float trampleDuration = 15.0f;           // 5秒間倒れる
+
+		if (m_LFootOnGround) {
+			m_backGround->AddGrassBend(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), footRadius, trampleDuration, 1.0f);
+		}
+		if (m_RFootOnGround) {
+			m_backGround->AddGrassBend(GetBoneWorldMat(CharaBone::RightLeg3).pos(), footRadius, trampleDuration, 1.0f);
+		}
+	}
 	if (m_CartEjectSwitchOn) {
 		m_pGun->AddCart();
 	}

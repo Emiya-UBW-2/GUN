@@ -179,6 +179,17 @@ public:
 		SendGunReverseFov();
 		this->m_AddRecoilPowerBuffer = 1.f;
 		SetCamShake(0.25f, 0.25f * Scale3DRate);
+		if (m_backGround) {
+			m_backGround->AddGrassBlastBend(
+				Mat.pos(),
+				Mat.zvec2(),
+				3.5f * Scale3DRate, // 前方への到達距離（約3.5m）
+				5.f,               // 5.0秒間倒れる
+				55.0f,              // 左右55度（計110度）の扇状範囲
+				1.0f
+			);
+		}
+
 	}
 	bool StartReload() {
 		if (GetAmmoCount() < GetAmmoLimit()) {

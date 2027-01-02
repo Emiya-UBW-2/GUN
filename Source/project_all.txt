@@ -52,6 +52,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			Util::BreakableObjectStack::Instance()->Update();
 			scene->Update();
 			UpdateEffekseer3D();
+			PostPassParts->UpdateDecal();
 		}
 		//描画
 #if EDITOR
@@ -460,7 +461,7 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const CharaMotion& c
 		const Util::Matrix4x4 gunBaseMat = charaMotion.m_motionList.GetNow("GunBaseMat", currentFrame).GetLocalMatrix() * chara.GetBoneWorldMat(CharaBone::UpperBody);
 		return gunBaseMat;
 	}
-	// AmmoMat* は銃本体基準
+	// AmmoMat は銃本体基準
 	if (track.name.rfind("AmmoMat", 0) == 0) {
 		return chara.GetGun()->model.GetMatrix();
 	}
@@ -1350,7 +1351,7 @@ FILE: Editor\Editor.hpp
 #include "../Util/Key.hpp"
 #include "../Obj/Gun.h"
 
-static const char* BaseAnimPath = "data/anim/gunrun";
+static const char* BaseAnimPath = "data/anim/punch2";
 
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;
@@ -1622,7 +1623,7 @@ public:
 		bool stopPlayback = false;	 // UI操作やUndoにより再生を一時停止すべきか
 	};
 
-	MorphEditorUI() = default;
+	MorphEditorUI() {}
 	~MorphEditorUI();
 
 	MorphEditorUI(const MorphEditorUI&) = delete;
@@ -1772,7 +1773,7 @@ void Game::UpdateSub() {
 
 	clsDx();
 	printfDx("fps %5.2f\n", GetFPS());
-	printfDx("ammo %d / %d\n", m_pChara->m_AmmoCount, m_pChara->GetAmmoLimit());
+	printfDx("ammo %d / %d\n", m_pChara->GetAmmoCount(), m_pChara->GetAmmoLimit());
 } 
  
 ================================================== 
@@ -1862,6 +1863,8 @@ void BackGround::Load() {
 		chair->SetBackGround(this);
 		Util::BreakableObjectStack::Instance()->Add(chair);
 	}
+
+	decal.Load("data/HitGround.png");
 } 
  
 ================================================== 
@@ -1881,17 +1884,11 @@ FILE: Game\Game.hpp
 #include "GameBackGround.hpp"
 
 class Game :public SceneBase {
-	Util::EffectControl										m_Effect;
-	Chara* m_pChara{};
-	Util::Character chara;
-	std::unique_ptr<BackGround> m_backGround;
-	// カメラ・マウス・フレーム再生状態
-	bool m_IsCameraRotating = false;
-	float m_XRad = 0.f, m_YRad = 0.f;
-
-	Util::VECTOR3D m_EffectPos;
-
-	Util::GraphHandle decal;
+	Util::EffectControl				m_Effect;
+	Chara*							m_pChara{};
+	Util::Character					chara;
+	std::unique_ptr<BackGround>		m_backGround;
+	Util::VECTOR3D					m_EffectPos;
 public:
 	Game() {}
 	virtual ~Game() {}
@@ -1904,8 +1901,6 @@ public:
 
 		m_pChara->SetBackGround(m_backGround.get());
 		m_pChara->SetEffectControl(&m_Effect);
-
-		decal.Load("data/HitGround.png");
 	}
 	void StartUpdate() override {
 		m_Effect.Init();				//
@@ -1920,10 +1915,10 @@ public:
 
 		//DoF
 		PostPassParts->SetDoFNearFar(
-			(Scale3DRate * 0.35f), Scale3DRate * 5.0f,
-			(Scale3DRate * 0.15f), Scale3DRate * 30.0f);
+			Util::Lerp((Scale3DRate * 0.15f), (Scale3DRate * 0.35f), m_pChara->GetADSPer()), Scale3DRate * 25.0f,
+			Util::Lerp((Scale3DRate * 0.05f), (Scale3DRate * 0.25f), m_pChara->GetADSPer()), Scale3DRate * 30.0f);
 
-		PostPassParts->SetGodRayPer(0.5f);
+		PostPassParts->SetGodRayPer(0.25f);
 
 
 		SetLightEnable(true);
@@ -1934,15 +1929,6 @@ public:
 
 		chara.pos = m_pChara->model.GetMatrix().pos();
 		chara.prevPos = chara.pos;
-
-		Util::PostPassEffect::DecalParam param;
-		param.pDecal = &decal;
-		param.WorldMat = 
-			Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(0.1f, 0.1f, 1.0f) * Scale3DRate) *
-			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad(90.0f)) *
-			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.0f, 0.0f, 0.0f));
-		param.color = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
-		PostPassParts->AddDecalParam(param);
 	}
 	void UpdateSub() override;
 	void DrawBG() override {
@@ -1954,11 +1940,8 @@ public:
 		ObjectPool::Instance()->DrawFront();
 	}
 	void DrawShadow() override {
-		ObjectPool::Instance()->Draw();
+		ObjectPool::Instance()->DrawShadow();
 		m_backGround->DrawShadow();
-		DxLib::SetDrawAlphaTest(DX_CMP_GREATER, 254);
-		ObjectPool::Instance()->DrawFront();
-		DxLib::SetDrawAlphaTest(-1, 0);
 	}
 	void DrawShadowRigid() override {
 		m_backGround->DrawShadowRigid();
@@ -2497,6 +2480,10 @@ private:
 	Util::MV1 m_Map;
 	Util::MV1 m_FootCol;
 	Util::MV1 m_detailCol;
+
+	Util::GraphHandle decal;
+public:
+	const auto& GetHitGroundDecal() const noexcept { return decal; }
 public:
 	void Load();
 	void Update(const Util::VECTOR3D& camPos) {
@@ -2571,6 +2558,14 @@ void Bullet::Update() noexcept {
 				}
 				else {
 					m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_gndsmoke, PosBase, Ret.Normal, 0.1f * Scale3DRate);
+					// �e����ǉ��i�T�C�Y 0.25m�A���� 20�b�j
+					Util::PostPassEffect::Instance()->AddDecalParam(
+						&m_backGround->GetHitGroundDecal(), // �ǂݍ��񂾒e���e�N�X�`���̃|�C���^
+						PosBase,
+						(PosBase - m_Point).normalized(),
+						0.1f * Scale3DRate,
+						20.0f
+					);
 				}
 			}
 		}
@@ -2896,7 +2891,7 @@ public:
 			m_Mat = Util::Matrix4x4::RotVec2(Util::Matrix4x4::Vtrans(Vec, Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad(90))), ShotVec) * m_Mat;
 			m_AnimSelect = 3;
 		}
-
+		model.SetMatrix(m_Mat);
 		m_IsBreak = true;
 	}
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
@@ -3124,7 +3119,7 @@ protected:
 	bool		m_IsActive{ false };
 	std::string	m_FilePath;
 public:
-	virtual ~IModelBase() = default;
+	virtual ~IModelBase() {}
 protected:
 	virtual size_t GetBoneNum() const noexcept = 0;
 	virtual const char* GetBoneNameStr(size_t) const noexcept = 0;
@@ -3138,6 +3133,7 @@ public:
 	virtual void Update() noexcept = 0;
 	virtual void Draw() const noexcept = 0;
 	virtual void DrawFront() const noexcept = 0;
+	virtual void DrawShadow() const noexcept = 0;
 public:
 	void SetActive(bool value) noexcept { m_IsActive = value; }
 public:
@@ -3213,6 +3209,11 @@ public:
 			}
 		}
 	}
+	void DrawShadow() const noexcept override {
+		if (m_IsActive) {
+			model.DrawModel();
+		}
+	}
 };
  
  
@@ -3243,7 +3244,7 @@ public:
 private:
 	std::array<std::unique_ptr<IModelBase>, MaxPoolSize> m_Pool{};
 private:
-	ObjectPool(void) noexcept = default;
+	ObjectPool(void) noexcept {}
 	ObjectPool(const ObjectPool&) = delete;
 	ObjectPool(ObjectPool&&) = delete;
 	ObjectPool& operator=(const ObjectPool&) = delete;
@@ -3347,6 +3348,13 @@ public:
 			}
 		}
 	}
+	void DrawShadow(void) const noexcept {
+		for (auto& obj : this->m_Pool) {
+			if (obj && obj->GetIsActive()) {
+				obj->DrawShadow();
+			}
+		}
+	}
 
 	// デバッグ用：現在使用中のオブジェクト数を取得
 	size_t GetActiveCount() const noexcept {
@@ -3366,6 +3374,8 @@ FILE: Obj\Chara\Chara.cpp
 ================================================== 
 ﻿#include "Chara.h"
 
+#include "../BreakableObject.h"
+
 void Chara::ChangeCharaMotion(CharaAnim charaAnim) {
 	eventManager->ChangeMotion(charaAnim, this);
 }
@@ -3377,8 +3387,9 @@ void Chara::InitEditor() noexcept {
 	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, 0)));
 	m_walkAnimFrame = 0.f;
 
-	m_walkOfs.Load("data/anim/move.dat");
-	m_walkBoolean.Load("data/anim/moveboolean.dat");
+	m_AnyMotion.Load("data/anim/any.dat");
+	m_AnyBoolean.Load("data/anim/anyboolean.dat");
+	m_BottomVec = Util::VECTOR3D::forward();
 }
 void Chara::Init() noexcept {
 	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
@@ -3388,11 +3399,12 @@ void Chara::Init() noexcept {
 	model.SetMatrix(Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0, 0, -40)));
 	m_walkAnimFrame = 0.f;
 
-	m_walkOfs.Load("data/anim/move.dat");
-	m_walkBoolean.Load("data/anim/moveboolean.dat");
+	m_AnyMotion.Load("data/anim/any.dat");
+	m_AnyBoolean.Load("data/anim/anyboolean.dat");
 
 	eventManager = std::make_unique<EventManager>(this);
 	ChangeCharaMotion(CharaAnim::Wait);
+	m_BottomVec = Util::VECTOR3D::forward();
 }
 
 void Chara::Update() noexcept {
@@ -3413,7 +3425,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		BlendPer = 1.f;
 	}
 	//モデルに反映
-	Util::Easing(&m_ADSPer, m_IsADS ? 1.f : 0.f, 0.9f);
+	Util::Easing(&m_ADSPer, GetIsADS() ? 1.f : 0.f, 0.9f);
 	//リコイルを追加
 	{
 		//跳ね上がり
@@ -3443,14 +3455,14 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			m_YRad += Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveX()) * 0.1f);
 			m_XRad -= Util::deg2rad(static_cast<float>(Util::KeyParam::Instance()->GetMouseMoveY()) * 0.1f);
 			m_XRad = std::clamp(m_XRad, Util::deg2rad(-89.f), Util::deg2rad(89.f));
-			if (m_Run) {
+			if (GetIsRun()) {
 				Util::Easing(&m_XRad, 0.f, 0.9f);
 			}
 
 			Util::Easing(&m_XRadReal, m_XRad, 0.5f);
 			Util::Easing(&m_YRadReal, m_YRad, 0.5f);
-			Util::Easing(&m_XRadGun, m_XRad, 0.9f);
-			Util::Easing(&m_YRadGun, m_YRad, 0.9f);
+			Util::Easing(&m_XRadGun, m_XRad, GetIsADS() ? 0.7f : 0.9f);
+			Util::Easing(&m_YRadGun, m_YRad, GetIsADS() ? 0.7f : 0.9f);
 			
 			//移動処理
 			if (Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::W) && !Util::KeyParam::Instance()->GetBattleKeyPress(Util::EnumBattle::S)) {
@@ -3487,6 +3499,20 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 				m_RunPer -= (1.f / 0.25f) / 60.f;
 			}
 			m_RunPer = std::clamp(m_RunPer, 0.f, 1.f);
+
+			if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Squat)) {
+				m_IsSquat ^= 1;
+			}
+			if (GetIsRun()) {
+				m_IsSquat = false;
+			}
+			if (m_IsSquat) {
+				m_SquatPer += (1.f / 0.25f) / 60.f;
+			}
+			else {
+				m_SquatPer -= (1.f / 0.25f) / 60.f;
+			}
+			m_SquatPer = std::clamp(m_SquatPer, 0.f, 1.f);
 		}
 
 		m_UpperLocalRot = Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), m_XRadReal);
@@ -3507,11 +3533,28 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			if (BottomVec.magnitude() == 0.f) {
 				BottomVec = Util::VECTOR3D::forward();
 			}
-			float rad = Util::VECTOR3D::Angle(Util::VECTOR3D::forward(), BottomVec);
-			if (rad > Util::deg2rad(60)) {
+			if (Util::VECTOR3D::Angle(Util::VECTOR3D::forward(), BottomVec) > Util::deg2rad(60)) {
 				BottomVec = Util::VECTOR3D::forward();
 			}
-			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
+
+			//ワールド開店からの乖離を計算
+			Util::VECTOR3D AimVec = (Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVecStamp) * model.GetMatrix().rotation().inverse()).zvec();
+			if (Util::VECTOR3D::Angle(BottomVec, AimVec) > Util::deg2rad(60) || m_WalkPer > 0.5f) {
+				m_BottomVec = BottomVec;
+				m_BottomVecStamp = model.GetMatrix().rotation().zvec();
+			}
+			else {
+				m_BottomVec = AimVec;
+			}
+			Util::Easing(&m_BottomVecReal, m_BottomVec, 0.75f);
+
+			if (Util::VECTOR3D::Angle(m_BottomVecReal, m_BottomVec) > Util::deg2rad(5)) {
+				m_RotatePer += (1.f / 0.1f) / 60.f;
+			}
+			else {
+				m_RotatePer -= (1.f / 0.5f) / 60.f;
+			}
+			m_RotatePer = std::clamp(m_RotatePer, 0.f, 1.f);
 		}
 
 		Util::Matrix3x3 Rot = Util::Matrix3x3::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
@@ -3557,26 +3600,38 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			Util::Easing(&m_StackPer, StackPer, 0.9f);
 			m_WalkPer *= m_StackPer;
 		}
-		m_Run = m_WalkPer > 0.5f && m_RunPer > 0.1f;
-
 
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
 		model.SetMatrix(Rot.Get44DX() * Util::Matrix4x4::Mtrans(NowPos + m_MoveVectorReal));
-		//待機
-		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer));
-		//歩行
+		//立ち
 		model.SetAnim(1).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(2).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(3).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
-		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
-		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 0.75f);
-		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer));
-		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);
+		model.SetAnim(5).Update(true, (1.f - m_WalkPer)* m_BaseSpeed * 1.5f);//その場旋回
+		model.SetAnim(6).Update(true, m_WalkPer * m_RunSpeed * 0.75f);//走り
+		//しゃがみ
+		model.SetAnim(8).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(9).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(10).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(11).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(12).Update(true, (1.f - m_WalkPer) * m_BaseSpeed * 1.5f);//その場旋回
+		//立ち
+		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));		//待機
+		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(5).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * (1.f - m_SquatPer) * m_RotatePer);//その場旋回
+		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);//走り
+		//しゃがみ
+		model.SetAnim(7).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));		//待機
+		model.SetAnim(8).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(9).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(10).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(11).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(12).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * m_SquatPer * m_RotatePer);//その場旋回
 
 
 		//ボーンアニメ
@@ -3605,7 +3660,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 
 		SetBoneLocalMatrix(CharaBone::BottomBody,
 			GetBoneLocalMat(CharaBone::BottomBody).rotation()*
-			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVec)*
+			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVecReal.normalized())*
 			GetBoneLocalMat(CharaBone::BottomBody).translate()
 		);
 
@@ -3621,25 +3676,25 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 	Util::Matrix4x4 baseGunLocalMat = charaMotion.m_motionList.GetNow("GunBaseMat", frame).GetLocalMatrix();
 	//撃てる時の回転をこれに寄せる
 	auto AimLocal = m_UpperLocalRot * GetBoneLocalMat(CharaBone::UpperBody).rotation().inverse();
-	if (m_CanShot) {
+	if (GetCanShot()) {
 		baseGunLocalMat = AimLocal * baseGunLocalMat.translate();
 	}
 
 	m_walkAnimFrame += 30.f / 60.f * (m_WalkPer * m_BaseSpeed * 3.f);
-	if (m_walkAnimFrame > m_walkOfs.Get("WalkHandOffset")->GetTotalTime()) {
-		m_walkAnimFrame -= m_walkOfs.Get("WalkHandOffset")->GetTotalTime();
+	if (m_walkAnimFrame > m_AnyMotion.Get("WalkHandOffset")->GetTotalTime()) {
+		m_walkAnimFrame -= m_AnyMotion.Get("WalkHandOffset")->GetTotalTime();
 	}
 	m_runAnimFrame += 30.f / 60.f * (m_WalkPer * m_RunSpeed * 0.75f);
-	if (m_runAnimFrame > m_walkOfs.Get("RunHandOffset")->GetTotalTime()) {
-		m_runAnimFrame -= m_walkOfs.Get("RunHandOffset")->GetTotalTime();
+	if (m_runAnimFrame > m_AnyMotion.Get("RunHandOffset")->GetTotalTime()) {
+		m_runAnimFrame -= m_AnyMotion.Get("RunHandOffset")->GetTotalTime();
 	}
 	
 	baseGunLocalMat = baseGunLocalMat *
 		Util::Lerp(
 			Util::Matrix4x4::identity(),
 			Util::Lerp(
-				m_walkOfs.Get("WalkHandOffset")->Evaluate(m_walkAnimFrame).GetLocalMatrix(),
-				m_walkOfs.Get("RunHandOffset")->Evaluate(m_runAnimFrame).GetLocalMatrix(),
+				m_AnyMotion.GetNow("WalkHandOffset", m_walkAnimFrame).GetLocalMatrix(),
+				m_AnyMotion.GetNow("RunHandOffset", m_runAnimFrame).GetLocalMatrix(),
 				m_RunPer
 			),
 			m_WalkPer
@@ -3650,12 +3705,12 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		bool L = true;
 		bool R = true;
 		if (m_WalkPer > 0.5f) {
-			L = m_walkBoolean.Get("WalkLFootOnGround")->Evaluate(m_walkAnimFrame).GetisActive();
-			R = m_walkBoolean.Get("WalkRFootOnGround")->Evaluate(m_walkAnimFrame).GetisActive();
+			L = m_AnyBoolean.GetNow("WalkLFootOnGround", m_walkAnimFrame).GetisActive();
+			R = m_AnyBoolean.GetNow("WalkRFootOnGround", m_walkAnimFrame).GetisActive();
 		}
 		if (m_RunPer > 0.5f) {
-			L = m_walkBoolean.Get("RunLFootOnGround")->Evaluate(m_runAnimFrame).GetisActive();
-			R = m_walkBoolean.Get("RunRFootOnGround")->Evaluate(m_runAnimFrame).GetisActive();
+			L = m_AnyBoolean.GetNow("RunLFootOnGround", m_runAnimFrame).GetisActive();
+			R = m_AnyBoolean.GetNow("RunRFootOnGround", m_runAnimFrame).GetisActive();
 		}
 		m_LFootOnGroundSwitchOn = L && (m_LFootOnGround != L);
 		m_RFootOnGroundSwitchOn = R && (m_RFootOnGround != R);
@@ -3668,32 +3723,89 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		m_CartEjectSwitchOn = Eject && (m_CartEject != Eject);
 		m_CartEject = Eject;
 	}
+	{
+		auto* boolean = charaMotion.m_booleanList.Get("PunchLeft");
+		bool Eject = boolean && boolean->Evaluate(frame).GetisActive();
+		m_PunchLeftSwitchOn = Eject && (m_PunchLeft != Eject);
+		m_PunchLeft = Eject;
+	}
+	{
+		auto* boolean = charaMotion.m_booleanList.Get("PunchRight");
+		bool Eject = boolean && boolean->Evaluate(frame).GetisActive();
+		m_PunchRightSwitchOn = Eject && (m_PunchRight != Eject);
+		m_PunchRight = Eject;
+	}
 	if (GetLFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
+		//脚の位置の水面効果
+		if (m_backGround) {
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos() + GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
+		}
 	}
 	if (GetRFootOnGroundSwitchOn()) {
 		SetCamShake(0.25f, 0.05f * Scale3DRate);
+		//脚の位置の水面効果
+		if (m_backGround) {
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos() + GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
+			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
+		}
 	}
 	if (m_CartEjectSwitchOn) {
 		m_pGun->AddCart();
 	}
-
-	auto gunBaseMat = m_GunEasingMat * BaseMat;
-	//リコイルを追加
+	//銃の向きを指定
+	auto SlingPer = charaMotion.m_animList.GetNow("Sling", frame).GetWeight();
 	auto gunMat =
 		(
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::right(), Util::deg2rad((m_XRadGun - m_XRadReal) * 5.f + m_VerticalRecoil * m_AddRecoilPowerReal)) *
 			Util::Matrix4x4::RotAxis(Util::VECTOR3D::up(), Util::deg2rad((m_YRadGun - m_YRadReal) * 5.f + m_HorizontalRecoil * m_AddHorizontalRecoilReal)) *
 			Util::Matrix4x4::Mtrans(Util::VECTOR3D::vget(0.f, 0.f, 1.f * m_AddRecoilPowerReal))
 			) *
-		gunBaseMat;
+		(m_GunEasingMat * BaseMat);
+
+	bool StackNow = false;
+	if (SlingPer < 1.f) {
+		//構えた時の座標を基に銃のスタックを行う
+		auto MuzzleMat = m_pGun->GetBoneInfo(GunBone::Muzzle).worldMat * (m_AnyMotion.GetNow("GunBase", 0.f).GetLocalMatrix() * BaseMat);
+		auto BaseVec = MuzzleMat.zvec2();
+		auto BasePos = MuzzleMat.pos();
+		bool IsHit = false;
+		for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+			if (cols.second != 1) { continue; }
+			auto Ret = cols.first->CollCheck_Line(BasePos - BaseVec * (2.f * Scale3DRate), BasePos + BaseVec * (0.1f * Scale3DRate));
+			if (Ret.HitFlag == TRUE) {
+				BasePos = Ret.HitPosition;
+				BasePos = BasePos - BaseVec * (0.1f * Scale3DRate);
+				IsHit = true;
+			}
+		}
+		if (IsHit) {
+			if ((BasePos - MuzzleMat.pos()).magnitude() < (0.4f * Scale3DRate)) {
+				Util::Easing(&m_GunStackPer, (BasePos - MuzzleMat.pos()).magnitude(), 0.9f);
+				m_GunStackTimer = 0.f;
+			}
+			else {
+				//ローレディー
+				m_GunStackTimer = 1.f;
+				StackNow = true;
+			}
+		}
+		else {
+			Util::Easing(&m_GunStackPer, 0.f, 0.9f);
+		}
+	}
+	if (!StackNow && m_GunStackPer > 0.01f * Scale3DRate) {
+		gunMat = Util::Matrix4x4::Mtrans(Util::VECTOR3D::forward() * m_GunStackPer) * gunMat;
+	}
+	m_GunStackTimer = std::max(m_GunStackTimer - 1.f / 60.f, 0.f);
 	// 銃・弾薬の更新
 	{
 		//移動処理
 		m_pGun->model.SetMatrix(Util::Lerp(
 			gunMat,
 			GetSlingMat(),
-			charaMotion.m_animList.GetNow("Sling", frame).GetWeight()
+			SlingPer
 		));
 		//ボーンアニメ
 		if (m_GunBoneEasingMat.size() < m_BoneInfo.size()) {
@@ -3714,30 +3826,60 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		}
 	}
 	//腕IK反映
-	Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
-	Util::IK_Arm(&model,
-		GetBoneInfo(CharaBone::RightArm),
-		GetBoneInfo(CharaBone::RightArm2),
-		GetBoneInfo(CharaBone::RightWrist),
-		Util::Lerp(
-			m_CharaRightHandEasingMat * gunMat,
-			m_pGun->CalcRightHandGripMat(),
-			charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
-		),
-		-0.5f
-	);
-	Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
-	Util::IK_Arm(&model,
-		GetBoneInfo(CharaBone::LeftArm),
-		GetBoneInfo(CharaBone::LeftArm2),
-		GetBoneInfo(CharaBone::LeftWrist),
-		Util::Lerp(
-			m_CharaLeftHandEasingMat * gunMat,
-			m_pGun->CalcLeftHandGripMat(),
-			charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
-		),
-		0.5f
-	);
+	{
+		Util::Easing(&m_CharaRightHandEasingMat, charaMotion.m_motionList.GetNow("RIGHTARM", frame).GetLocalMatrix(), 0.75f);
+		Util::IK_Arm(&model,
+			GetBoneInfo(CharaBone::RightArm),
+			GetBoneInfo(CharaBone::RightArm2),
+			GetBoneInfo(CharaBone::RightWrist),
+			Util::Lerp(
+				m_CharaRightHandEasingMat * gunMat,
+				m_pGun->CalcRightHandGripMat(),
+				charaMotion.m_animList.GetNow("RightGun", frame).GetWeight()
+			),
+			-0.5f
+		);
+		Util::Easing(&m_CharaLeftHandEasingMat, charaMotion.m_motionList.GetNow("LEFTARM", frame).GetLocalMatrix(), 0.75f);
+		Util::IK_Arm(&model,
+			GetBoneInfo(CharaBone::LeftArm),
+			GetBoneInfo(CharaBone::LeftArm2),
+			GetBoneInfo(CharaBone::LeftWrist),
+			Util::Lerp(
+				m_CharaLeftHandEasingMat * gunMat,
+				m_pGun->CalcLeftHandGripMat(),
+				charaMotion.m_animList.GetNow("LeftGun", frame).GetWeight()
+			),
+			0.5f
+		);
+		if (m_PunchLeftSwitchOn) {
+			SendGunReverseFov();
+			SetCamShake(0.05f, 1.0f * Scale3DRate);
+			auto Pos1 = GetBoneWorldMat(CharaBone::LeftWrist).pos();
+			auto Pos2 = Pos1 + GetCamMat().zvec2() * (1.f * Scale3DRate);
+			for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
+				if (!obj || obj->GetIsBreaking()) { continue; }
+				auto Ret = obj->col.CollCheck_Line(Pos1, Pos2);
+				if (Ret.HitFlag == TRUE) {
+					obj->Hit((Pos2 - Pos1).normalized());
+					Pos2 = Ret.HitPosition;
+				}
+			}
+		}
+		if (m_PunchRightSwitchOn) {
+			SendGunReverseFov();
+			SetCamShake(0.05f, 1.0f * Scale3DRate);
+			auto Pos1 = GetBoneWorldMat(CharaBone::RightWrist).pos();
+			auto Pos2 = Pos1 + GetCamMat().zvec2() * (1.f * Scale3DRate);
+			for (auto& obj : Util::BreakableObjectStack::Instance()->GetList()) {
+				if (!obj || obj->GetIsBreaking()) { continue; }
+				auto Ret = obj->col.CollCheck_Line(Pos1, Pos2);
+				if (Ret.HitFlag == TRUE) {
+					obj->Hit((Pos2 - Pos1).normalized());
+					Pos2 = Ret.HitPosition;
+				}
+			}
+		}
+	}
 	//脚IK反映
 	{
 		Util::Matrix4x4 DirMat = GetBoneWorldMat(CharaBone::LeftLeg3);
@@ -3873,7 +4015,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		}
 	}
 
-	//
+	//水につかってるときの効果
 	if (m_backGround) {
 		++WaterCounter;
 		if (model.GetMatrix().pos().y < 0.58f) {
@@ -3881,18 +4023,14 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 				m_backGround->waveTex.AddWave(model.GetMatrix().pos(), 2.f, 1.f);
 			}
 		}
-
-		//脚の位置の水面効果
-		if (GetLFootOnGroundSwitchOn()) {
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos() + GetBoneWorldMat(CharaBone::LeftLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::LeftLeg3).pos(), 1.f, 1.f);
-		}
-		if (GetRFootOnGroundSwitchOn()) {
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos() + GetBoneWorldMat(CharaBone::RightLeg3).zvec2() * (0.3f * Scale3DRate), 2.f, 1.f);
-			m_backGround->waveTex.AddWave(GetBoneWorldMat(CharaBone::RightLeg3).pos(), 1.f, 1.f);
-		}
 	}
-} 
+	//影モデルにコピー
+	shadow.SetMatrix(model.GetMatrix());
+	for (int loop = 0; loop < model.GetBoneNum(); ++loop) {
+		shadow.SetFrameLocalMatrix(loop, model.GetFrameLocalMatrix(loop));
+	}
+}
+ 
  
 ================================================== 
 FILE: Obj\Chara\CharaMotion.cpp 
@@ -3949,8 +4087,11 @@ EventBase<T>::EventBase(const Chara* pChara) : IEventBase(pChara) {
 class EventWait : public EventBase<CharaAnim::Wait> {
 public:
 	using EventBase<CharaAnim::Wait>::EventBase;
-	virtual ~EventWait() = default;
+	virtual ~EventWait() {}
 public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Punch);
+	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
 	}
@@ -3967,8 +4108,11 @@ public:
 class EventWaitRun : public EventBase<CharaAnim::WaitRun> {
 public:
 	using EventBase<CharaAnim::WaitRun>::EventBase;
-	virtual ~EventWaitRun() = default;
+	virtual ~EventWaitRun() {}
 public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Punch);
+	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Ready);
 	}
@@ -3980,13 +4124,39 @@ public:
 	}
 };
 
-
+class EventPunch : public EventBase<CharaAnim::Punch> {
+public:
+	using EventBase<CharaAnim::Punch>::EventBase;
+	virtual ~EventPunch() {}
+public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		float Frame = pChara->GetEventManager()->GetCurrentFrame();
+		if (6.f <= Frame && Frame <= 16.f) {
+			pChara->ChangeCharaMotion(CharaAnim::Punch2);
+		}
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
+class EventPunch2 : public EventBase<CharaAnim::Punch2> {
+public:
+	using EventBase<CharaAnim::Punch2>::EventBase;
+	virtual ~EventPunch2() {}
+public:
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Wait);
+	}
+};
 
 class EventWaitGlove : public EventBase<CharaAnim::WaitGlove> {
 public:
 	using EventBase<CharaAnim::WaitGlove>::EventBase;
-	virtual ~EventWaitGlove() = default;
+	virtual ~EventWaitGlove() {}
 public:
+	void OnTriggerShotButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Punch);
+	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Wait);
 	}
@@ -3994,7 +4164,7 @@ public:
 class EventReady : public EventBase<CharaAnim::Ready> {
 public:
 	using EventBase<CharaAnim::Ready>::EventBase;
-	virtual ~EventReady() = default;
+	virtual ~EventReady() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
@@ -4004,7 +4174,7 @@ public:
 class EventAway : public EventBase<CharaAnim::Away> {
 public:
 	using EventBase<CharaAnim::Away>::EventBase;
-	virtual ~EventAway() = default;
+	virtual ~EventAway() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Wait);
@@ -4014,28 +4184,27 @@ public:
 class EventADS : public EventBase<CharaAnim::ADS> {
 public:
 	using EventBase<CharaAnim::ADS>::EventBase;
-	virtual ~EventADS() = default;
+	virtual ~EventADS() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = true;
+		pChara->SetCanShot(true);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
-		pChara->m_CanShot = false;
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(false);
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnStartRun(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount > 0) {
-			--pChara->m_AmmoCount;
+		if (pChara->GetAmmoCount() > 0) {
 			pChara->Shot();
-			if (pChara->m_AmmoCount > 0) {
+			if (pChara->GetAmmoCount() > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}
 		}
@@ -4043,29 +4212,31 @@ public:
 	void OnTriggerReloadButton(Chara* pChara) override {
 		pChara->StartReload();
 	}
+	void OnStartGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunStack);
+	}
 };
 
 class EventAim : public EventBase<CharaAnim::Aim> {
 public:
 	using EventBase<CharaAnim::Aim>::EventBase;
-	virtual ~EventAim() = default;
+	virtual ~EventAim() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
-		pChara->m_CanShot = true;
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(true);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 	void OnPressADSButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
-		if (pChara->m_AmmoCount > 0) {
-			--pChara->m_AmmoCount;
+		if (pChara->GetAmmoCount() > 0) {
 			pChara->Shot();
-			if (pChara->m_AmmoCount > 0) {
+			if (pChara->GetAmmoCount() > 0) {
 				pChara->ChangeCharaMotion(CharaAnim::Cock);
 			}
 		}
@@ -4077,8 +4248,8 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnWatchButton(Chara* pChara) override {
-		pChara->m_CanShot = false;
-		if (pChara->m_AmmoCount > 0) {
+		pChara->SetCanShot(false);
+		if (pChara->GetAmmoCount() > 0) {
 			pChara->ChangeCharaMotion(CharaAnim::Watch);
 		}
 		else {
@@ -4089,18 +4260,63 @@ public:
 		pChara->StartReload();
 	}
 	void OnTriggerChangeWeaponButton(Chara* pChara) override {
-		pChara->m_CanShot = false;
+		pChara->SetCanShot(false);
 		pChara->ChangeCharaMotion(CharaAnim::Away);
+	}
+	void OnStartGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunStack);
+	}
+	void OnEndGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+
+class EventGunStack : public EventBase<CharaAnim::GunStack> {
+public:
+	using EventBase<CharaAnim::GunStack>::EventBase;
+	virtual ~EventGunStack() {}
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(false);
+	}
+	void OnEndAnimation(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunStack);
+	}
+	void OnTriggerShotButton(Chara* pChara) override {
+		if (pChara->GetAmmoCount() == 0) {
+			pChara->StartReload();
+		}
+	}
+	void OnStartRun(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunRun);
+	}
+	void OnWatchButton(Chara* pChara) override {
+		if (pChara->GetAmmoCount() > 0) {
+			pChara->ChangeCharaMotion(CharaAnim::Watch);
+		}
+		else {
+			pChara->ChangeCharaMotion(CharaAnim::WatchEmpry);
+		}
+	}
+	void OnTriggerReloadButton(Chara* pChara) override {
+		pChara->StartReload();
+	}
+	void OnTriggerChangeWeaponButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Away);
+	}
+	void OnEndGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
 
 class EventGunRun : public EventBase<CharaAnim::GunRun> {
 public:
 	using EventBase<CharaAnim::GunRun>::EventBase;
-	virtual ~EventGunRun() = default;
+	virtual ~EventGunRun() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = false;
+		pChara->SetCanShot(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
@@ -4119,14 +4335,14 @@ public:
 class EventLoad1Empty : public EventBase<CharaAnim::Load1Empty> {
 public:
 	using EventBase<CharaAnim::Load1Empty>::EventBase;
-	virtual ~EventLoad1Empty() = default;
+	virtual ~EventLoad1Empty() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount++;
-		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+		pChara->AddAmmoCount(1);
+		if (pChara->GetAmmoCount() < pChara->GetAmmoLimit()) {
 			pChara->ChangeCharaMotion(CharaAnim::Load1ing);
 		}
 		else {
@@ -4137,10 +4353,10 @@ public:
 class EventLoad1Start : public EventBase<CharaAnim::Load1Start> {
 public:
 	using EventBase<CharaAnim::Load1Start>::EventBase;
-	virtual ~EventLoad1Start() = default;
+	virtual ~EventLoad1Start() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Load1ing);
@@ -4151,7 +4367,7 @@ class EventLoad1ing : public EventBase<CharaAnim::Load1ing> {
 	bool m_IsCancel = false;
 public:
 	using EventBase<CharaAnim::Load1ing>::EventBase;
-	virtual ~EventLoad1ing() = default;
+	virtual ~EventLoad1ing() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		m_IsCancel = false;
@@ -4160,9 +4376,8 @@ public:
 		m_IsCancel = true;
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount++;
-		pChara->m_AmmoCount = std::clamp(pChara->m_AmmoCount, 0, pChara->GetAmmoLimit());
-		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
+		pChara->AddAmmoCount(1);
+		if (pChara->GetAmmoCount() == pChara->GetAmmoLimit() || m_IsCancel) {
 			m_IsCancel = false;
 			pChara->ChangeCharaMotion(CharaAnim::Load1End);
 		}
@@ -4174,23 +4389,23 @@ public:
 class EventLoad1End : public EventBase<CharaAnim::Load1End> {
 public:
 	using EventBase<CharaAnim::Load1End>::EventBase;
-	virtual ~EventLoad1End() = default;
+	virtual ~EventLoad1End() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = true;
+		pChara->SetCanShot(true);
 	}
 	void OnPressADSButton(Chara* pChara) override {
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnStartRun(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		if (pChara->m_IsADS) {
+		if (pChara->GetIsADS()) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}
 		else {
@@ -4202,14 +4417,14 @@ public:
 class EventLoad2Empty : public EventBase<CharaAnim::Load2Empty> {
 public:
 	using EventBase<CharaAnim::Load2Empty>::EventBase;
-	virtual ~EventLoad2Empty() = default;
+	virtual ~EventLoad2Empty() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount++;
-		if (pChara->m_AmmoCount < pChara->GetAmmoLimit()) {
+		pChara->AddAmmoCount(1);
+		if (pChara->GetAmmoCount() < pChara->GetAmmoLimit()) {
 			pChara->ChangeCharaMotion(CharaAnim::Load2ing);
 		}
 		else {
@@ -4220,10 +4435,10 @@ public:
 class EventLoad2Start : public EventBase<CharaAnim::Load2Start> {
 public:
 	using EventBase<CharaAnim::Load2Start>::EventBase;
-	virtual ~EventLoad2Start() = default;
+	virtual ~EventLoad2Start() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Load2ing);
@@ -4234,7 +4449,7 @@ class EventLoad2ing : public EventBase<CharaAnim::Load2ing> {
 	bool m_IsCancel = false;
 public:
 	using EventBase<CharaAnim::Load2ing>::EventBase;
-	virtual ~EventLoad2ing() = default;
+	virtual ~EventLoad2ing() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		m_IsCancel = false;
@@ -4243,9 +4458,8 @@ public:
 		m_IsCancel = true;
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		pChara->m_AmmoCount += 2;
-		pChara->m_AmmoCount = std::clamp(pChara->m_AmmoCount, 0, pChara->GetAmmoLimit());
-		if (pChara->m_AmmoCount == pChara->GetAmmoLimit() || m_IsCancel) {
+		pChara->AddAmmoCount(2);
+		if (pChara->GetAmmoCount() == pChara->GetAmmoLimit() || m_IsCancel) {
 			m_IsCancel = false;
 			pChara->ChangeCharaMotion(CharaAnim::Load2End);
 		}
@@ -4257,23 +4471,23 @@ public:
 class EventLoad2End : public EventBase<CharaAnim::Load2End> {
 public:
 	using EventBase<CharaAnim::Load2End>::EventBase;
-	virtual ~EventLoad2End() = default;
+	virtual ~EventLoad2End() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
-		pChara->m_CanShot = true;
+		pChara->SetCanShot(true);
 	}
 	void OnPressADSButton(Chara* pChara) override {
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 		pChara->ChangeCharaMotion(CharaAnim::ADS);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnStartRun(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
 	void OnEndAnimation(Chara* pChara) override {
-		if (pChara->m_IsADS) {
+		if (pChara->GetIsADS()) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}
 		else {
@@ -4286,7 +4500,7 @@ class EventCock : public EventBase<CharaAnim::Cock> {
 	bool m_IsReserveReload = false;
 public:
 	using EventBase<CharaAnim::Cock>::EventBase;
-	virtual ~EventCock() = default;
+	virtual ~EventCock() {}
 public:
 	void OnStartAnimation(Chara* pChara) override {
 		m_IsReserveReload = false;
@@ -4295,21 +4509,21 @@ public:
 		m_IsReserveReload = true;
 	}
 	void OnPressADSButton(Chara* pChara) override {
-		pChara->m_IsADS = true;
+		pChara->SetIsADS(true);
 	}
 	void OnReleaseADSButton(Chara* pChara) override {
-		pChara->m_IsADS = false;
+		pChara->SetIsADS(false);
 	}
 	void OnEndAnimation(Chara* pChara) override {
 		if (m_IsReserveReload) {
 			if (pChara->StartReload()) {
-				pChara->m_IsADS = false;
+				pChara->SetIsADS(false);
 				m_IsReserveReload = false;
 				return;
 			}
 		}
 		//
-		if (pChara->m_IsADS) {
+		if (pChara->GetIsADS()) {
 			pChara->ChangeCharaMotion(CharaAnim::ADS);
 		}
 		else {
@@ -4321,7 +4535,7 @@ public:
 class EventWatch : public EventBase<CharaAnim::Watch> {
 public:
 	using EventBase<CharaAnim::Watch>::EventBase;
-	virtual ~EventWatch() = default;
+	virtual ~EventWatch() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
@@ -4334,7 +4548,7 @@ public:
 class EventWatchEmpry : public EventBase<CharaAnim::WatchEmpry> {
 public:
 	using EventBase<CharaAnim::WatchEmpry>::EventBase;
-	virtual ~EventWatchEmpry() = default;
+	virtual ~EventWatchEmpry() {}
 public:
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
@@ -4366,6 +4580,9 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatch>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventWatchEmpry>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventGunRun>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventGunStack>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventPunch>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventPunch2>(pChara));
 }
 
 void EventManager::Update(Chara* pChara) {
@@ -4396,11 +4613,18 @@ void EventManager::Update(Chara* pChara) {
 		m_pNowEvent->OnTriggerReloadButton(pChara);
 	}
 
-	if (pChara->m_Run) {
+	if (pChara->GetIsRun()) {
 		m_pNowEvent->OnStartRun(pChara);
 	}
 	else {
 		m_pNowEvent->OnEndRun(pChara);
+	}
+
+	if (pChara->GetIsGunStack()) {
+		m_pNowEvent->OnStartGunStack(pChara);
+	}
+	else {
+		m_pNowEvent->OnEndGunStack(pChara);
 	}
 	// フレーム進行
 	m_CurrentFrame += 30.f / 60.f * m_MotionSpeed;
@@ -4643,26 +4867,35 @@ FILE: Obj\Chara\Chara.h
 class EventManager;
 // 描画対象メインキャラクター（プロシージャルIK・カスタムモーション再生・リグからのモーションベイクを担当）
 class Chara : public ModelBase <CharaBone> {
-public:
+	int m_AmmoCount{ 6 };
+	float m_AddRecoilPowerBuffer{ 0.f };
+
+	float m_RotatePer{ 0.f };
+
+	float m_GunStackPer{ 0.f };
+	float m_GunStackTimer{ 0.f };
 	bool m_CanShot{ false };
 	bool m_IsADS{ false };
-	bool m_Run{ false };
-	int m_AmmoCount{ 6 };
-	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
+	MotionList m_AnyMotion;
+	BooleanList m_AnyBoolean;
 
-	float m_AddRecoilPowerBuffer{ 0.f };
-private:
-	MotionList m_walkOfs;
-	BooleanList m_walkBoolean;
+	bool m_IsSquat{ false };
+	float m_SquatPer{ 0.f };
 
 	bool m_LFootOnGroundSwitchOn{};
-	bool m_RFootOnGroundSwitchOn{};
-
 	bool m_LFootOnGround{};
+
+	bool m_RFootOnGroundSwitchOn{};
 	bool m_RFootOnGround{};
 
 	bool m_CartEjectSwitchOn{};
 	bool m_CartEject{};
+
+	bool m_PunchRightSwitchOn{};
+	bool m_PunchRight{};
+
+	bool m_PunchLeftSwitchOn{};
+	bool m_PunchLeft{};
 
 	Util::Matrix4x4 LFootOfs{};
 	Util::Matrix4x4 RFootOfs{};
@@ -4685,7 +4918,9 @@ private:
 
 	float m_FrontInput = 0.f, m_SideInput = 0.f;
 	Util::VECTOR3D m_LocalVec{};
+	Util::VECTOR3D m_BottomVecStamp{};
 	Util::VECTOR3D m_BottomVec{};
+	Util::VECTOR3D m_BottomVecReal{};
 	Util::VECTOR3D m_MoveVector{};
 	Util::VECTOR3D m_MoveVectorReal{};
 
@@ -4741,6 +4976,8 @@ private:
 	BackGround* m_backGround{};
 	int WaterCounter{};
 	Util::EffectControl* m_EffectControl{};
+
+	Util::MV1	shadow;
 private:
 	size_t GetBoneNum() const noexcept override { return static_cast<size_t>(CharaBone::Max); }
 	const char* GetBoneNameStr(size_t targetId) const noexcept override { return CharaBoneName[targetId]; }
@@ -4754,6 +4991,9 @@ private:
 		Util::VECTOR3D zVec = GetBoneWorldMat(CharaBone::SlingZVec).pos() - pos;
 		return Util::Matrix4x4::Axis1(yVec.normalized(), zVec.normalized() * -1.f, pos);
 	}
+	void SendGunReverseFov() {
+		this->m_SendGunReverseFov = 1.f;
+	}
 public:
 	const auto GetGunReverseFov() const noexcept { return m_SendGunReverseFovReal * 15.f; }
 	const auto* GetGun() const noexcept { return m_pGun; }
@@ -4763,23 +5003,40 @@ public:
 	void SetBackGround(BackGround* ptr) { m_backGround = ptr; }
 	void SetEffectControl(Util::EffectControl* ptr) { m_EffectControl = ptr; }
 
+	const auto& GetEventManager() const noexcept { return eventManager; }
+	const auto& GetAmmoCount() const noexcept { return m_AmmoCount; }
+	const auto GetAmmoLimit() const noexcept { return 5 + 1; }
+
+	const auto GetIsGunStack() const noexcept { return m_GunStackTimer > 0.f; }
+	const auto GetIsRun() const noexcept { return m_WalkPer > 0.5f && m_RunPer > 0.1f; }
+
+	const auto& GetCanShot() const noexcept { return m_CanShot; }
+	const auto& GetIsADS() const noexcept { return m_IsADS; }
+	const auto& GetADSPer() const noexcept { return m_ADSPer; }
 	const auto& GetLFootOnGroundSwitchOn() const noexcept { return m_LFootOnGroundSwitchOn; }
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 public:
+	void AddAmmoCount(int value) {
+		m_AmmoCount += value;
+		m_AmmoCount = std::clamp(m_AmmoCount, 0, GetAmmoLimit());
+	}
+	void SetCanShot(bool value) { m_CanShot = value; }
+	void SetIsADS(bool value) { m_IsADS = value; }
 	void Shot() {
+		AddAmmoCount(-1);
 		auto Mat = GetGun()->GetBoneWorldMat(GunBone::Muzzle);
 		m_EffectControl->SetOnce_Any((Util::EffectControl::EffectID)Effect::ef_fire2, Mat.pos(), Mat.zvec2(), 0.1f * Scale3DRate);
 		this->m_pGun->AddBullet();
-		this->m_SendGunReverseFov = 1.f;
+		SendGunReverseFov();
 		this->m_AddRecoilPowerBuffer = 1.f;
 		SetCamShake(0.25f, 0.25f * Scale3DRate);
 	}
 	bool StartReload() {
-		if (m_AmmoCount < GetAmmoLimit()) {
-			m_CanShot = false;
-			bool select = (GetAmmoLimit() - m_AmmoCount) % 2 == 0;
+		if (GetAmmoCount() < GetAmmoLimit()) {
+			SetCanShot(false);
+			bool select = (GetAmmoLimit() - GetAmmoCount()) % 2 == 0;
 
-			if (m_AmmoCount > 0) {
+			if (GetAmmoCount() > 0) {
 				ChangeCharaMotion(select ? CharaAnim::Load2Start : CharaAnim::Load1Start);
 			}
 			else {
@@ -4817,8 +5074,8 @@ public:
 
 		auto GunLocalMat = m_pGun->GetBoneInfo(GunBone::EyePos).worldMat * m_GunEasingMat;
 		auto EyeLocalMat = GetBoneWorldMat(CharaBone::RightEye) * BaseMat.inverse();
-		auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, m_ADSPer);
-		if (m_CanShot) {
+		auto CamMatLocal = Util::Lerp(EyeLocalMat, GunLocalMat, GetADSPer());
+		if (GetCanShot()) {
 			//銃の方を向く
 			CamMatLocal = GunLocalMat.rotation() * CamMatLocal.translate();
 		}
@@ -4837,13 +5094,23 @@ public:
 public:
 	void InitEditor() noexcept;
 	void Init() noexcept;
-	void LoadSub() noexcept override {}
+	void LoadSub() noexcept override {
+		std::filesystem::path path = m_FilePath;
+		path.replace_filename("shadow.mv1");
+		Util::MV1::Load(path.string(), &shadow);
+	}
 	void Update() noexcept override;
 
 	void Draw() const noexcept override {
 		//SetUseHalfLambertLighting(TRUE);
 		ModelBase::Draw();
 		//SetUseHalfLambertLighting(FALSE);
+	}
+
+	void DrawShadow() const noexcept override {
+		if (m_IsActive) {
+			shadow.DrawModel();
+		}
 	}
 };
  
@@ -4873,6 +5140,9 @@ enum class CharaAnim {
 	WaitGlove,
 	WaitRun,
 	GunRun,
+	GunStack,
+	Punch,
+	Punch2,
 	Max,
 };
 
@@ -4896,6 +5166,9 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"waitglove",
 	"run",
 	"gunrun",
+	"gunstack",
+	"punch",
+	"punch2",
 };
 
 // キャラクターおよびリグモデルのボーン識別子
@@ -5215,7 +5488,7 @@ template<class T, class BaseT>
 class KeyframeBase {
 public:
 	uint32_t frameNo{};
-	virtual ~KeyframeBase() = default;
+	virtual ~KeyframeBase() {}
 protected:
 	virtual void LerpSub(const T* startKey, const T* endKey, float ratio) = 0;
 	virtual void GetSub(const BaseT& data) = 0;
@@ -5455,7 +5728,7 @@ template<class T, class BaseT>
 class TrackListBase {
 public:
 	std::vector<AnimTrack<T>> m_tracks{};
-	virtual ~TrackListBase() = default;
+	virtual ~TrackListBase() {}
 protected:
 	static std::vector<std::string> SplitString(const std::string& str, char delim) {
 		std::vector<std::string> elems;
@@ -5689,7 +5962,7 @@ public:
 	BooleanList m_booleanList;
 public:
 	void LoadDat(const std::string& Path, const Chara*);
-	void Save(const std::string& Path) {
+	void Save(const std::string& Path) const {
 		m_animList.Save((Path + "/anim.dat").c_str());
 		m_gunMotionList.Save((Path + "/gunmotion.dat").c_str());
 		m_motionList.Save((Path + "/motion.dat").c_str());
@@ -5788,7 +6061,7 @@ public:
 	const auto& GetCharaMotion() const noexcept { return m_Motion; }
 public:
 	IEventBase(const Chara*) {}
-	virtual ~IEventBase() = default;
+	virtual ~IEventBase() {}
 public:
 	virtual void OnStartAnimation(Chara*) {}
 	virtual void OnEndAnimation(Chara*) {}
@@ -5801,6 +6074,9 @@ public:
 
 	virtual void OnStartRun(Chara*) {}
 	virtual void OnEndRun(Chara*) {}
+
+	virtual void OnStartGunStack(Chara*) {}
+	virtual void OnEndGunStack(Chara*) {}
 
 	virtual void OnWatchButton(Chara*) {}
 
@@ -5818,7 +6094,7 @@ public:
 	CharaAnim GetAnimType() const override { return T; }
 public:
 	EventBase(const Chara* pChara);
-	virtual ~EventBase() = default;
+	virtual ~EventBase() {}
 };
 
 class EventManager {
@@ -5828,7 +6104,7 @@ class EventManager {
 	float m_MotionSpeed = 1.f;
 public:
 	EventManager(const Chara* pChara);
-	virtual ~EventManager() = default;
+	virtual ~EventManager() {}
 public:
 	const auto& GetCurrentFrame() const noexcept { return m_CurrentFrame; }
 	const auto* GetNowEvent() const noexcept { return m_pNowEvent; }
@@ -6062,34 +6338,66 @@ namespace Util {
 			this->m_Shader.Dispose();
 		}
 		bool		IsActive_Sub(void) noexcept override {
-			auto* PostPassParts = PostPassEffect::Instance();
-			return PostPassParts->GetDecalParamList().size() > 0;
+			return true;
 		}
 		void		SetEffect_Sub(Util::ScreenHandle* TargetGraph, PostPassEffect::Gbuffer* pGbuffer, const Camera::Camera3DInfo& CameraForDraw) noexcept override {
 			auto* PostPassParts = PostPassEffect::Instance();
+			bool Hit = false;
+			for (const auto& d : PostPassParts->GetDecalPool()) {
+				if (d.m_IsActive) {
+					Hit = true;
+					break;
+				}
+			}
+			if (!Hit) { return; }
+
 			int xsize = kWindowWidth;
 			int ysize = kWindowHeight;
 
 			TargetGraph->SetDraw_Screen(false);
 			DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
 
-			const auto invView = PostPassParts->GetCameraInfo().GetViewMatrix().inverse();
-			const auto camPos = PostPassParts->GetCameraInfo().GetCamPos();
-			const float tanHalfFov = std::tan(CameraForDraw.GetCamFov() / 2.0f);
+			// カリング判定用に3Dカメラ情報をセット
+			CameraForDraw.FlipCamInfo();
 
-			for (auto& d : PostPassParts->GetDecalParamList()) {
-				Util::VECTOR3D projDir = d->WorldMat.zvec().normalized();
-				d->pDecal->SetUseTextureToShader(0);
+			const auto invView = PostPassParts->GetCameraInfo().GetViewMatrix().inverse();
+			const Util::VECTOR3D camPos = PostPassParts->GetCameraInfo().GetCamPos();
+			const float tanHalfFov = std::tan(CameraForDraw.GetCamFov() / 2.0f);
+			constexpr float kMaxDrawDist = 10.0f * Scale3DRate; // 35m以上離れた弾痕は描画しない
+
+			for (const auto& d : PostPassParts->GetDecalPool()) {
+				if (!d.m_IsActive || !d.pDecal) continue;
+
+				// 1. 距離カリング
+				float distSq = (d.CenterPos - camPos).sqrMagnitude();
+				if (distSq > kMaxDrawDist * kMaxDrawDist) continue;
+
+				// 2. 視錐台カリング（画面外のデカールは描画スキップ）
+				VECTOR minBox = (d.CenterPos - Util::VECTOR3D::one() * d.Radius).get();
+				VECTOR maxBox = (d.CenterPos + Util::VECTOR3D::one() * d.Radius).get();
+				if (DxLib::CheckCameraViewClip_Box(minBox, maxBox) == TRUE) continue;
+
+				// 3. 寿命（残り2秒）と距離によるフェードアウト計算
+				float lifeAlpha = std::clamp(d.LifeTime / 2.0f, 0.0f, 1.0f);
+				float distAlpha = 1.0f - std::clamp((std::sqrt(distSq) - kMaxDrawDist * 0.7f) / (kMaxDrawDist * 0.3f), 0.0f, 1.0f);
+				COLOR_F finalColor = d.color;
+				finalColor.a *= (lifeAlpha * distAlpha);
+				if (finalColor.a <= 0.01f) continue;
+
+				Util::VECTOR3D projDir = d.WorldMat.zvec().normalized();
+				d.pDecal->SetUseTextureToShader(0);
 				pGbuffer->GetDepthBuffer().SetUseTextureToShader(1);
 				pGbuffer->GetNormalBuffer().SetUseTextureToShader(2);
+
 				this->m_Shader.SetDispSize(xsize, ysize);
 				this->m_Shader.SetPixelDecalCB(
 					invView,
-					d->WorldMat.inverse(),
+					d.WorldMat.inverse(),
 					camPos,
-					d->color);
+					finalColor);
 				this->m_Shader.SetParam(4, tanHalfFov, projDir.x, projDir.y, projDir.z);
 				this->m_Shader.Draw();
+
 				SetUseTextureToShader(0, InvalidID);
 				SetUseTextureToShader(1, InvalidID);
 				SetUseTextureToShader(2, InvalidID);
@@ -7012,19 +7320,24 @@ namespace Util {
 		// ポストプロセスの追加
 		size_t now = 0;
 		this->m_PostPass[now] = std::make_unique<PostPassDecal>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassSSAO>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassGodRay>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBloom>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassDoF>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassSSR>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassSSAO>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassGodRay>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassDistortion>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassMotionBlur>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassFXAA>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassScope>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassAberration>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassVignette>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassCornerBlur>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassFXAA>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassAberration>(); ++now;
-		this->m_PostPass[now] = std::make_unique<PostPassScope>(); ++now;
+
+		this->m_PostPass[now] = std::make_unique<PostPassDistortion>(); ++now;
 		this->m_PostPass[now] = std::make_unique<PostPassBlackout>(); ++now;
+		this->m_PostPass[now] = std::make_unique<PostPassMotionBlur>(); ++now;
 	}
 };
  
@@ -11292,6 +11605,7 @@ namespace Util {
 		void			SetCameraMatrix(int Slot, const Util::Matrix4x4& View, const Util::Matrix4x4& Projection) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			auto& BufferHandle = this->m_LightCameraMatrixHandle[static_cast<size_t>(Slot - 4)];
+			if (BufferHandle == InvalidID) { return; }
 			// 設定したカメラのビュー行列と射影行列を取得しておく
 			LIGHTCAMERA_MATRIX* LightCameraMatrixConst = (LIGHTCAMERA_MATRIX*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);
 			LightCameraMatrixConst->ViewMatrix = View.get();
@@ -11305,6 +11619,7 @@ namespace Util {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			if (this->m_ShaderSendDispSizeHandle == -1) { return; }
 			auto& BufferHandle = this->m_ShaderSendDispSizeHandle;
+			if (BufferHandle == InvalidID) { return; }
 			DxLib::FLOAT2* dispsize = (DxLib::FLOAT2*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
 			dispsize->u = static_cast<float>(dispx);
 			dispsize->v = static_cast<float>(dispy);
@@ -11315,6 +11630,7 @@ namespace Util {
 		void			SetPixelDecalCB(Util::Matrix4x4 invViewProj, Util::Matrix4x4 decalInvWorld, Util::VECTOR3D camPos, COLOR_F color) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			auto& BufferHandle = this->m_ShaderSendDecalCBHandle;
+			if (BufferHandle == InvalidID) { return; }
 			DecalCB* cb = (DecalCB*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);	// ピクセルシェーダー用の定数バッファのアドレスを取得
 			cb->InvViewProj = invViewProj.get();
 			cb->DecalInvWorld = decalInvWorld.get();
@@ -11327,6 +11643,7 @@ namespace Util {
 		void			SetParam(int Slot, float param1, float param2, float param3, float param4) noexcept {
 			if (DxLib::GetUseDirect3DVersion() != DX_DIRECT3D_11) { return; }
 			auto& BufferHandle = this->m_Shadercbhandle[static_cast<size_t>(Slot - 3)];
+			if (BufferHandle == InvalidID) { return; }
 			DxLib::FLOAT4* f4 = (DxLib::FLOAT4*)DxLib::GetBufferShaderConstantBuffer(BufferHandle);				// ピクセルシェーダー用の定数バッファのアドレスを取得
 			f4->x = param1;
 			f4->y = param2;
@@ -12021,13 +12338,24 @@ namespace Util {
 		};
 	public:
 		struct DecalParam {
-			Util::GraphHandle*	pDecal{};
-			Util::Matrix4x4		WorldMat;
-			COLOR_F				color;
+			bool				m_IsActive{ false };
+			const Util::GraphHandle* pDecal{};
+			Util::Matrix4x4		WorldMat{};
+			Util::Matrix4x4		RotMat{};     // ★拡大再計算用に回転行列を保持
+			Util::VECTOR3D		CenterPos{};  // カリング用ワールド座標
+			float				CurrentSize{ 1.0f }; // ★現在のサイズ
+			float				MaxSize{ 2.0f };     // ★統合時の最大サイズ上限
+			float				Radius{ 1.0f };      // カリング用半径
+			COLOR_F				color{ 1.0f, 1.0f, 1.0f, 1.0f };
+			float				LifeTime{ 15.0f };
+			float				MaxLifeTime{ 15.0f };
 		};
 	private:
+		static constexpr size_t kMaxDecalNum = 64; // 最大同時表示数
+		std::array<DecalParam, kMaxDecalNum> m_DecalPool{};
+		size_t m_DecalCursor{ 0 };
+
 		std::array<std::unique_ptr<PostPassBase>, 16>	m_PostPass;
-		std::vector<std::unique_ptr<DecalParam>>	m_DecalParamList;
 		//
 		std::unique_ptr<ShadowDraw>	m_ShadowDraw;
 		float						m_ShadowScale{ 1.f };
@@ -12056,7 +12384,7 @@ namespace Util {
 		const auto&		GetBufferScreen(void) const noexcept { return this->m_BufferScreen; }
 		const auto&		GetAmbientLightVec(void) const noexcept { return this->m_AmbientLightVec; }
 		const auto&		GetCameraInfo(void) const noexcept { return this->m_Camera; }
-		const auto&		GetDecalParamList(void) const noexcept { return this->m_DecalParamList; }
+		const auto&		GetDecalPool(void) const noexcept { return this->m_DecalPool; }
 		const auto&		GetShadowDraw(void) const noexcept { return this->m_ShadowDraw; }
 		const auto&		GetDoFParam(void) const noexcept { return this->m_DoFParam; }
 		const auto&		GetScopeParam(void) const noexcept { return this->m_ScopeParam; }
@@ -12065,12 +12393,79 @@ namespace Util {
 		const auto&		GetAberrationPower(void) const noexcept { return this->m_AberrationPower; }
 		const auto&		GetDistortionPer(void) const noexcept { return this->m_DistortionPer; }
 	public:
-		void			AddDecalParam(const DecalParam& value) noexcept {
-			this->m_DecalParamList.emplace_back(std::make_unique<DecalParam>());
-			this->m_DecalParamList.back()->pDecal = value.pDecal;
-			this->m_DecalParamList.back()->WorldMat = value.WorldMat;
-			this->m_DecalParamList.back()->color = value.color;
+		// 弾痕を追加（リングバッファで古いものから自動上書き）
+		void AddDecalParam(const Util::GraphHandle* pDecal, const Util::VECTOR3D& hitPos, const Util::VECTOR3D& hitNormal, float size, float lifeSec = 15.0f, COLOR_F color = GetColorF(1.0f, 1.0f, 1.0f, 1.0f)) noexcept {
+			if (!pDecal) return;
+
+			Util::VECTOR3D n = hitNormal.normalized();
+
+			// ★近接・同方向の重複チェック（見つかったら既存デカールを拡大して統合）
+			for (auto& existing : this->m_DecalPool) {
+				if (!existing.m_IsActive) continue;
+				if (existing.pDecal != pDecal) continue; // 別素材（木と地面など）は統合しない
+				if (existing.LifeTime < 3.0f) continue;  // 消えかけの古い弾痕は新規作成に回す
+
+				// 現在のサイズに応じた統合判定距離（半径の0.4倍以内ならまとめる）
+				float mergeDist = existing.CurrentSize * 0.4f;
+				if ((existing.CenterPos - hitPos).sqrMagnitude() < mergeDist * mergeDist) {
+					Util::VECTOR3D existingNormal = existing.WorldMat.zvec().normalized();
+					if (Util::VECTOR3D::Dot(existingNormal, n) > 0.8f) {
+						// 1. 中心座標を新しい着弾点の方へ少しだけ寄せる（重心移動）
+						existing.CenterPos = Util::Lerp(existing.CenterPos, hitPos, 0.25f);
+
+						// 2. サイズを拡大（例：1発重なるごとに +20% 拡大、最大で元の2.2倍まで）
+						existing.CurrentSize = std::min(existing.CurrentSize + size * 0.5f, existing.MaxSize);
+						existing.Radius = existing.CurrentSize * 0.8f;
+
+						// 3. 新しいサイズで WorldMat を再構築
+						Util::Matrix4x4 scaleMat = Util::Matrix4x4::GetScale(
+							Util::VECTOR3D::vget(existing.CurrentSize, existing.CurrentSize, existing.CurrentSize * 0.6f)
+						);
+						existing.WorldMat = scaleMat * existing.RotMat * Util::Matrix4x4::Mtrans(existing.CenterPos);
+
+						// 4. 寿命をリセットして新鮮な弾痕にする
+						existing.LifeTime = std::max(existing.LifeTime, lifeSec);
+						return;
+					}
+				}
+			}
+
+			// 新規作成（統合対象がなかった場合）
+			Util::VECTOR3D upRef = (std::abs(n.y) > 0.99f) ? Util::VECTOR3D::forward() : Util::VECTOR3D::up();
+			Util::Matrix4x4 rotMat =
+				Util::Matrix4x4::RotAxis(Util::VECTOR3D::forward(), Util::deg2rad(Util::GetRandf(180.0f))) *
+				Util::Matrix4x4::Axis1(upRef, n);
+
+			Util::Matrix4x4 scaleMat = Util::Matrix4x4::GetScale(Util::VECTOR3D::vget(size, size, size));
+
+			auto& slot = this->m_DecalPool[this->m_DecalCursor];
+			slot.m_IsActive = true;
+			slot.pDecal = pDecal;
+			slot.RotMat = rotMat;
+			slot.CenterPos = hitPos;
+			slot.CurrentSize = size;
+			slot.MaxSize = size * 3.f; // 最大2.2倍まで成長
+			slot.Radius = size * 0.8f;
+			slot.WorldMat = scaleMat * rotMat * Util::Matrix4x4::Mtrans(hitPos);
+			slot.color = color;
+			slot.LifeTime = lifeSec;
+			slot.MaxLifeTime = lifeSec;
+
+			this->m_DecalCursor = (this->m_DecalCursor + 1) % kMaxDecalNum;
 		}
+
+		// 毎フレームの寿命更新
+		void UpdateDecal() noexcept {
+			for (auto& d : this->m_DecalPool) {
+				if (!d.m_IsActive) continue;
+				d.LifeTime -= 1.0f / 60.0f;
+				if (d.LifeTime <= 0.0f) {
+					d.m_IsActive = false;
+				}
+			}
+		}
+
+
 		auto&			SetScopeParam(void) noexcept { return this->m_ScopeParam; }
 		void			SetAberrationPower(float value) noexcept { this->m_AberrationPower = value; }
 		void			SetDistortionPer(float value) noexcept { this->m_DistortionPer = value; }
