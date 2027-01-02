@@ -22,6 +22,8 @@ public:
 	virtual void OnTriggerShotButton(Chara*) {}
 	virtual void OnReleaseShotButton(Chara*) {}
 
+	virtual void OnTriggerMeleeButton(Chara*) {}
+
 	virtual void OnStartRun(Chara*) {}
 	virtual void OnEndRun(Chara*) {}
 

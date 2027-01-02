@@ -7,7 +7,7 @@
 #include "../Util/Key.hpp"
 #include "../Obj/Gun.h"
 
-static const char* BaseAnimPath = "data/anim/punch2";
+static const char* BaseAnimPath = "data/anim/gunpunch";
 
 class Editor :public SceneBase {
 	MorphEditorUI editorUi;

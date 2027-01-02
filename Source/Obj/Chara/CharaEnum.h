@@ -23,6 +23,7 @@ enum class CharaAnim {
 	GunStack,
 	Punch,
 	Punch2,
+	GunPunch,
 	Max,
 };
 
@@ -49,6 +50,7 @@ static constexpr const char* EnumCharaAnimName[static_cast<size_t>(CharaAnim::Ma
 	"gunstack",
 	"punch",
 	"punch2",
+	"gunpunch",
 };
 
 // キャラクターおよびリグモデルのボーン識別子

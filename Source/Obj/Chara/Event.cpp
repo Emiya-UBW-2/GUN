@@ -135,6 +135,11 @@ public:
 			}
 		}
 	}
+	void OnTriggerMeleeButton(Chara* pChara) override {
+		pChara->SetCanShot(false);
+		pChara->SetIsADS(false);
+		pChara->ChangeCharaMotion(CharaAnim::GunPunch);
+	}
 	void OnTriggerReloadButton(Chara* pChara) override {
 		pChara->StartReload();
 	}
@@ -170,6 +175,10 @@ public:
 			pChara->StartReload();
 		}
 	}
+	void OnTriggerMeleeButton(Chara* pChara) override {
+		pChara->SetCanShot(false);
+		pChara->ChangeCharaMotion(CharaAnim::GunPunch);
+	}
 	void OnStartRun(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::GunRun);
 	}
@@ -193,6 +202,19 @@ public:
 		pChara->ChangeCharaMotion(CharaAnim::GunStack);
 	}
 	void OnEndGunStack(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+};
+class EventGunPunch : public EventBase<CharaAnim::GunPunch> {
+public:
+	using EventBase<CharaAnim::GunPunch>::EventBase;
+	virtual ~EventGunPunch() {}
+public:
+	void OnStartAnimation(Chara* pChara) override {
+		pChara->SetIsADS(false);
+		pChara->SetCanShot(false);
+	}
+	void OnEndAnimation(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
 };
@@ -301,6 +323,9 @@ public:
 	void OnTriggerShotButton(Chara* pChara) override {
 		m_IsCancel = true;
 	}
+	void OnTriggerMeleeButton(Chara* pChara) override {
+		m_IsCancel = true;
+	}
 	void OnEndAnimation(Chara* pChara) override {
 		pChara->AddAmmoCount(1);
 		if (pChara->GetAmmoCount() == pChara->GetAmmoLimit() || m_IsCancel) {
@@ -381,6 +406,9 @@ public:
 		m_IsCancel = false;
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
+		m_IsCancel = true;
+	}
+	void OnTriggerMeleeButton(Chara* pChara) override {
 		m_IsCancel = true;
 	}
 	void OnEndAnimation(Chara* pChara) override {
@@ -469,6 +497,9 @@ public:
 	void OnTriggerShotButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
 	}
+	void OnTriggerMeleeButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunPunch);
+	}
 };
 
 class EventWatchEmpry : public EventBase<CharaAnim::WatchEmpry> {
@@ -481,6 +512,9 @@ public:
 	}
 	void OnTriggerShotButton(Chara* pChara) override {
 		pChara->ChangeCharaMotion(CharaAnim::Aim);
+	}
+	void OnTriggerMeleeButton(Chara* pChara) override {
+		pChara->ChangeCharaMotion(CharaAnim::GunPunch);
 	}
 };
 
@@ -509,6 +543,7 @@ EventManager::EventManager(const Chara* pChara) {
 	m_CharaMotionList.emplace_back(std::make_unique<EventGunStack>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventPunch>(pChara));
 	m_CharaMotionList.emplace_back(std::make_unique<EventPunch2>(pChara));
+	m_CharaMotionList.emplace_back(std::make_unique<EventGunPunch>(pChara));
 }
 
 void EventManager::Update(Chara* pChara) {
@@ -522,6 +557,9 @@ void EventManager::Update(Chara* pChara) {
 	}
 	if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Attack)) {
 		m_pNowEvent->OnTriggerShotButton(pChara);
+	}
+	if (Util::KeyParam::Instance()->GetBattleKeyTrigger(Util::EnumBattle::Melee)) {
+		m_pNowEvent->OnTriggerMeleeButton(pChara);
 	}
 	if (Util::KeyParam::Instance()->GetBattleKeyReleaseTrigger(Util::EnumBattle::Attack)) {
 		m_pNowEvent->OnReleaseShotButton(pChara);

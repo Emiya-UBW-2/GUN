@@ -409,13 +409,15 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		auto BaseVec = MuzzleMat.zvec2();
 		auto BasePos = MuzzleMat.pos();
 		bool IsHit = false;
-		for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
-			if (cols.second != 1) { continue; }
-			auto Ret = cols.first->CollCheck_Line(BasePos - BaseVec * (2.f * Scale3DRate), BasePos + BaseVec * (0.1f * Scale3DRate));
-			if (Ret.HitFlag == TRUE) {
-				BasePos = Ret.HitPosition;
-				BasePos = BasePos - BaseVec * (0.1f * Scale3DRate);
-				IsHit = true;
+		{
+			for (auto& cols : Util::CollisionStack::Instance()->GetList()) {
+				if (cols.second != 1) { continue; }
+				auto Ret = cols.first->CollCheck_Line(BasePos - BaseVec * (2.f * Scale3DRate), BasePos + BaseVec * (0.1f * Scale3DRate));
+				if (Ret.HitFlag == TRUE) {
+					BasePos = Ret.HitPosition;
+					BasePos = BasePos - BaseVec * (0.1f * Scale3DRate);
+					IsHit = true;
+				}
 			}
 		}
 		if (IsHit) {
