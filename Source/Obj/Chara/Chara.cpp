@@ -15,6 +15,7 @@ void Chara::InitEditor() noexcept {
 
 	m_AnyMotion.Load("data/anim/any.dat");
 	m_AnyBoolean.Load("data/anim/anyboolean.dat");
+	m_BottomVec = Util::VECTOR3D::forward();
 }
 void Chara::Init() noexcept {
 	m_pGun = ObjectPool::Instance()->AcquireOrCreate<Gun>(ObjectType::Gun, "data/Model/Mod870/model.mv1");
@@ -29,6 +30,7 @@ void Chara::Init() noexcept {
 
 	eventManager = std::make_unique<EventManager>(this);
 	ChangeCharaMotion(CharaAnim::Wait);
+	m_BottomVec = Util::VECTOR3D::forward();
 }
 
 void Chara::Update() noexcept {
@@ -157,11 +159,28 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			if (BottomVec.magnitude() == 0.f) {
 				BottomVec = Util::VECTOR3D::forward();
 			}
-			float rad = Util::VECTOR3D::Angle(Util::VECTOR3D::forward(), BottomVec);
-			if (rad > Util::deg2rad(60)) {
+			if (Util::VECTOR3D::Angle(Util::VECTOR3D::forward(), BottomVec) > Util::deg2rad(60)) {
 				BottomVec = Util::VECTOR3D::forward();
 			}
-			Util::Easing(&m_BottomVec, BottomVec, 0.9f);
+
+			//ワールド開店からの乖離を計算
+			Util::VECTOR3D AimVec = (Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVecStamp) * model.GetMatrix().rotation().inverse()).zvec();
+			if (Util::VECTOR3D::Angle(BottomVec, AimVec) > Util::deg2rad(60) || m_WalkPer > 0.5f) {
+				m_BottomVec = BottomVec;
+				m_BottomVecStamp = model.GetMatrix().rotation().zvec();
+			}
+			else {
+				m_BottomVec = AimVec;
+			}
+			Util::Easing(&m_BottomVecReal, m_BottomVec, 0.75f);
+
+			if (Util::VECTOR3D::Angle(m_BottomVecReal, m_BottomVec) > Util::deg2rad(1)) {
+				m_RotatePer += (1.f / 0.1f) / 60.f;
+			}
+			else {
+				m_RotatePer -= (1.f / 0.5f) / 60.f;
+			}
+			m_RotatePer = std::clamp(m_RotatePer, 0.f, 1.f);
 		}
 
 		Util::Matrix3x3 Rot = Util::Matrix3x3::RotAxis(Util::VECTOR3D::up(), m_YRadReal);
@@ -211,30 +230,34 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 		Util::Easing(&m_MoveVectorReal, m_MoveVector, 0.75f);
 		m_MoveVectorReal.y = m_MoveVector.y;//上下はそのまま
 		model.SetMatrix(Rot.Get44DX() * Util::Matrix4x4::Mtrans(NowPos + m_MoveVectorReal));
-		//待機
-		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer)* (1.f - m_SquatPer));
-		model.SetAnim(7).SetPer((1.f - m_WalkPer)* (1.f - m_RunPer)* m_SquatPer);
-		//歩行
+		//立ち
 		model.SetAnim(1).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(2).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(3).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
 		model.SetAnim(4).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
-		//model.SetAnim(5).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
-		model.SetAnim(6).Update(true, m_WalkPer* m_RunSpeed * 0.75f);
-		model.SetAnim(8).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
-		model.SetAnim(9).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
-		model.SetAnim(10).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
-		model.SetAnim(11).Update(true, m_WalkPer* m_BaseSpeed * 3.f);
-		//model.SetAnim(12).Update(true, m_WalkPer * m_BaseSpeed * 3.f);//その場旋回
-		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
-		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
-		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
-		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* (1.f - m_SquatPer));
-		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);
-		model.SetAnim(8).SetPer(m_WalkPer* std::abs(std::min(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* m_SquatPer);
-		model.SetAnim(9).SetPer(m_WalkPer* std::abs(std::max(m_LocalVec.z, 0.f))* (1.f - m_RunPer)* m_SquatPer);
-		model.SetAnim(10).SetPer(m_WalkPer* std::abs(std::max(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* m_SquatPer);
-		model.SetAnim(11).SetPer(m_WalkPer* std::abs(std::min(m_LocalVec.x, 0.f))* (1.f - m_RunPer)* m_SquatPer);
+		model.SetAnim(5).Update(true, (1.f - m_WalkPer)* m_BaseSpeed * 1.5f);//その場旋回
+		model.SetAnim(6).Update(true, m_WalkPer * m_RunSpeed * 0.75f);//走り
+		//しゃがみ
+		model.SetAnim(8).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(9).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(10).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(11).Update(true, m_WalkPer * m_BaseSpeed * 3.f);
+		model.SetAnim(12).Update(true, (1.f - m_WalkPer) * m_BaseSpeed * 1.5f);//その場旋回
+		//立ち
+		model.SetAnim(0).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));		//待機
+		model.SetAnim(1).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(2).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(3).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(4).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * (1.f - m_SquatPer) * (1.f - m_RotatePer));
+		model.SetAnim(5).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * (1.f - m_SquatPer) * m_RotatePer);//その場旋回
+		model.SetAnim(6).SetPer(m_WalkPer * m_RunPer);//走り
+		//しゃがみ
+		model.SetAnim(7).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));		//待機
+		model.SetAnim(8).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(9).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.z, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(10).SetPer(m_WalkPer * std::abs(std::max(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(11).SetPer(m_WalkPer * std::abs(std::min(m_LocalVec.x, 0.f)) * (1.f - m_RunPer) * m_SquatPer * (1.f - m_RotatePer));
+		model.SetAnim(12).SetPer((1.f - m_WalkPer) * (1.f - m_RunPer) * m_SquatPer * m_RotatePer);//その場旋回
 
 
 		//ボーンアニメ
@@ -263,7 +286,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 
 		SetBoneLocalMatrix(CharaBone::BottomBody,
 			GetBoneLocalMat(CharaBone::BottomBody).rotation()*
-			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVec)*
+			Util::Matrix4x4::RotVec2(Util::VECTOR3D::forward(), m_BottomVecReal.normalized())*
 			GetBoneLocalMat(CharaBone::BottomBody).translate()
 		);
 

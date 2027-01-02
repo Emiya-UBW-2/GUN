@@ -19,6 +19,8 @@ class Chara : public ModelBase <CharaBone> {
 	int m_AmmoCount{ 6 };
 	float m_AddRecoilPowerBuffer{ 0.f };
 
+	float m_RotatePer{ 0.f };
+
 	float m_GunStackPer{ 0.f };
 	float m_GunStackTimer{ 0.f };
 	bool m_CanShot{ false };
@@ -65,7 +67,9 @@ class Chara : public ModelBase <CharaBone> {
 
 	float m_FrontInput = 0.f, m_SideInput = 0.f;
 	Util::VECTOR3D m_LocalVec{};
+	Util::VECTOR3D m_BottomVecStamp{};
 	Util::VECTOR3D m_BottomVec{};
+	Util::VECTOR3D m_BottomVecReal{};
 	Util::VECTOR3D m_MoveVector{};
 	Util::VECTOR3D m_MoveVectorReal{};
 

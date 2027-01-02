@@ -307,7 +307,7 @@ Util::Matrix4x4 MorphEditorUI::GetMotionPointParentWorldMat(const CharaMotion& c
 		const Util::Matrix4x4 gunBaseMat = charaMotion.m_motionList.GetNow("GunBaseMat", currentFrame).GetLocalMatrix() * chara.GetBoneWorldMat(CharaBone::UpperBody);
 		return gunBaseMat;
 	}
-	// AmmoMat* は銃本体基準
+	// AmmoMat は銃本体基準
 	if (track.name.rfind("AmmoMat", 0) == 0) {
 		return chara.GetGun()->model.GetMatrix();
 	}
