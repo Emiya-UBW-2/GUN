@@ -142,7 +142,7 @@ void Game::UpdateSub() {
 	//PostPassParts->SetShadowFarChange();
 	//
 	{
-		m_pChara->StepScopeZoom(2.f);
+		m_pChara->SetScopeTargetZoom(1.f);
 		const float shaderZoom = m_pChara->GetScopeZoom() / camZoom; // 残りの倍率をレンズシェーダーが担当
 		const float radius = 190.f;
 		auto shadowOfs = m_pChara->CalcScopeShadowOffset(radius);

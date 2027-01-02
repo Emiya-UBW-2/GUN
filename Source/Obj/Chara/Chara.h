@@ -179,8 +179,6 @@ public:
 	const auto& GetRFootOnGroundSwitchOn() const noexcept { return m_RFootOnGroundSwitchOn; }
 
 	float GetScopeZoom() const noexcept { return m_ScopeCurrentZoom; }
-	// 倍率変更（ホイール入力や切替ボタンから呼び出す）
-	void StepScopeZoom(float delta) noexcept { m_ScopeTargetZoom = std::clamp(m_ScopeTargetZoom + delta, kScopeMinZoom, kScopeMaxZoom); }
 	void SetScopeTargetZoom(float zoom) noexcept { m_ScopeTargetZoom = std::clamp(zoom, kScopeMinZoom, kScopeMaxZoom); }
 public:
 	ScopeVignetteOffset CalcScopeShadowOffset(float scopeRadiusPx) const noexcept {
