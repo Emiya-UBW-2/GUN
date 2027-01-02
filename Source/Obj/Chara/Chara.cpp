@@ -174,7 +174,7 @@ void Chara::Calc(const CharaMotion& charaMotion, float frame, bool IsControl) no
 			}
 			Util::Easing(&m_BottomVecReal, m_BottomVec, 0.75f);
 
-			if (Util::VECTOR3D::Angle(m_BottomVecReal, m_BottomVec) > Util::deg2rad(1)) {
+			if (Util::VECTOR3D::Angle(m_BottomVecReal, m_BottomVec) > Util::deg2rad(5)) {
 				m_RotatePer += (1.f / 0.1f) / 60.f;
 			}
 			else {
