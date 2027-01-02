@@ -55,7 +55,7 @@ Texture2D    g_DiffuseMapTexture            : register(t0);		// ディフューズマッ
 float2 ZoomCalc(in float2 pixel_pos) {
 	float2 pos;
 	pos.x = lenspos.x;
-	pos.y = -lenspos.y;
+	pos.y = lenspos.y;
 
 	float2 out_pos;
 	float2 pos_pix_vec = pixel_pos - pos;
@@ -84,11 +84,14 @@ float2 ZoomCalc(in float2 pixel_pos) {
 // main関数
 PS_OUTPUT main(PS_INPUT PSInput)
 {
+    float2 UV = PSInput.TextureCoord0;
+    UV.y = 1.f - UV.y;
+
 	PS_OUTPUT PSOutput;
 	float4 TextureDiffuseColor;
 	float2 pixel_pos;
-    pixel_pos.x = PSInput.TextureCoord0.x * dispsize.x;
-    pixel_pos.y = -PSInput.TextureCoord0.y * dispsize.y;
+    pixel_pos.x = UV.x * dispsize.x;
+    pixel_pos.y = UV.y * dispsize.y;
 	float2 CalcPos = pixel_pos;
 	float2 calc_pos = { 0,0 };
 

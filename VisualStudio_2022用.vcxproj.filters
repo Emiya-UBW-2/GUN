@@ -92,9 +92,6 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\プロジェクトに追加すべきファイル_VC用\DxLib.h">
-      <Filter>ヘッダー ファイル</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Util\MV1.hpp">
       <Filter>ソース ファイル\Util</Filter>
     </ClInclude>
